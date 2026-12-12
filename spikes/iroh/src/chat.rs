@@ -32,9 +32,35 @@ pub(super) fn view<'a>(
         remote_lease: roster.lease(peer)?,
     })
 }
-fn valid(body: &str) -> bool {
-    !body.trim().is_empty() && body.len() <= MAX_TEXT.min(4096)
-        && !body.chars().any(|c| c.is_control() || matches!(c, '\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+/// The interactive profile is intentionally narrower than the signed codec.
+pub const MAX_MESSAGE_BYTES: usize = 4096;
+pub const MAX_MESSAGE_LINES: usize = 16;
+const _: () = assert!(MAX_MESSAGE_BYTES <= MAX_TEXT);
+
+/// Validate the exact text to be signed or displayed. LF is the only allowed
+/// line separator; count even trailing empty lines. Do not trim, normalize or
+/// split emoji sequences. Rust strings already exclude unpaired surrogates.
+pub fn valid_message(body: &str) -> bool {
+    if body.len() > MAX_MESSAGE_BYTES || body.trim().is_empty() {
+        return false;
+    }
+    let mut lines = 1;
+    for c in body.chars() {
+        if c == '\n' {
+            lines += 1;
+            if lines > MAX_MESSAGE_LINES {
+                return false;
+            }
+        } else if c.is_control()
+            || matches!(c,
+                '\u{061c}' | '\u{200e}' | '\u{200f}' |
+                '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            )
+        {
+            return false;
+        }
+    }
+    true
 }
 
 struct Inbox {
@@ -97,7 +123,11 @@ impl Inbox {
             })
             .map_err(|_| Error::Denied)?;
         let e = event.event();
-        if !valid(&e.body) || e.lamport > 50_000 || e.author_seq > 50_000 || e.reply_to.is_some() {
+        if !valid_message(&e.body)
+            || e.lamport > 50_000
+            || e.author_seq > 50_000
+            || e.reply_to.is_some()
+        {
             return Err(Error::Invalid);
         }
         // Back-pressure before commit. An acknowledged event can't disappear
@@ -213,7 +243,7 @@ impl Chat {
     }
     pub async fn send(&mut self, body: &str) -> Result<Delivery> {
         self.live()?;
-        if !valid(body) {
+        if !valid_message(body) {
             return Err(Error::Invalid);
         }
         let waiting = self.pending()?;

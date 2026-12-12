@@ -7,7 +7,7 @@
 mod chat;
 mod pair;
 
-pub use chat::{Chat, Delivery};
+pub use chat::{Chat, Delivery, MAX_MESSAGE_BYTES, MAX_MESSAGE_LINES, valid_message};
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr,
     endpoint::{Connection, IncomingAddr, PortmapperConfig, presets},

@@ -39,7 +39,7 @@ run_cases() {
 run_cases processes approved_retry_and_revoke refused_before_roster
 run_cases lib tests::local_burst tests::interrupted_receipt tests::offline_queue \
   tests::decline_and_pin tests::interrupted_join tests::code_pair
-cargo test --locked --manifest-path "$manifest" --lib pair::code_requires_live_invite_and_owner_pin -- --exact
+cargo test --locked --manifest-path "$manifest" --lib -- --exact pair::code_requires_live_invite_and_owner_pin tests::paired_text_limits
 cargo test --locked --manifest-path "$manifest" --bin chat
 cargo test --locked --manifest-path "$manifest" --test identity_gate
 run_cases chat_cli approved_duplex_and_clean_exit refusal_stops_both_sides \

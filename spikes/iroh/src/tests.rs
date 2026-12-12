@@ -63,12 +63,17 @@ async fn interrupted_receipt() {
             .await
             .is_err()
     );
+    let message = "  plan: 👩🏽‍💻\n\nകേരളം: e\u{301} 🧑‍🚀\n ";
+    assert_eq!(a.send(message).await, Ok(Delivery::Delivered));
+    assert_eq!(read(&mut b).await.as_bytes(), message.as_bytes());
     let max = "x".repeat(4096);
     assert_eq!(a.send(&max).await, Ok(Delivery::Delivered));
     assert_eq!(read(&mut b).await, max);
     for invalid in [
         " \t",
-        "first\nsecond",
+        "first\r\nsecond",
+        "embedded\ttab",
+        &"x\n".repeat(MAX_MESSAGE_LINES),
         "x\u{1b}[2J",
         "x\u{202e}",
         &"x".repeat(4097),
@@ -213,4 +218,35 @@ async fn code_pair() {
     assert_eq!(b.send("two").await, Ok(Delivery::Delivered));
     assert_eq!(read(&mut a).await, "two");
     tokio::join!(a.close(), b.close());
+}
+
+#[test]
+fn paired_text_limits() {
+    assert!(valid_message(":"));
+    assert!(valid_message("☕️: 👩🏽‍💻\ne\u{301}\n"));
+    assert!(valid_message(&"🪶".repeat(1024)));
+    assert!(!valid_message(&("🪶".repeat(1024) + "x")));
+    assert!(valid_message(&("a".to_owned() + &"\n".repeat(15))));
+    assert!(!valid_message(&("a".to_owned() + &"\n".repeat(16))));
+    assert!(valid_message(&("a".repeat(4081) + &"\n".repeat(15))));
+    for text in [
+        "",
+        " ",
+        "\n",
+        " \n\u{2003}",
+        "a\r\nb",
+        "a\u{2028}b",
+        "a\u{2029}b",
+    ] {
+        assert!(!valid_message(text));
+    }
+    for n in (0..=31)
+        .chain(127..=159)
+        .chain([0x061c, 0x200e, 0x200f])
+        .chain(0x202a..=0x202e)
+        .chain(0x2066..=0x2069)
+    {
+        let c = char::from_u32(n).unwrap();
+        assert_eq!(valid_message(&format!("a{c}b")), c == '\n', "U+{n:04X}");
+    }
 }
