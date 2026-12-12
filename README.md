@@ -1,3 +1,5 @@
+<img src="apps/desktop/public/pigeon.svg" width="88" height="88" alt="Pigeon, an envelope-carrying bird">
+
 # Pigeon
 
 Temporary rooms for teams working with coding agents.
@@ -68,11 +70,13 @@ Open the loopback URL printed by Vite. Stop it with Ctrl+C. Don't expose this se
 - **CLI:** signs and verifies messages locally before storing them. There is no active peer listener or relay.
 - **Admission:** approval commits a signed roster and a spent-invite marker together. Current membership and revocation survive reopening SQLite. Outstanding invitations intentionally die with the owner process. [Membership details](docs/membership.md).
 - **Transport:** a [separate Iroh 1.7.0 experiment](spikes/iroh/README.md) passed direct and forced HTTPS relay checks on one Linux machine. Both paths used loopback. There is also a [manual private-LAN trial](spikes/iroh/README.md#optional-unverified-field-exercise-two-hosts-on-one-isolated-lan), not yet run on separate machines. The WAN and relay fallback across networks remain unverified.
-- **Providers:** no coding harness is connected. [Provider readiness](docs/providers.md) and [OS key storage](docs/identity.md) list the checks required before activation.
+- **Providers:** no coding harness is connected. [Provider setup](docs/provider-reuse.md) explains which T3 Code and Orca patterns fit Pigeon. [Provider readiness](docs/providers.md) and [OS key storage](docs/identity.md) list the checks required before activation.
 
 ## Verify the workspace
 
 After installing both toolchains and the locked UI dependencies, run `sh scripts/check.sh` for formatting, Clippy, Rust and frontend tests, type-checking and the browser build. The transport experiment runs separately. See [Contributing](CONTRIBUTING.md).
+
+Read the [transport options](docs/transport-options.md) for the Iroh decision and when a different encrypted stack makes sense. The [local stress report](docs/local-stress.md) includes measured latency and its limits.
 
 [Verification guide](docs/verification.md): reproduce crash recovery, run the isolated transport suite and distinguish local checks from trials on independent machines.
 
