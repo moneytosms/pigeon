@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="408" viewBox="0 0 1320 408" role="img" aria-labelledby="title desc">
+  <title id="title">pigeon · v0.9</title>
+  <desc id="desc">A carrier pigeon crossing a globe with a letter. Temporary chat rooms for teams that build together.</desc>
+  <defs>
+    <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse">
+      <rect width="24" height="24" fill="#FFFAEC"/>
+      <circle cx="6" cy="6" r="1.25" fill="#D6D7D3"/>
+    </pattern>
+    <pattern id="shade" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(34)">
+      <line x1="0" x2="0" y1="0" y2="10" stroke="#535ACF" stroke-width="4"/>
+    </pattern>
+    <clipPath id="edge"><rect x="0" y="0" width="1320" height="408" rx="24"/></clipPath>
+    <clipPath id="ocean"><circle r="173"/></clipPath>
+  </defs>
+  <g clip-path="url(#edge)" stroke="#1C2548" stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <rect width="1320" height="408" fill="url(#paper)"/>
+    <g transform="translate(1057 204) rotate(14)">
+      <circle cx="6" cy="9" r="174" fill="url(#shade)" stroke="none"/>
+      <circle r="173" fill="#C9D5FF" stroke-width="4"/>
+      <g clip-path="url(#ocean)">
+        <g stroke="#1C2548" stroke-width="3" fill="#98DDC2">
+          <path d="M-188 -43L-166 -154L-74 -166L-60 -155L-92 -136L-81 -122L-45 -131L-36 -119L-46 -101L-31 -91L-58 -64L-82 -58L-95 -33L-112 -27L-118 -1L-87 9L-72 22L-63 34L-48 43L-42 64L-16 78L-22 95L-41 106L-47 126L-71 132L-80 160L-112 132L-112 99L-131 77L-136 49L-155 34L-161 6Z"/>
+          <path d="M-19 -177L13 -144L4 -113L22 -88L9 -69L23 -55L44 -67L60 -53L86 -61L99 -40L85 -26L58 -30L42 -13L12 -12L8 17L33 34L47 34L54 57L77 82L101 61L106 39L121 19L117 -3L147 -9L157 -25L176 -17L189 -113L105 -176Z"/>
+          <path d="M139 56L148 47L170 39L161 74L147 98L127 119L117 117L116 91L137 71Z"/>
+          <path d="M90 99L98 81L104 89L99 108L90 114Z"/>
+        </g>
+        <g stroke="#1C2548" stroke-width="2" opacity=".34">
+          <ellipse rx="77" ry="174"/><ellipse rx="142" ry="174"/>
+          <path d="M0 -176V175M-176 0H176M-161 -73Q-16 -93 161 -73M-127 -120Q-3 -149 127 -118M-164 73Q-3 93 164 73M-127 120Q-3 149 127 118"/>
+        </g>
+      </g>
+      <path d="M-150 94Q-183 34 -171 -31M-154 -86Q-106 -172 -16 -173M66 -162Q141 -132 165 -51M171 41Q151 127 70 161" stroke-width="2.5"/>
+    </g>
+    <!-- The outbound arc sits behind the carrier. -->
+    <path d="M533 351C608 358 594 234 716 211S964 261 1076 137Q1161 33 1230 60" stroke="#1C2548" stroke-width="4.2" stroke-dasharray="10 13"/>
+    <g transform="translate(1210 61) rotate(12)" stroke-width="4">
+      <path d="M-22 3Q-25 -21 -2 -22Q22 -24 22 -1Q23 16 0 40Q-17 23 -22 3Z" fill="#EA5436"/>
+      <circle cy="-2" r="8" fill="#FFFAEC"/>
+    </g>
+    <!-- Gently banked wings, a folded letter and the app's front-facing bird. -->
+    <g transform="translate(853 204) rotate(-11)" stroke-width="6">
+      <path d="M-4 57Q-18 116 -94 142L-90 114L-129 126L-116 94L-153 102Q-144 72 -103 50Z" fill="#929FE5"/>
+      <path d="M-77 26C-130 28 -203 -22 -220 -80C-184 -61 -131 -81 -86 -54Q-50 -32 -33 9Z" fill="#C9D5FF"/>
+      <path d="M-210 -56Q-207 -15 -162 -4L-187 -3Q-177 28 -129 27L-146 37Q-113 58 -70 42L-56 4" fill="#C9D5FF"/>
+      <path d="M-177 -42Q-154 -29 -130 -33M-148 -10Q-134 -4 -114 -5" stroke-width="4"/>
+      <path d="M66 -13C88 -80 154 -85 195 -128Q199 -78 172 -53L193 -65Q191 -23 149 -11L167 -10Q146 23 96 28L61 28Z" fill="#C9D5FF"/>
+      <path d="M154 -63Q130 -39 115 -36M148 -32L126 -19" stroke-width="4"/>
+      <path d="M-95 0Q-124 90 -34 109Q27 130 78 69Q109 13 55 -12Z" fill="#535ACF"/>
+      <path d="M-97 -10C-98 -73 -74 -108 -27 -113Q-40 -120 -42 -130Q-12 -137 5 -117Q14 -135 42 -130L28 -111C70 -108 93 -69 90 -31C89 8 55 33 -8 37C-57 43 -94 27 -97 -10Z" fill="#C2CFF3"/>
+      <path d="M-81 -12C-78 -43 -60 -56 -39 -49Q-14 -40 33 -58Q66 -66 73 -30Q85 8 -7 28Q-79 34 -81 -12Z" fill="#F8FAFF" stroke="none"/>
+      <g fill="#1C2548" stroke="none"><ellipse cx="-48" cy="-28" rx="12" ry="15"/><ellipse cx="41" cy="-38" rx="12" ry="15"/>
+      <circle cx="-44" cy="-34" r="4.4" fill="white"/><circle cx="45" cy="-44" r="4.4" fill="white"/></g>
+      <path d="M-25 -12Q-7 -38 16 -16L1 3Q-3 9 -8 4Z" fill="#FFAC54" stroke-width="5"/>
+      <path d="M-82 24Q-20 67 74 8L72 31Q-5 89 -77 50Z" fill="#98DDC2" stroke-width="5"/>
+      <g transform="translate(-12 91) rotate(5)">
+        <path d="M-59 -30L59 -32L62 32L-60 35Z" fill="#FFFAEC"/>
+        <path d="M-53 -26L-5 6Q0 10 6 6L54 -29M-56 29L-25 0M56 28L27 -1" stroke-width="4"/>
+        <circle cy="5" r="10" fill="#EA5436" stroke-width="3"/>
+      </g>
+    </g>
+    <path d="M602 193L648 187M578 214L675 207M630 229L674 224" stroke-width="4"/>
+    <path d="M552 109L558 127L577 131L559 138L555 156L548 138L532 133L548 126Z" fill="#FFAC54" stroke-width="3"/>
+    <g transform="translate(66 52)" stroke="none">
+      <text x="4" y="25" font-family="DM Mono" font-size="21" letter-spacing="2.5" fill="#41488D">V0.9  /  DEVELOPER PREVIEW</text>
+      <text x="-4" y="165" font-family="Space Grotesk" font-weight="700" font-size="150" letter-spacing="-8" fill="#1C2548">pigeon</text>
+      <path d="M7 204Q148 191 388 203Q241 211 117 217L142 209L10 217Z" fill="#98DDC2"/>
+      <text x="5" y="263" font-family="DM Sans" font-size="34" font-weight="700" fill="#1C2548">Temporary chat rooms for</text>
+      <text x="5" y="304" font-family="DM Sans" font-size="34" font-weight="700" fill="#1C2548">teams that build together.</text>
+    </g>
+    <g transform="translate(1209 327) rotate(-13)" stroke="#1C2548">
+      <circle r="54" stroke-width="3" fill="#FFFAEC"/><circle r="46" stroke-width="2" stroke-dasharray="3 5"/>
+      <path d="M-26 0L-6 19L27 -21" stroke="#535ACF" stroke-width="10"/>
+      <path d="M-20 9L-4 24L26 -12" stroke-width="2"/>
+      <path d="M44 -10C66 -22 72 8 105 -3M45 0C67 -12 73 18 106 7M44 10C66 -2 72 28 105 17" stroke-width="3"/>
+    </g>
+  </g>
+</svg>

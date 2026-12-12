@@ -57,11 +57,12 @@ jobs:
         run: |
           set -eu
           cargo build --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml --features paired
+          cargo build --locked --release --manifest-path spikes/iroh/Cargo.toml --bin chat
           options=()
           if [[ "$RUNNER_OS" == Linux ]]; then options+=(--graphical); fi
           python3 -B scripts/package-candidate.py \
             --desktop "$CARGO_TARGET_DIR/release/pigeon-desktop-preview" \
-            --cli "$CARGO_TARGET_DIR/release/pigeon" --output packages "${options[@]}"
+            --cli "$CARGO_TARGET_DIR/release/pigeon" --chat "$CARGO_TARGET_DIR/release/chat" --output packages "${options[@]}"
       - name: Install, validate and remove packaged Windows preview
         if: runner.os == 'Windows'
         shell: pwsh

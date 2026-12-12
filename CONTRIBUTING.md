@@ -7,7 +7,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 sh scripts/check.sh
 ```
 
-For a shorter loop, run `cargo test -p pigeon-core --locked` or `pnpm test`. Use `cargo fmt --all` before submitting. New Rust packages belong under `crates/`. Keep one Cargo lockfile and one pnpm lockfile for the application workspace at the root. Keep the standalone Iroh experiment and its lockfile separate. Review dependency changes, including transitive build scripts and native code; the pnpm install flag does not sandbox Rust builds.
+For a shorter loop, run `cargo test -p pigeon-core --locked` or `pnpm test`. Use `cargo fmt --all` before submitting. New Rust packages belong under `crates/`. Keep one Cargo lockfile and one pnpm lockfile for the application workspace at the root. The Iroh experiment and native Tauri build each have a separate locked workspace. Review dependency changes, including transitive build scripts and native code; the pnpm install flag does not sandbox Rust builds.
 
 ## Review boundaries
 
@@ -18,9 +18,11 @@ For a shorter loop, run `cargo test -p pigeon-core --locked` or `pnpm test`. Use
 - Distinguish local tests from multi-machine trials. For manual checks, record the OS, version, topology, expected result and observed failure without identifiers.
 - Report security-sensitive findings privately to the maintainer rather than publishing details in an issue.
 
+For documentation changes, check the [guide index](docs/README.md) and update [illustration sources and exports](docs/art/README.md) together. Treat the [v0.9 release checklist](docs/release-0.9.md) as evidence requirements, not claims of completion.
+
 ## Test a boundary
 
 - CLI lifecycle: run the [README walkthrough](README.md#send-a-local-message) with synthetic messages. Check channel isolation and temporary history cleanup on normal exit.
 - Membership: run `cargo test --locked -p pigeon-admission`. Tests of the in-memory owner guard do not establish restart safety.
-- Transport: run `cargo test --locked -p pigeon-net` for frame admission. For a separate direct and relay exercise on Linux, see the [Iroh instructions](spikes/iroh/README.md). This opt-in experiment opens loopback sockets. It runs in a separate Linux CI job, not the application checks. Run `sh scripts/check-loopback.sh` locally. See [field verification](docs/verification.md) for what remains unproven.
+- Transport: run `cargo test --locked -p pigeon-net` for frame admission. For a separate direct and relay exercise on Linux, see the [Iroh instructions](spikes/iroh/README.md). This opt-in experiment opens loopback sockets. It runs in separate Linux and macOS jobs, not the main workspace checks. Run `sh scripts/check-loopback.sh` locally. See [field verification](docs/verification.md) for what remains unproven.
 - Interface: exercise keyboard navigation and narrow windows in the browser demo. Don't report this as testing native IPC or real message delivery.

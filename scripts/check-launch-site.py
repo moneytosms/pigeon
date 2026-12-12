@@ -65,6 +65,13 @@ def validate(root):
         for x in result["streams"]
     ), "expected native 1080p H.264"
     assert any(x.get("codec_name") == "aac" for x in result["streams"]), "missing AAC score"
+    webm = root / "assets/launch.webm"
+    assert webm.stat().st_size > 100_000, "missing WebM fallback"
+    fallback = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", webm
+    ], text=True))
+    assert abs(float(fallback["format"]["duration"]) - float(result["format"]["duration"])) < .15
+    assert {s["codec_name"] for s in fallback["streams"]} == {"vp9", "opus"}
     assert (root / "assets/launch.vtt").read_text(encoding="utf-8").startswith("WEBVTT")
     assert (root / "assets/launch.jpg").stat().st_size > 1000, "missing poster"
     print(f"Checked {len(pages)} HTML pages and playable launch assets at /pigeon/.")

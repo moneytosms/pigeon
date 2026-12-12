@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Run Pigeon on Linux, macOS or Windows. Pair two profiles, exchange a message and check how room approval and expiry work.">
+<meta name="theme-color" content="#fffaf0">
+<title>Field guide · Pigeon</title>
+<link rel="icon" href="../assets/pigeon.svg"><link rel="stylesheet" href="../assets/paper.css"><script defer src="../assets/site.js"></script>
+</head><body>
+<a class="skip" href="#main">Skip to guide</a>
+<header class="mast wrap"><a href="../" class="brand"><img src="../assets/pigeon.svg" width="42" height="42" alt="">pigeon</a>
+<nav aria-label="Main"><a href="../#tour">Features</a><a href="../#film">Film</a><a href="../#install">Install</a><a href="https://github.com/moneytosms/pigeon">GitHub <span class="out" aria-hidden="true">↗</span></a></nav></header>
+<div class="guide wrap">
+<nav class="guide-nav" aria-label="On this page"><b>Field guide / 0.9.0</b>
+<a href="#source">Get the source</a><a href="#browser">Browser demo</a><a href="#relay">Live browser room</a><a href="#desktop">Desktop</a><a href="#terminal">Terminal</a><a href="#network">Separate networks</a><a href="#agents">Agent controls</a><a href="#help">Troubleshooting</a></nav>
+<main id="main"><h1>Your first <em>room.</em></h1>
+<p class="lede">For a quick look, open the browser demo. To actually exchange messages, start a live room in two browser profiles on one computer.</p>
+<p class="note">This is a source preview. Use fictional messages. The project site doesn’t host chat or provide a public relay. No Pigeon account or agent login is needed.</p>
+<section id="source"><h2>Get the source</h2>
+<p>Install <a href="https://git-scm.com/downloads">Git</a> and clone the preview branch. Use a separate folder if you already have a checkout. Start each command below in the repository root.</p>
+<pre><code>git clone --branch build/foundation --single-branch https://github.com/moneytosms/pigeon.git
+cd pigeon</code></pre>
+<p>For the browser or desktop, install <a href="https://nodejs.org/en/download">Node.js 24</a> and <a href="https://pnpm.io/installation">pnpm 11.25.0</a>. Check both versions before installing the locked dependencies:</p>
+<pre><code>node --version
+pnpm --version
+pnpm install --frozen-lockfile --ignore-scripts</code></pre>
+<p>For desktop or terminal, install <a href="https://rustup.rs/">rustup</a> and a native C compiler. The repository selects Rust with <code>rust-toolchain.toml</code>. The terminal by itself doesn’t need Node or pnpm.</p>
+<p>Check <a href="https://github.com/moneytosms/pigeon/releases">GitHub Releases</a> for packaged builds. Temporary installer checks in CI aren’t signed releases.</p></section>
+<section id="browser"><h2>Explore the browser demo</h2>
+<p>Linux, macOS and Windows. After <a href="#source">setup</a>, run:</p>
+<pre><code>pnpm web</code></pre>
+<p>Open <code>http://127.0.0.1:4173/</code>. Press Ctrl+/ or ⌘+/ to open the tour. In <strong>#backend</strong>, type <code>@</code> and pick a sample member. Type <code>:wave:</code> for an emoji, press Shift+Enter for a new line and Enter to send. Search for that message. For the hand-drawn palette, open <strong>Settings → Paper theme</strong> in the sample workspace.</p>
+<p>Everything stays in this demo tab. Reload to reset it. Stop the command with Ctrl+C before moving on.</p></section>
+<section id="relay"><h2>Exchange a real message</h2>
+<p>Run the relay and browser app on two different local ports. Both stay on this computer. You’ll need Python 3 as well as the <a href="#source">web dependencies</a>.</p>
+<h3>1. Start the relay in terminal one</h3>
+<pre><code>node scripts/relay-server.mjs --app-origin http://127.0.0.1:4317 --port 4318</code></pre>
+<h3>2. Serve the app in terminal two</h3>
+<p>Linux or macOS:</p>
+<pre><code>VITE_PIGEON_RELAY_ORIGIN=http://127.0.0.1:4318 pnpm build:relay
+python3 -m http.server 4317 --bind 127.0.0.1 --directory apps/desktop/dist-relay</code></pre>
+<p>Windows PowerShell with the Python launcher:</p>
+<pre><code>$env:VITE_PIGEON_RELAY_ORIGIN = 'http://127.0.0.1:4318'
+pnpm.cmd build:relay
+Remove-Item Env:VITE_PIGEON_RELAY_ORIGIN
+py -3 -m http.server 4317 --bind 127.0.0.1 --directory apps/desktop/dist-relay</code></pre>
+<p>Wait for a successful build before serving files. Keep both terminals running. Don’t expose these ports or serve the repository root.</p>
+<h3>3. Check identities</h3>
+<ol><li>Open <code>http://127.0.0.1:4317/</code> in two separate browser profiles. Use that exact address, not <code>localhost</code>.</li>
+<li>In the first profile choose <strong>Create a room</strong>, then <strong>Reveal invite</strong>. Pass the code privately to the second profile. It expires in two minutes.</li>
+<li>Choose <strong>Join a room</strong>, paste the code and select <strong>Request to join</strong>. The invitation alone doesn’t grant access.</li>
+<li>Check the complete pins between the two windows. With another person, use a separate trusted call. The guest chooses <strong>Verify host</strong>, then the host chooses <strong>Approve guest</strong>. Decline if anything differs.</li></ol>
+<h3>4. Chat and close</h3>
+<p>Send a message each way. Keep the host tab awake. The room lasts up to 30 minutes and holds ten people including the host. Choose <strong>End room</strong>, confirm and check that the guest can’t send again. Stop both terminals with Ctrl+C.</p>
+<p><strong>Who sees what?</strong> The host can read messages and forwards an encrypted copy to each approved guest. The relay handles ciphertext but can see addresses, identifiers, timing and sizes. Relay acceptance isn’t a read receipt. Closing a room can’t erase someone else’s copies.</p>
+<a class="line" href="https://github.com/moneytosms/pigeon/blob/build/foundation/docs/browser-relay.md">Browser relay details →</a></section>
+<section id="desktop"><h2>Open a desktop window</h2>
+<p>Follow the <a href="https://v2.tauri.app/start/prerequisites/">Tauri 2 prerequisites</a> and <a href="#source">source setup</a> first. No global Tauri CLI is needed.</p>
+<ul><li><strong>Linux:</strong> install GTK 3, WebKitGTK 4.1, libxdo and librsvg development packages, a C build toolchain and a graphical session.</li><li><strong>macOS:</strong> install the Xcode Command Line Tools. The app uses WKWebView.</li><li><strong>Windows:</strong> install Visual Studio C++ Build Tools, the Windows SDK, WebView2 Runtime and the MSVC Rust toolchain. Use PowerShell with <code>pnpm.cmd</code> if needed.</li></ul>
+<p>Build the interface, then open the sample. Close it before switching modes.</p>
+<pre><code>pnpm build
+cargo run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml</code></pre>
+<h3>Two local desktop windows</h3>
+<p>Opt into the paired build. From the repository root run this command in two terminals on the same trusted account. The second launch may wait for the first build to finish.</p>
+<pre><code>cargo run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features paired -- --paired</code></pre>
+<p>Create a room, reveal the one-use code and join in the other window. Verify the full host pin and then the full guest pin before approving within 20 seconds. A native invite won’t work in a browser room.</p>
+<p>Use Linux for the tested two-window path. The macOS packaging check is headless. Windows pairing is experimental and its graphical WebView2 flow still needs verification. Paired desktop rooms are memory-only on all three platforms, and Windows doesn’t support file-based snapshots or terminal chat.</p>
+<a class="line" href="https://github.com/moneytosms/pigeon/blob/build/foundation/apps/desktop/src-tauri/README.md">Native build details →</a></section>
+<section id="terminal"><h2>Pair two terminals</h2>
+<p>On Linux or macOS, use the same trusted OS account for this local exercise. <a href="#source">Install Rust and a C compiler</a>, then run the host in one terminal:</p>
+<pre><code>cargo run --locked --manifest-path spikes/iroh/Cargo.toml --bin chat -- host --tui</code></pre>
+<p>Run the guest in another:</p>
+<pre><code>cargo run --locked --manifest-path spikes/iroh/Cargo.toml --bin chat -- join --tui</code></pre>
+<ol><li>Paste the host’s private invitation <strong>file path</strong> at the guest prompt, then enter the full host pin.</li><li>At <strong>Guest waiting</strong>, compare the guest pin. Enter <code>/approve</code> followed by a space and the full guest pin within 20 seconds, or <code>/decline</code> if unsure.</li><li>Wait for <strong>Room open</strong>. Press Enter to send, Ctrl+J to insert a new line and Esc to leave. Omit <code>--tui</code> from both commands for plain mode.</li></ol>
+<p>Check <code>/pending</code> or use <code>/retry</code> while both peers are online. A receipt means the peer accepted the message, not that a person read it. The terminal’s local database is not encrypted at rest.</p>
+<a class="line" href="https://github.com/moneytosms/pigeon/blob/build/foundation/docs/human-chat.md">Terminal reference →</a></section>
+<section id="network"><h2>What about separate networks?</h2>
+<p>The local addresses above work on one device only. For connections between devices, everyone connects outward to an approved relay. Neither participant needs a personal domain or port forwarding. There is no default public endpoint, and a trial across independent networks is still outstanding.</p>
+<ul><li><strong>Browser:</strong> use a trusted static app build configured for a separate HTTPS relay. The host’s tab must stay online. See the <a href="https://github.com/moneytosms/pigeon/blob/build/foundation/docs/browser-relay.md">browser guide</a>.</li><li><strong>Native:</strong> participants must independently agree on the same approved HTTPS Iroh v3 relay. Follow the <a href="https://github.com/moneytosms/pigeon/blob/build/foundation/docs/human-chat.md#opt-in-two-devices-via-an-approved-iroh-relay">native guide</a> for the invite file and code rules.</li></ul>
+<p>These are different protocols. Don’t use an endpoint proposed by an untrusted invite, post codes publicly or include them in logs.</p></section>
+<section id="agents"><h2>Try a private review</h2>
+<p>In the sample workspace, open <strong>Settings → My pigeon → Try a private review</strong>. Choose the example or enter test totals. Check the timestamp, then approve once, decline or cancel. The result comes from a local rule, not a coding agent.</p>
+<pre><code>node scripts/consult-preview.mjs --counts 8 1 1</code></pre>
+<p>For Codex, Claude Code, Antigravity and OpenCode, open the provider setup guide under <strong>My pigeon</strong>. Sign in only in the vendor’s own app. Never paste a key or token into Pigeon. A CLI reporting a login doesn’t enable worker access or automated replies. All five setup routes were checked offline; no live account was used.</p>
+<a class="line" href="https://github.com/moneytosms/pigeon/blob/build/foundation/docs/providers.md">Provider capabilities and limits →</a></section>
+<section id="help"><h2>If something stalls</h2>
+<details><summary>I see a sample team, not a join button.</summary><p>You’re in the browser or desktop demo. Use the <a href="#relay">relay build</a> or start a <a href="#desktop">paired window</a> instead.</p></details>
+<details><summary>The relay is unavailable.</summary><p>Check that the two terminals are running. Rebuild with the exact relay origin on port 4318, then open the application address on 4317. Keep <code>127.0.0.1</code> consistent in all three places.</p></details>
+<details><summary>My invitation stopped working.</summary><p>Codes are short-lived and single-use. Ask the host for a fresh invite. If the room has closed, create another. Never bypass a pin mismatch.</p></details>
+<details><summary>The other profile can’t send.</summary><p>Check both pin approvals and keep the host tab awake. After a lost host or an expired room, start again. There is no offline browser mailbox.</p></details>
+</section>
+</main></div>
+<footer><div class="wrap"><a class="brand" href="../"><img src="../assets/pigeon.svg" width="36" height="36" alt="">pigeon</a><nav aria-label="More"><a href="#main">Top ↑</a><a href="../#film">Watch the film</a><a href="https://github.com/moneytosms/pigeon">Source <span class="out" aria-hidden="true">↗</span></a></nav></div></footer>
+</body></html>

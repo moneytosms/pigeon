@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import subprocess
 import sys
 import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -16,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--desktop", required=True, type=Path)
     parser.add_argument("--cli", required=True, type=Path)
+    parser.add_argument("--chat", type=Path, help="Unix-only plain/TUI binary")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--graphical", action="store_true")
     args = parser.parse_args()
@@ -26,6 +28,7 @@ def main():
     version = CONFIG["version"]
     require(version == "0.9.0", "candidate version must match packaged version")
     require(not args.graphical or os_id == "linux", "graphical check is Linux-only")
+    require(bool(args.chat) == (os_id != "windows"), "include terminal chat on Unix only")
     output = args.output.absolute()
     require(not output.exists(), "use a fresh output directory")
     output.mkdir(parents=True)
@@ -45,8 +48,19 @@ def main():
 
     terminal_name = output / f"pigeon-terminal-v{version}-{os_id}-{arch}.zip"
     require(sha(cli), "expected terminal binary")
+    help_result = subprocess.run([cli, "--help"], input=b"", capture_output=True, timeout=15)
+    require(help_result.returncode == 0 and b"pigeon demo" in help_result.stdout,
+            "unexpected terminal entry point")
     with ZipFile(terminal_name, "x", compression=ZIP_DEFLATED) as archive:
         archive.write(cli, "pigeon.exe" if os_id == "windows" else "pigeon")
+        if args.chat:
+            chat = args.chat.absolute()
+            require(sha(chat), "expected Unix terminal chat binary")
+            refused = subprocess.run([chat, "host", "--relay", "http://invalid.invalid"],
+                                     input=b"", capture_output=True, timeout=15)
+            require(refused.returncode != 0 and b"Expected an approved HTTPS relay origin" in refused.stderr,
+                    "terminal chat accepted an invalid relay argument")
+            archive.write(chat, "pigeon-chat")
         archive.writestr(
             "README.txt",
             "Pigeon v0.9.0 unsigned candidate. Routes vary by OS.\n"

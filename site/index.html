@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Try Pigeon, a preview of temporary team chat. Create a room, verify guests and exchange encrypted messages without a Pigeon account.">
+<meta name="theme-color" content="#fffaf0">
+<title>Pigeon · Temporary team chat</title>
+<link rel="icon" href="assets/pigeon.svg"><link rel="preload" as="font" type="font/woff2" href="assets/dm-sans.woff2" crossorigin>
+<link rel="stylesheet" href="assets/paper.css"><script defer src="assets/site.js"></script>
+</head><body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast wrap"><a href="./" class="brand"><img src="assets/pigeon.svg" width="42" height="42" alt="">pigeon</a>
+<nav aria-label="Main"><a href="#tour">Features</a><a href="#film">Film</a><a href="guide/">Guide</a><a href="https://github.com/moneytosms/pigeon">GitHub <span class="out" aria-hidden="true">↗</span></a></nav></header>
+<main id="main">
+<section class="wrap hero">
+<div class="copy">
+<a class="edition" href="https://github.com/moneytosms/pigeon/releases"><span class="dot"></span> v0.9.0 <span>/</span> preview</a>
+<h1>Team chat<br>that <em>expires.</em></h1>
+<p>Give your crew a room for half an hour. Verify each guest and chat without creating an account.</p>
+<div class="calls"><a class="button" href="#install">Try Pigeon <span aria-hidden="true">→</span></a><a href="#film" class="play"><span aria-hidden="true"></span> Watch the film</a></div>
+</div>
+<div class="flight"><img src="assets/flight.svg" width="690" height="595" fetchpriority="high" alt="Pigeon carrying a sealed letter along a dotted flight path around the globe."></div>
+</section>
+<div class="airmail"></div>
+<section id="tour" class="wrap section">
+<div class="intro"><div><p class="eyebrow">01 / Inside Pigeon</p><h2>Bring the whole<br>crew into view.</h2></div>
+<p>Explore channels, reply to teammates and find an old message in the sample workspace. For a real exchange, start a separate live room with two browser profiles.</p></div>
+<figure class="window"><div class="chrome"><span class="coins" aria-hidden="true"></span>pigeon &nbsp;/&nbsp; browser demo</div>
+<img src="assets/room.webp" width="2016" height="1020" alt="The browser demo, showing the BeachHack channel list, a discussion about testing a login form in backend and a panel with four sample members."></figure>
+<div class="caption"><span>Sample workspace · No live peers or agents</span><a href="assets/room.webp">Full-size screenshot <span class="out" aria-hidden="true">↗</span></a></div>
+</section>
+<section class="ink"><div class="wrap section">
+<p class="eyebrow">02 / Browser relay rooms</p><h2>The host holds the keys.</h2>
+<div class="steps">
+<article><svg viewBox="0 0 120 82" aria-hidden="true"><g transform="rotate(-8 54 40)"><path fill="#fffaf0" d="M8 18L90 16L91 70L9 72Z"/><path d="M9 69L47 35L88 68M9 18L51 51L90 17" fill="#ffe09d"/><circle cx="51" cy="49" r="9" fill="#ea5436"/></g><path d="M93 5L86 14M106 14L97 19M104 27L111 27" stroke="#ffcf69"/></svg>
+<h3>One invite per person</h3><p>Create a fresh invite and pass it privately. It expires in two minutes. Opening a link alone can’t get anyone in.</p></article>
+<article><svg viewBox="0 0 120 82" aria-hidden="true"><path fill="#98ddc2" d="M10 20L73 12L78 54L48 58L38 70L37 60L15 63Z"/><path d="M26 32L62 28M28 45L45 42"/><circle cx="75" cy="49" r="22" fill="#fffaf0"/><path d="M64 49L73 57L88 39" stroke="#3459cc" stroke-width="6"/></svg>
+<h3>Check both ends</h3><p>Compare the full identity pins on a separate call. The guest verifies the host, then the host approves the guest.</p></article>
+<article><svg viewBox="0 0 120 82" aria-hidden="true"><path d="M54 12V4M43 4H64M77 21L83 13M79 10L88 17" stroke="#ffcf69"/><circle cx="54" cy="45" r="31" fill="#c9d5ff"/><path d="M54 45V22A23 23 0 0 1 77 45Z" fill="#ea5436"/><path d="M53 45L38 51M12 24H22M3 39H14M9 52H13" stroke="#fffaf0"/></svg>
+<h3>Keep it temporary</h3><p>Up to ten people can join, including the host. End the room early or let it expire in 30 minutes. Copies others keep can outlast it.</p></article>
+</div>
+<a class="line" href="guide/#relay">See what the relay can see <span aria-hidden="true">→</span></a>
+</div></section>
+<section class="wrap section" id="film">
+<div class="intro"><div><p class="eyebrow">03 / The launch film</p><h2>Follow the flight.</h2></div><p>From a private invite to the first reply. The globe illustrates the route. The browser exchange runs locally.</p></div>
+<div class="cinema">
+<video controls preload="none" playsinline poster="assets/launch.jpg" aria-label="Pigeon launch film"><source src="assets/launch.mp4" type="video/mp4"><source src="assets/launch.webm" type="video/webm"><track default src="assets/launch.vtt" kind="captions" label="English" srclang="en">Your browser does not support video.</video>
+<div class="fallback" hidden><img src="assets/flight.svg" alt="" width="270" height="230"><p>The film is unavailable in this copy.</p><a href="guide/#relay">Follow the room walkthrough instead →</a></div></div>
+<div class="caption"><a href="assets/launch.mp4" download id="download">Download MP4 ↓</a><a href="guide/#relay">Read the walkthrough →</a></div>
+</section>
+<div class="airmail"></div>
+<section class="wrap section" id="install">
+<p class="eyebrow">04 / Get started</p><h2>Where do you work?</h2>
+<p class="lede">Build the preview from source. Start with the browser if you just want to look around.</p>
+<div class="choices" role="group" aria-label="Installation options">
+<a href="#browser" aria-controls="browser">Browser</a><a href="#desktop" aria-controls="desktop">Desktop</a><a href="#terminal" aria-controls="terminal">Terminal</a>
+</div>
+<article class="option" id="browser"><div><h3>Open the sample workspace.</h3><p>Linux, macOS or Windows. Install Node.js 24 and pnpm 11.25.0. In your <a href="guide/#source">source checkout</a>, run these two commands.</p><a class="line" href="guide/#browser">Set up a browser room →</a></div><div><pre><code>pnpm install --frozen-lockfile --ignore-scripts
+pnpm web</code></pre><p class="aside">Open 127.0.0.1:4173 in your browser. This sample isn’t connected to anyone.</p></div></article>
+<article class="option" id="desktop"><div><h3>Give chat its own window.</h3><p>Build the Tauri sample on Linux, macOS or Windows. Install the <a href="guide/#desktop">OS prerequisites</a> first. Pairing is a separate, opt-in build.</p><a class="line" href="guide/#desktop">Build for your OS →</a></div><div><pre><code>pnpm install --frozen-lockfile --ignore-scripts
+pnpm build
+cargo run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml</code></pre><p class="aside">Source preview. The default window uses sample data.</p></div></article>
+<article class="option" id="terminal"><div><h3>Stay at the keyboard.</h3><p>Use rustup and a C compiler on Linux or macOS. Try a local message, then open a second terminal for the two-person chat exercise.</p><a class="line" href="guide/#terminal">Pair two terminals →</a></div><div><pre><code>cargo run --locked -p pigeon-cli -- demo</code></pre><p class="aside">Type a message. Try /recent, then /quit to leave the demo.</p></div></article>
+</section></main>
+<footer><div class="wrap"><a class="brand" href="./"><img src="assets/pigeon.svg" width="36" height="36" alt="">pigeon</a><p>A source preview. Use fictional data.<br>This site doesn’t host a chat service.</p><nav aria-label="More"><a href="guide/">Guide</a><a href="https://github.com/moneytosms/pigeon/blob/build/foundation/docs/security.md">Security</a><a href="https://github.com/moneytosms/pigeon">Source <span class="out" aria-hidden="true">↗</span></a></nav></div></footer>
+</body></html>

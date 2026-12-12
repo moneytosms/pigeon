@@ -1,4 +1,6 @@
-# Durable human-message receipts (v1)
+# Signed human-message receipts (v1)
+
+The protocol below describes the store transaction. Its lifetime depends on the backing store. The desktop code-pair path commits to memory; a terminal session uses a temporary database. Neither promises restart recovery. Browser rooms use a separate protocol. See the [illustrated routes](architecture.md).
 
 A receipt is a signed assertion that **one peer committed one exact message**.
 It does not mean a human saw it. A malicious peer can lie about persistence.

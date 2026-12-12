@@ -1,6 +1,6 @@
 # Security boundary of the development preview
 
-**Use fictional data only.** The CLI writes plaintext SQLite. The browser demo is a separate in-memory simulation. Neither is a secure channel to another person. Never paste credentials, real invitations or project transcripts into the preview. No provider login is required.
+**Use fictional data only.** The history CLI writes plaintext SQLite. The browser demo is a separate in-memory simulation. For actual paired sessions, distinguish the [browser and native message paths](architecture.md). Never paste credentials, real invitations or project transcripts into the preview. No provider login is required.
 
 ## What has actually been exercised
 
@@ -13,10 +13,10 @@
 | Admission | Local libraries and fixture: signed invitations, a separate owner pin and explicit approval. A signed roster and spent-invite marker commit together. | Process restart invalidates outstanding invitations; no secure identity recovery or shared approval service. |
 | Storage | Local SQLite: atomic insert, search index and outbox, collision rejection, duplicate receipt, signed roster and revocation, bounded reads and logical expiry purge. | No encrypted database, forensic erasure or automatic offline cleanup. |
 | Transport | Fixtures: [direct and forced relay](../spikes/iroh/README.md) on loopback. Separate processes verify lost-ACK recovery, invite refusal, revocation and frame-bound receipts. | No public relay, production listener, independent networks or guaranteed route privacy. |
-| Desktop | The browser is a fixture. The optional native viewer accepts one bounded snapshot of a marked local preview channel over a pipe, with no paths, native permissions or IPC commands. A sample pigeon reply is not a model result. | The pipe is not authenticated IPC. No live room data, linked device, OS credential vault or installer. |
-| Provider policy | Local: simulated admission, cancellation, rate limits and timeout. Provider authorization always denies. Evidence metadata cannot be sent to a room or provider through this gate. | No adapter, process isolation, session discovery, filesystem reader or automatic reply. |
+| Desktop | Browser and desktop samples are fixtures. Unix snapshots use a bounded read-only pipe. A separate paired build grants a narrow command to its local window and uses volatile sessions. | The snapshot pipe is not authenticated IPC. No persistent pairing, verified OS credential vault or production installer. |
+| Provider policy | Local: simulated admission, cancellation, rate limits and timeout. Provider authorization always denies. Evidence metadata cannot be sent to a room or provider through this gate. | An [optional login diagnostic](providers.md) is separate. No verified live provider confinement, session discovery or automatic reply. |
 
-Linux x86-64 is the local validation target. Unix permission checks are not macOS runtime evidence. Non-Unix storage fails closed. The native preview and transport experiment require separate checks; the root Rust suite does not exercise their platform runtimes.
+Linux x86-64 is the local validation target. Unix permission checks are not macOS runtime evidence. Non-Unix file-backed storage fails closed. [Windows code pairing](windows-pairing.md) uses a process-only store. The native preview and transport experiment require separate checks; the root Rust suite does not exercise their platform runtimes.
 
 ## Local handling
 

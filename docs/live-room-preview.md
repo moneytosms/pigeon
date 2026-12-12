@@ -23,6 +23,10 @@ public channels. The room expires; ending a room cannot erase a recipient's
 copies or screenshots. Server-hosted here does not mean offline persistence,
 automatic recovery after restarting the service, or a public service.
 
+## If a Tab room stalls after approval
+
+A verified pin allows the join; it does not establish a WebRTC data channel. If you can finish approval but the composer never appears, try **Server room** in both profiles with a fresh invitation. This tests the mailbox path without requiring a direct channel. It does not prove WebRTC works. Keep the loopback service private; do not open a port or disable browser protections.
+
 ## Verify before wider use
 
 The loopback service and local peer tests are separate from a cross-network

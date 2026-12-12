@@ -19,5 +19,6 @@
 /apps/desktop/dist-relay/
 
 /site/assets/launch.mp4
+/site/assets/launch.webm
 # Optional private Node test totals (never commit)
 .pigeon-checks-v1
