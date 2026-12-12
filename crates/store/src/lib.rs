@@ -307,7 +307,11 @@ impl Store {
     }
     /// Recheck membership before sending; persisted destinations are not grants.
     pub fn pending(&self, room: Id, peer: Id, count: usize, now: u64) -> Result<Vec<Pending>> {
-        let mut st=self.0.prepare("SELECT m.event,m.wire FROM deliveries d JOIN messages m USING(room,event)
+        // Use one WAL snapshot for the queue page and its authorization.
+        // Expired rooms return an empty page as before; expired *leases*
+        // leave the queue untouched and report Unavailable, not success.
+        let tx = self.0.unchecked_transaction()?;
+        let mut st=tx.prepare("SELECT m.event,m.wire FROM deliveries d JOIN messages m USING(room,event)
             JOIN rooms r USING(room) WHERE d.room=? AND d.peer=? AND r.expires>? ORDER BY d.rowid LIMIT ?")?;
         let rows = st.query_map(params![room, peer, sql(now)?, limit(count)?], |r| {
             Ok(Pending {
@@ -315,7 +319,13 @@ impl Store {
                 wire: r.get(1)?,
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let page = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        if !page.is_empty()
+            && roster::load_active(&tx, room, now)?.is_some_and(|r| r.lease(peer).is_none())
+        {
+            return Err(Error::Unavailable);
+        }
+        Ok(page)
     }
     /// Most recent page in ascending stable timeline order.
     pub fn recent(&self, room: Id, channel: Id, count: usize, now: u64) -> Result<Vec<Message>> {

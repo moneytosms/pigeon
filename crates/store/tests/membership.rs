@@ -221,6 +221,10 @@ fn lease_expiry_requires_live_owner_renewal_never_revives_expired_room() {
     drop(s);
     let mut s = Store::open(&d.path().join("state")).unwrap();
     assert!(s.roster(ROOM, 3601).is_err());
+    assert!(matches!(
+        s.pending(ROOM, MEMBER, 1, 3601),
+        Err(Error::Unavailable)
+    ));
     assert!(s.owner_roster(ROOM, &sk(2), 3601).is_err());
     let expired = s.owner_roster(ROOM, &sk(1), 3601).unwrap();
     assert!(expired.admit(member(3), &sk(1), 3601).is_err());
@@ -308,4 +312,29 @@ fn admission_cas_and_redeemed_tag_survive_reopen() {
             .unwrap(),
         0
     );
+}
+
+#[test]
+fn admission_and_revocation_roll_back_completely_when_commit_fails() {
+    let (d, mut s) = state();
+    let r = pair();
+    s.install_roster(&r, 2).unwrap();
+    s.enqueue(&event(&r, 1, 1, 2), &[MEMBER], 2).unwrap();
+    let conn = Connection::open(d.path().join("state/pigeon.sqlite")).unwrap();
+    conn.execute_batch("CREATE TRIGGER simulate_interruption BEFORE UPDATE OF roster ON rooms BEGIN SELECT RAISE(ABORT,'synthetic failure'); END").unwrap();
+    let next = r.revoke(MEMBER, &sk(1), 3).unwrap();
+    assert_eq!(s.install_roster(&next, 3), Err(Error::Database));
+    assert!(matches!(
+        s.admit_once(&r, member(3), &sk(1), 3, &[11; 64]),
+        Err(Error::Database)
+    ));
+    drop(s);
+    conn.execute_batch("DROP TRIGGER simulate_interruption")
+        .unwrap();
+    drop(conn);
+    let mut s = Store::open(&d.path().join("state")).unwrap();
+    assert_eq!(s.roster(ROOM, 3).unwrap().encode(), r.encode());
+    assert_eq!(s.pending(ROOM, MEMBER, 1, 3).unwrap().len(), 1);
+    s.admit_once(&r, member(3), &sk(1), 3, &[11; 64]).unwrap();
+    assert_eq!(s.pending(ROOM, MEMBER, 1, 3).unwrap().len(), 1);
 }
