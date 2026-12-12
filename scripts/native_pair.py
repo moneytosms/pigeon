@@ -135,8 +135,13 @@ def check_pair(desktop, root, text_from_png, stop):
         wait_for(host, "conversation")
         click(host, "composer")
         xdo("type", "--delay", "55", "Pineapple orchard")
+        key("shift+Return")
+        xdo("type", "--delay", "55", "Blueberry harvest")
+        # Verify a single unsent draft containing the line break. A premature
+        # send on Shift+Enter would leave only the second line in this field.
+        copy_field(rb"Pineapple orchard\r?\nBlueberry harvest", "multiline draft")
         key("Return")
-        wait_for(guest, "pineapple")
+        wait_for(guest, "pineapple", "blueberry")
         click(guest, "composer")
         xdo("type", "--delay", "55", "Watermelon garden")
         key("Return")
