@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { AtSign, SendHorizontal, X } from "lucide-react";
 import {
   allowed,
@@ -28,6 +28,17 @@ export function Composer({
   enter,
 }: Props) {
   const field = useRef<HTMLTextAreaElement>(null);
+  // React writes the new controlled value during commit. Position the caret
+  // before the next keystroke, never in a later animation frame.
+  const pending = useRef<{ body: string; position: number } | null>(null);
+  useLayoutEffect(() => {
+    const target = pending.current;
+    pending.current = null;
+    const el = field.current;
+    if (!target || !el || target.body !== el.value) return;
+    el.focus();
+    el.setSelectionRange(target.position, target.position);
+  });
 
   const [index, setIndex] = useState(0);
   const [caret, setCaret] = useState(-1);
@@ -41,12 +52,9 @@ export function Composer({
   function select(p: Person) {
     const result = choose(draft, p, caret);
     const next = caret + result.body.length - draft.body.length;
+    pending.current = { body: result.body, position: next };
     update(result);
     setCaret(-1);
-    requestAnimationFrame(() => {
-      field.current?.focus();
-      field.current?.setSelectionRange(next, next);
-    });
   }
   function mention() {
     const el = field.current!;
@@ -54,13 +62,11 @@ export function Composer({
       end = el.selectionEnd;
     const prefix = draft.body.slice(0, start);
     const addition = prefix + (/\S$/.test(prefix) ? " @" : "@");
-    update(edit(draft, addition + draft.body.slice(end), start, end));
+    const result = edit(draft, addition + draft.body.slice(end), start, end);
+    pending.current = { body: result.body, position: addition.length };
+    update(result);
     setCaret(addition.length);
     setIndex(0);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(addition.length, addition.length);
-    });
   }
   return (
     <div className="composer">

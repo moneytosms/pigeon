@@ -1,6 +1,6 @@
 # What the checks establish
 
-**Not a release sign-off.** Separate processes, a second SQLite file and two CI runners are not proof of a conversation between independent machines. The current transport experiment only binds loopback. No provider account, invitation from another person, or public relay is needed for CI.
+**Not a release sign-off.** Separate processes, a second SQLite file and two CI runners are not proof of a conversation between independent machines. The automated transport experiment only binds loopback. No provider account, invitation from another person, or public relay is needed for CI.
 
 ## Repeat locally
 
@@ -11,7 +11,7 @@ Install the [workspace prerequisites](../README.md#verify-the-workspace) first. 
 | `sh scripts/check.sh` | Formatting, Clippy warnings, Rust tests, field checklist parser tests, frontend tests, TypeScript errors or production build failure. |
 | `cargo test --locked -p pigeon-cli --test restart` | A CLI save confirmed before forced process exit disappears, crosses a channel or private directory, or leaks into a new room's search. This is also in the workspace tests. |
 | `sh scripts/check-loopback.sh` | Direct or isolated HTTPS-relay transport proof fails, or the explicit independent process approval/retry/revoke or refusal tests are absent or fail. See [their boundaries](../spikes/iroh/README.md). |
-| `CHROMIUM=/absolute/path/to/chromium node apps/desktop/tests/preview.mjs` | After `pnpm build`, the disposable browser demo cannot complete its keyboard, mention, search or responsive-layout flow, the read-only fixture becomes interactive, or the page tries to fetch a nonlocal resource. This is not a native window test. |
+| `CHROMIUM=/absolute/path/to/chromium node apps/desktop/tests/preview.mjs` | After `pnpm build`, the disposable browser demo cannot complete its keyboard, mention, search or responsive-layout flow, the read-only fixture becomes interactive or stays visible past expiry, or the page tries to fetch a nonlocal resource. This is not a native window test. |
 
 Workspace jobs target Linux and macOS. The loopback and browser jobs run independently on Linux. The browser job uses the runner's installed Chrome, reports its version and closes the temporary preview. Check [the workflow](../.github/workflows/check.yml) for the actual job outcomes. A passing browser job is not a VoiceOver, WebKit, two-person, latency or privacy result.
 
