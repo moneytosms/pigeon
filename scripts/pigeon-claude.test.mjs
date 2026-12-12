@@ -48,7 +48,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 test('hook CLI and catalog: observe active, idle and end under an isolated home', t => {
-  const home = mkdtempSync(join(tmpdir(), 'pigeon-claude-test-'))
+  // macOS TMPDIR can begin with /var, a symlink to /private/var. The catalog requires a canonical HOME.
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'pigeon-claude-test-')))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const cwd = fileURLToPath(new URL('.', import.meta.url))
   const env = { HOME: home, USERPROFILE: home }
