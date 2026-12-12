@@ -37,7 +37,7 @@ function bucket(cap, perSecond) {
   }
 }
 
-function coordinator() {
+function coordinator(relay) {
   const rooms = new Map()
   const tokens = new Map()
   const enter = bucket(50, 5)
@@ -62,7 +62,7 @@ function coordinator() {
   }
   function sweep(now) {
     for (const r of rooms.values()) {
-      if (now >= r.expires || (r.mode === 'host' && now >= r.lease)) {
+      if (now >= r.expires || (r.mode !== 'server' && now >= r.lease)) {
         close(r)
         continue
       }
@@ -95,7 +95,7 @@ function coordinator() {
       enter(now)
       requireThat(!token && opaque(body.key,4096))
       if (op === 'create') {
-        requireThat(['host','server'].includes(body.mode))
+        requireThat(relay ? body.mode === 'relay' : ['host','server'].includes(body.mode))
         requireThat(rooms.size < 8,'full')
         const r = {room:id(),mode:body.mode,members:new Map(),seq:0,admissions:0,
           expires:now + TTL,lease:now + LEASE}
@@ -118,14 +118,21 @@ function coordinator() {
     if (op === 'poll') {
       m.read(now)
       requireThat(Number.isSafeInteger(body.after) && body.after >= 0)
+      // The authenticated reader advances the relay cursor. No archive after
+      // the next poll acknowledges these packets, even within the room TTL.
+      if (relay) {
+        requireThat(body.after <= (m.offered ?? 0))
+        m.mail = m.mail.filter(x => x.seq > body.after)
+      }
       if (owner) r.lease = now + LEASE
       else if (m.status === 'approved') m.until = now + 120_000
       const members = [...r.members.values()]
         .filter(x => x.member !== r.owner || r.lease > now)
         .filter(x => owner || x === m || x.member === r.owner ||
-          (m.status === 'approved' && x.status === 'approved'))
+          (!relay && m.status === 'approved' && x.status === 'approved'))
         .map(({member,key,status}) => ({member,key,status}))
       const messages = m.mail.filter(x => x.seq > body.after).slice(0,16)
+      if (relay && messages.length) m.offered = messages.at(-1).seq
       return {mode:r.mode,owner:r.owner,expires:r.expires,status:m.status,members,messages}
     }
     if (op === 'send') {
@@ -133,12 +140,15 @@ function coordinator() {
       requireThat(!owner || r.lease > now,'denied')
       requireThat(identifier(body.to) && opaque(body.box,65536))
       const to = r.members.get(body.to)
+      requireThat(!relay || owner || body.to === r.owner,'denied')
       requireThat(m.status === 'approved' && to?.status === 'approved' && to !== m,'denied')
       requireThat(to.member !== r.owner || r.lease > now,'denied')
-      // Drop the oldest packets when the window would exceed 1 MiB.
+      // Only the local preview may drop the oldest packet. On the relay,
+      // return backpressure rather than evicting an unread packet.
       // Up to 8 rooms x 10 members, bounded independently of box count.
       requireThat(r.seq < 100_000,'full')
       let size = to.mail.reduce((n,p)=>n+p.box.length,body.box.length)
+      if (relay) requireThat(size <= 1_048_576 && to.mail.length < 64,'full')
       while (size > 1_048_576) size -= to.mail.shift().box.length
       // Only opaque packets, scoped to the authenticated sender. Endpoints
       // must authenticate, decrypt and deduplicate before displaying anything.
@@ -150,7 +160,7 @@ function coordinator() {
     m.control(now)
     if (op === 'leave') {
       if (!owner) remove(r,m)
-      else if (r.mode === 'host') close(r)
+      else if (r.mode !== 'server') close(r)
       else {
         detach(r)
         tokens.delete(m.digest) // Explicit departure cannot be undone by a late poll.
@@ -216,7 +226,21 @@ async function parse(req, fields) {
 }
 
 export function createLiveServer({now=Date.now, monotonic=()=>performance.now()}={}) {
-  const state = coordinator()
+  return service(now,monotonic,null)
+}
+
+// Never derive the permitted app origin from request headers, URL parameters,
+// invites or forwarded headers. The optional relay is an independent process.
+export function createRelayServer({appOrigin, now=Date.now, monotonic=()=>performance.now()}={}) {
+  const app = new URL(appOrigin)
+  requireThat(app.origin === appOrigin && (app.protocol === 'https:' ||
+    (app.protocol === 'http:' && app.hostname === LOOPBACK && app.port && app.port !== '0')))
+  return service(now,monotonic,appOrigin)
+}
+
+function service(now,monotonic,appOrigin) {
+  const relay = appOrigin !== null
+  const state = coordinator(relay)
   const calls = bucket(512,200)
   // Never revive a room when wall time jumps backwards.
   let last = now(), tick = monotonic()
@@ -244,14 +268,39 @@ export function createLiveServer({now=Date.now, monotonic=()=>performance.now()}
         requireThat((req.headersDistinct[h]?.length ?? 0) <= 1,'denied')
       }
       calls(time())
-      if (req.method === 'GET' && !req.headers.authorization) {
+      if (!relay && req.method === 'GET' && !req.headers.authorization) {
         requireThat(!req.headers['content-length'] && !req.headers['transfer-encoding'])
         return serveAsset(req,res)
       }
       const op = req.url.slice(5)
-      requireThat(req.method === 'POST' && req.url.startsWith('/api/') && Object.hasOwn(routes,op))
-      requireThat(req.headers.origin === 'http://' + host &&
-        (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin'),'denied')
+      requireThat(req.url.startsWith('/api/') && Object.hasOwn(routes,op))
+      if (relay) {
+        requireThat(appOrigin !== 'http://' + host && req.headers.origin === appOrigin &&
+          !req.headersDistinct.cookie,'denied')
+        res.setHeader('Vary','Origin')
+        if (req.method === 'OPTIONS') {
+          requireThat(!req.headersDistinct.authorization && !req.headers['transfer-encoding'] &&
+            (!req.headers['content-length'] || req.headers['content-length'] === '0') &&
+            req.headers['access-control-request-method'] === 'POST','denied')
+          const requested = (req.headers['access-control-request-headers'] ?? '')
+            .toLowerCase().split(',').map(h=>h.trim())
+          requireThat(requested.includes('content-type') &&
+            requested.every(h=>h === 'content-type' || h === 'authorization'),'denied')
+          res.writeHead(204, {
+            'Access-Control-Allow-Origin':appOrigin,
+            'Access-Control-Allow-Methods':'POST',
+            'Access-Control-Allow-Headers':'Authorization, Content-Type',
+            'Access-Control-Max-Age':'120',
+          })
+          return res.end()
+        }
+        requireThat(req.method === 'POST')
+        res.setHeader('Access-Control-Allow-Origin',appOrigin)
+      } else {
+        requireThat(req.method === 'POST')
+        requireThat(req.headers.origin === 'http://' + host &&
+          (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin'),'denied')
+      }
       const auth = req.headers.authorization
       const token = auth?.startsWith('Bearer ') ? auth.slice(7) : ''
       requireThat(op === 'create' || op === 'join' ? auth === undefined : identifier(token),'denied')

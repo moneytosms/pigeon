@@ -12,7 +12,8 @@
     "web": "pnpm --filter @pigeon/desktop run web",
     "build:web": "pnpm --filter @pigeon/desktop run build:web",
     "build:live": "pnpm --filter @pigeon/desktop run build:live",
-    "room:live": "pnpm run build:live && node scripts/live-server.mjs"
+    "room:live": "pnpm run build:live && node scripts/live-server.mjs",
+    "build:relay": "pnpm --filter @pigeon/desktop run build:relay"
   },
   "devDependencies": {
     "playwright-core": "1.62.1"

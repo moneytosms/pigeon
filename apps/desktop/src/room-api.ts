@@ -1,6 +1,7 @@
 // Shared only by the opt-in live page. No endpoints or authority are taken
 // from invitations; no cookies, redirects, persistent storage or telemetry.
-export type Mode = "host" | "server";
+import { validRelayOrigin } from "./relay-origin.ts";
+export type Mode = "host" | "server" | "relay";
 type Status = "pending" | "approved";
 export type Member = { member: string; key: string; status: Status };
 export type Box = { seq: number; from: string; to: string; box: string };
@@ -89,7 +90,7 @@ function fields(value: unknown, names: string): asserts value is Row {
     keys.length === Object.keys(value).length && keys.every(k => Object.hasOwn(value, k)));
 }
 const id = (s: unknown) => typeof s === "string" && s.length === 43 && from64(s).length === 32;
-const mode = (m: unknown) => m === "server" || m === "host";
+const mode = (m: unknown) => m === "server" || m === "host" || m === "relay";
 const status = (s: unknown) => s === "pending" || s === "approved";
 const encoded = (s: unknown, limit: number) =>
   typeof s === "string" && s.length >= 16 && s.length <= limit && /^[a-zA-Z0-9_-]+$/.test(s);
@@ -144,35 +145,64 @@ async function readBounded(response: Response): Promise<unknown> {
   return JSON.parse(text + decoder.decode());
 }
 
-export async function request<N extends Endpoint>(
-  name: N, payload: Endpoints[N][0], token?: string, signal?: AbortSignal,
-): Promise<Endpoints[N][1]> {
-  const controller = new AbortController();
-  const stop = () => controller.abort();
-  const timer = setTimeout(stop, 8000);
-  signal?.addEventListener("abort", stop, { once: true });
-  try {
-    check(!signal?.aborted && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(location.origin));
-    check(["create","join","poll","approve","remove","send","invite","leave","close"].includes(name));
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (name === "create" || name === "join") check(token === undefined);
-    else {
-      check(id(token));
-      headers.Authorization = "Bearer " + token;
-    }
-    const response = await fetch("/api/" + name, {
-      method: "POST", headers, body: JSON.stringify(payload), signal: controller.signal,
-      referrerPolicy: "strict-origin", mode: "same-origin", credentials: "omit",
-      cache: "no-store", redirect: "error",
-    });
-    const value = await readBounded(response);
-    validate(name, value);
-    return value as Endpoints[N][1];
-  } catch {
-    throw Error("Room request unavailable");
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", stop);
-    stop();
+// Only an explicit rejection is recoverable. A timeout or ambiguous transport
+// failure may have queued the envelope and must never be blindly retried.
+export class RelayRefusal extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super("Relay refused operation");
+    this.status = status;
   }
+}
+export const request = makeRequest();
+
+export function relayRequest(origin: string) {
+  check(validRelayOrigin(origin, location.origin));
+  return makeRequest(origin);
+}
+
+function makeRequest(origin?: string) {
+  return async function call<N extends Endpoint>(
+    name: N, payload: Endpoints[N][0], token?: string, signal?: AbortSignal,
+  ): Promise<Endpoints[N][1]> {
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    const timer = setTimeout(stop, 8000);
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      check(!signal?.aborted);
+      if (origin !== undefined) check(validRelayOrigin(origin, location.origin));
+      else check(/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(location.origin));
+      check(["create","join","poll","approve","remove","send","invite","leave","close"].includes(name));
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (name === "create" || name === "join") check(token === undefined);
+      else {
+        check(id(token));
+        headers.Authorization = "Bearer " + token;
+      }
+      if (name === "create") check(("mode" in payload && payload.mode === "relay") === (origin !== undefined));
+      const response = await fetch((origin ?? "") + "/api/" + name, {
+        method: "POST", headers, body: JSON.stringify(payload), signal: controller.signal,
+        referrerPolicy: origin ? "no-referrer" : "strict-origin", mode: origin ? "cors" : "same-origin", credentials: "omit",
+        keepalive: !!origin && (name === "leave" || name === "close"),
+        cache: "no-store", redirect: "error",
+      });
+      if (origin && (response.status === 403 || response.status === 409)) {
+        throw new RelayRefusal(response.status);
+      }
+      const value = await readBounded(response);
+      validate(name, value);
+      if (name === "join" || name === "poll") {
+        check(((value as Poll | Joined).mode === "relay") === (origin !== undefined));
+      }
+      return value as Endpoints[N][1];
+    } catch (error) {
+      if (error instanceof RelayRefusal) throw error;
+      throw Error("Room request unavailable");
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+      stop();
+    }
+  };
 }

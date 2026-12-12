@@ -25,3 +25,42 @@
 .live .pair-intro input[readonly] {
   cursor: text;
 }
+.relay .relay-route {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0 10px;
+  padding: 12px 16px;
+  background: var(--rail);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.relay .relay-route svg {
+  color: var(--accent);
+}
+.relay .live-invite {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.relay .live-invite :is(label, small) {
+  width: 100%;
+  min-width: 0;
+}
+.relay .pair-intro input,
+.relay .pair-entry textarea {
+  font-size: 16px;
+}
+.relay .pair-intro button {
+  min-height: 44px;
+}
+.relay .live-tools {
+  flex-shrink: 0;
+}
+@media (max-width: 480px) {
+  .relay .pair-intro .pair-buttons > button,
+  .relay .live-invite button {
+    flex: auto;
+  }
+}

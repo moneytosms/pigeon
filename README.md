@@ -64,6 +64,8 @@ This removes that preview's channels, messages, search entries and pending deliv
 
 ## Try a live browser room
 
+[Try a device-hosted relay room](docs/browser-relay.md). The creator's tab approves guests and must stay online. Everyone connects outward to a separate relay. No personal server, domain or port forwarding is needed. The included test runs locally; there is no public relay configured.
+
 Run `pnpm room:live` for the [local browser-hosted and server-hosted previews](docs/live-room-preview.md). Both require a private one-time invite and independent pin checks. The existing browser demo still has no live room capability.
 
 ## Explore the browser demo

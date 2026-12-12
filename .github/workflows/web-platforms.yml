@@ -5,6 +5,7 @@ on:
       - '.github/workflows/web-platforms.yml'
       - 'apps/desktop/**'
       - 'scripts/live-*.mjs'
+      - 'scripts/relay-*.mjs'
       - 'package.json'
       - 'pnpm-*.yaml'
 
@@ -39,6 +40,9 @@ jobs:
           node apps/desktop/tests/web.mjs
           pnpm build:live
           node apps/desktop/tests/live-e2e.mjs --server-only
+          node --test scripts/relay-server.test.mjs apps/desktop/tests/relay-client.mjs
+          node apps/desktop/tests/relay-ui.mjs
+          node apps/desktop/tests/relay-e2e.mjs
       - name: Build and check Windows browser rooms on loopback
         if: runner.os == 'Windows'
         shell: pwsh
@@ -52,3 +56,6 @@ jobs:
           node apps/desktop/tests/web.mjs
           pnpm.cmd build:live
           node apps/desktop/tests/live-e2e.mjs --server-only
+          node --test scripts/relay-server.test.mjs apps/desktop/tests/relay-client.mjs
+          node apps/desktop/tests/relay-ui.mjs
+          node apps/desktop/tests/relay-e2e.mjs

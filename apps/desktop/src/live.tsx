@@ -1,6 +1,5 @@
 // Live browser rooms have their own entry point. No native or demo adapter.
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
-import { createRoot } from "react-dom/client";
 import {
   Hash,
   LogOut,
@@ -12,13 +11,11 @@ import {
 import { Carrier } from "./carrier.tsx";
 import { useEmoji } from "./emoji.tsx";
 import { bodyOk } from "./message.ts";
-import { startRtc } from "./rtc.ts";
-import { startHosted } from "./hosted.ts";
 import "./style.css";
 import "./paired.css";
 import "./live.css";
 
-type Mode = "Tab room" | "Server room";
+type Mode = "Tab room" | "Server room" | "Relay room";
 type Role = "host" | "guest";
 type State = {
   phase: "starting" | "waiting" | "verify" | "open" | "closed" | "blocked";
@@ -71,7 +68,8 @@ function Secret({
   );
 }
 
-function inviteMode(value: string): Mode | null {
+export function inviteMode(value: string): Mode | null {
+  if (/^relay01(?:\.[\w-]{43}){4}$/.test(value)) return "Relay room";
   if (/^[\w-]{43}(?:\.[\w-]{43}){2}$/.test(value)) return "Tab room";
   if (/^pigeon1(?:\.[\w-]{43}){4}$/.test(value)) return "Server room";
   return null;
@@ -82,9 +80,13 @@ function Invite({ code }: { code: string }) {
   async function copy() {
     if (!inviteMode(code)) return;
     try {
-      await navigator.clipboard.writeText(location.origin + "/#join=" + code);
+      await navigator.clipboard.writeText(
+        location.origin + location.pathname + "#join=" + code,
+      );
       note(
-        "Link copied. Share privately with the other window on this computer.",
+        inviteMode(code) === "Relay room"
+          ? "Link copied. Share privately with one guest."
+          : "Link copied. Share privately with the other window on this computer.",
       );
     } catch {
       note("Clipboard unavailable. Reveal and copy the code manually.");
@@ -226,10 +228,12 @@ function Messages({
   state,
   owner,
   server,
+  relay,
 }: {
   state: State;
   owner: boolean;
   server: boolean;
+  relay: boolean;
 }) {
   const log = useRef<HTMLDivElement>(null);
   const sticky = useRef(true);
@@ -278,13 +282,15 @@ function Messages({
               <div dir="auto">{m.body}</div>
               {m.mine && (
                 <small>
-                  {m.delivered
-                    ? server
-                      ? "Sent"
-                      : "Delivered"
-                    : state.sending
-                      ? "Sending"
-                      : "Unconfirmed"}
+                  {relay
+                    ? "Sent to relay"
+                    : m.delivered
+                      ? server
+                        ? "Sent"
+                        : "Delivered"
+                      : state.sending
+                        ? "Sending"
+                        : "Unconfirmed"}
                 </small>
               )}
             </article>
@@ -296,13 +302,29 @@ function Messages({
   );
 }
 
-function Live() {
-  const [code, edit] = useState(() => {
-    const value = invitation ?? "";
-    invitation = "";
-    return value;
-  });
-  const [mode, choose] = useState<Mode | null>(() => inviteMode(code));
+type Start = (
+  role: Role,
+  code: string,
+  notify: (next: State) => void,
+) => Promise<Session>;
+
+// Entrypoints inject only their own transports. A link cannot enable another
+// room type or specify a destination for any API call.
+export function Live({
+  takeCode,
+  startSession,
+  relayOrigin,
+}: {
+  takeCode: () => string;
+  startSession: (mode: Mode) => Start;
+  relayOrigin?: string;
+}) {
+  const relay = !!relayOrigin;
+  const initialMode = relay ? "Relay room" : null;
+  const [code, edit] = useState(takeCode);
+  const [mode, choose] = useState<Mode | null>(
+    () => initialMode ?? inviteMode(code),
+  );
   const [joining, join] = useState(!!code);
   const [owner, host] = useState(false);
   const [state, show] = useState<State | null>(null);
@@ -313,7 +335,7 @@ function Live() {
     version = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const sending = useRef(false);
-  const server = mode === "Server room";
+  const server = relay || mode === "Server room";
   const ended = state?.phase === "blocked" || state?.phase === "closed";
   const review = state?.phase === "verify";
   const expires = state?.expires ? state.expires * 1000 : null;
@@ -342,7 +364,7 @@ function Live() {
     edit("");
     join(false);
     show(null);
-    choose(null);
+    choose(initialMode);
     warn("");
   }
   useEffect(() => {
@@ -383,7 +405,7 @@ function Live() {
       sending: false,
     });
     try {
-      const active = await (server ? startHosted : startRtc)(
+      const active = await startSession(mode)(
         role,
         role === "host" ? "" : code,
         (next: State) => {
@@ -400,7 +422,12 @@ function Live() {
       if (seq === version.current) {
         stop();
         show(null);
-        warn("Unable to start. Check the invite, room type and local service.");
+        warn(
+          relay
+            ? "Unable to start. Check your connection and ask the host for a fresh invite if needed."
+            : "Unable to start. Check the invite, room type and local service.",
+        );
+        if (relay && role === "guest") join(true);
       }
     }
   }
@@ -443,7 +470,11 @@ function Live() {
       return seq === version.current;
     } catch {
       if (seq === version.current)
-        warn("Not sent. Check the room before retrying.");
+        warn(
+          relay
+            ? "Sending could not be confirmed. Check before retrying."
+            : "Not sent. Check the room before retrying.",
+        );
       return false;
     } finally {
       if (seq === version.current) sending.current = false;
@@ -465,7 +496,7 @@ function Live() {
     </small>
   ) : null;
   return (
-    <div className="app paired live">
+    <div className={relay ? "app paired live relay" : "app paired live"}>
       {error && (
         <div role="alert">
           {error}
@@ -485,16 +516,22 @@ function Live() {
               {owner && server && (
                 <button onClick={() => ask("end")}>End room</button>
               )}
-              <button onClick={() => ask("leave")}>
-                <LogOut />
-                Leave
-              </button>
+              {!(owner && relay) && (
+                <button onClick={() => ask("leave")}>
+                  <LogOut />
+                  Leave
+                </button>
+              )}
             </div>
           </header>
           <div className="pair-scope">
             <ShieldCheck />
             {mode} · {server ? state.count + " approved" : "Direct WebRTC"} ·
-            Local experiment
+            {relay
+              ? owner
+                ? "You’re hosting · Keep this tab open"
+                : "Ends when the host leaves"
+              : "Local experiment"}
           </div>
           {server && owner && (
             <section className="live-tools pair-intro">
@@ -512,7 +549,7 @@ function Live() {
               )}
             </section>
           )}
-          <Messages state={state} owner={owner} server={server} />
+          <Messages state={state} owner={owner} server={server} relay={relay} />
           <Compose disabled={state.sending || review} send={send} />
           <dialog
             ref={dialog}
@@ -525,11 +562,13 @@ function Live() {
                 : "Leave this room?"}
             </h2>
             <p>
-              {owner
-                ? server && confirm !== "end"
-                  ? "Other approved members can continue until expiry. You cannot rejoin as host."
-                  : "This requests an end for everyone. If unreachable, other guests may continue until expiry."
-                : "You’ll need a new approval to return."}{" "}
+              {owner && relay
+                ? "Everyone will lose access. If the relay is unreachable, the room ends when the host connection times out."
+                : owner
+                  ? server && confirm !== "end"
+                    ? "Other approved members can continue until expiry. You cannot rejoin as host."
+                    : "This requests an end for everyone. If unreachable, other guests may continue until expiry."
+                  : "You’ll need a new approval to return."}{" "}
               Copies already received cannot be erased.
             </p>
             <div className="pair-buttons">
@@ -544,7 +583,8 @@ function Live() {
         <main className="pair-welcome">
           <div className="pair-intro">
             <div className="pair-brand">
-              <Carrier labelled /> Pigeon <small>Local experiment</small>
+              <Carrier labelled /> Pigeon{" "}
+              <small>{relay ? "Relay preview" : "Local experiment"}</small>
             </div>
             {expired || ended ? (
               <>
@@ -556,8 +596,9 @@ function Live() {
                       : "Room closed"}
                 </h1>
                 <p>
-                  Access ended. Check the invitation and both pins before trying
-                  again.
+                  {relay
+                    ? "Access ended. The host must stay connected. Ask for a new invite and check both pins before rejoining."
+                    : "Access ended. Check the invitation and both pins before trying again."}
                 </p>
                 <button onClick={() => reset()}>Start over</button>
               </>
@@ -594,13 +635,39 @@ function Live() {
               </>
             ) : !state ? (
               <>
-                <h1>{mode}</h1>
-                <p>
-                  Up to 30 minutes. Check pins directly with each other.
-                  Reloading loses your access.{" "}
-                  {!server &&
-                    "WebRTC may share network addresses with your peer."}
-                </p>
+                {relay ? (
+                  <>
+                    <h1>
+                      {joining ? "Join a room" : "Host a room in this tab"}
+                    </h1>
+                    <p>
+                      The host approves each guest and forwards the
+                      conversation. Keep the host tab open and awake. Rooms last
+                      up to 30 minutes.
+                    </p>
+                    <div className="relay-route">
+                      <ShieldCheck aria-hidden />
+                      <div>
+                        <small>Encrypted messages via</small>
+                        <strong>{relayOrigin}</strong>
+                      </div>
+                    </div>
+                    <small>
+                      The relay can see connection details and timing. Check
+                      pins separately. Reloading loses your access.
+                    </small>
+                  </>
+                ) : (
+                  <>
+                    <h1>{mode}</h1>
+                    <p>
+                      Up to 30 minutes. Check pins directly with each other.
+                      Reloading loses your access.{" "}
+                      {!server &&
+                        "WebRTC may share network addresses with your peer."}
+                    </p>
+                  </>
+                )}
                 {joining ? (
                   <form
                     onSubmit={(e) => {
@@ -645,7 +712,7 @@ function Live() {
                       </button>
                       <button onClick={() => join(true)}>Join a room</button>
                     </div>
-                    <button onClick={() => reset()}>Back</button>
+                    {!relay && <button onClick={() => reset()}>Back</button>}
                   </>
                 )}
               </>
@@ -665,6 +732,11 @@ function Live() {
                           : "Waiting for approval"}
                 </h1>
                 {expiry}
+                {relay && owner && (
+                  <p>
+                    Keep this tab open. Closing it ends the room for everyone.
+                  </p>
+                )}
                 {owner && state.code && !review && (
                   <Invite key={state.code} code={state.code} />
                 )}
@@ -679,39 +751,3 @@ function Live() {
     </div>
   );
 }
-
-// Never ask the server to interpret a secret, including on refresh. A link
-// fills the form only; opening it does not consume the one-use invitation.
-function takeInvite(): string | null {
-  const { hash, origin, pathname, search, username, password } = new URL(
-    location.href,
-  );
-  if (hash || search) history.replaceState(null, "", "/");
-  if (
-    !/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(origin) ||
-    window.top !== window ||
-    username ||
-    password ||
-    search ||
-    pathname !== "/"
-  )
-    return null;
-  if (!hash) return "";
-  if (hash.length > 189 || !hash.startsWith("#join=")) return null;
-  const code = hash.slice(6);
-  return inviteMode(code) ? code : null;
-}
-let invitation = takeInvite();
-window.addEventListener("hashchange", () => {
-  if (location.hash) history.replaceState(null, "", "/");
-});
-createRoot(document.getElementById("root")!).render(
-  invitation !== null ? (
-    <Live />
-  ) : (
-    <p>
-      Check the invitation or open the local service without any invite in the
-      URL.
-    </p>
-  ),
-);

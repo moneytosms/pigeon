@@ -2,6 +2,8 @@
 // cannot certify a guest. A different program served from this origin could
 // still read the room. See docs for the limits of this experiment.
 import { from64, open, randomKey, request, seal, to64, type Box, type Member } from "./room-api.ts";
+import { identity, peerKeys, signature } from "./browser-identity.ts";
+export { startRelay } from "./relay.ts";
 import { bodyOk } from "./message.ts";
 
 type Phase = "starting" | "waiting" | "verify" | "open" | "closed" | "blocked";
@@ -25,31 +27,10 @@ export type HostedSession = {
 };
 
 const utf8 = new TextEncoder();
-const ecdh = { name: "ECDH", namedCurve: "P-256" };
-const signing = { name: "ECDSA", namedCurve: "P-256" };
-const signature = { name: "ECDSA", hash: "SHA-256" };
 const domain = "pigeon/server/1";
 const canonical = (...xs: (number | string)[]) => JSON.stringify([domain, ...xs]);
 function ensure(value: unknown): asserts value {
   if (!value) throw Error("Room verification failed");
-}
-
-async function identity() {
-  const dh = await crypto.subtle.generateKey(ecdh, false, ["deriveBits"]);
-  const sign = await crypto.subtle.generateKey(signing, false, ["sign", "verify"]);
-  const publicBytes = new Uint8Array(130);
-  publicBytes.set(new Uint8Array(await crypto.subtle.exportKey("raw", dh.publicKey)));
-  publicBytes.set(new Uint8Array(await crypto.subtle.exportKey("raw", sign.publicKey)), 65);
-  return { key: to64(publicBytes), dh: dh.privateKey, sign: sign.privateKey };
-}
-async function peerKeys(key: string) {
-  const bytes = from64(key);
-  ensure(bytes.length === 130);
-  const dh = await crypto.subtle.importKey("raw", bytes.slice(0, 65), ecdh, false, []);
-  const sign = await crypto.subtle.importKey("raw", bytes.slice(65), signing, false, ["verify"]);
-  const fingerprint = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  const pin = Array.from(fingerprint, b => b.toString(16).padStart(2, "0")).join("");
-  return { dh, sign, pin, fingerprint: to64(fingerprint) };
 }
 
 type Peer = Member & { pin: string; incoming: string; outgoing: string };

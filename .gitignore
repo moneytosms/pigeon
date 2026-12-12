@@ -16,3 +16,4 @@
 !.env.example
 
 /apps/desktop/dist-live/
+/apps/desktop/dist-relay/

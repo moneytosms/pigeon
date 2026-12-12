@@ -75,3 +75,6 @@ jobs:
           pnpm build:live
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/live-ui.mjs
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/live-e2e.mjs
+          node --test scripts/relay-server.test.mjs apps/desktop/tests/relay-client.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/relay-ui.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/relay-e2e.mjs
