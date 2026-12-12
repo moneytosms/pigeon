@@ -213,6 +213,13 @@ impl Chat {
             drop_ack,
         })
     }
+    #[cfg(test)]
+    pub(super) fn no_ip_route(&self) -> bool {
+        self.peer.port == 0 && self.device.ep.bound_sockets().is_empty()
+    }
+    pub fn relay_only(&self) -> bool {
+        self.device.ep.route.is_some()
+    }
     pub fn expires_at(&self) -> u64 {
         self.room.expires_at
     }

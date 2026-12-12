@@ -12,6 +12,14 @@
 .provider-guide > strong svg {
   color: var(--warning);
 }
+.provider-guide .consult-trigger {
+  width: 100%;
+  justify-content: flex-start;
+}
+.consult-trigger[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+.provider-guide .consult-trigger,
 .provider-guide summary {
   min-height: 36px;
   margin: 0;
@@ -52,4 +60,47 @@
   color: var(--text);
   font-size: 13px;
   user-select: all;
+}
+.consult-review {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 12px 12px;
+}
+.consult-review strong {
+  color: var(--text);
+}
+.consult-source {
+  border-left: 2px solid var(--accent);
+  background: var(--rail);
+  padding: 8px 12px;
+  border-radius: 0 6px 6px 0;
+}
+.consult-source small {
+  margin: 0 0 4px;
+}
+.consult-source time {
+  display: inline;
+}
+.consult-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.consult-actions button {
+  padding: 6px 12px;
+  margin-top: 8px;
+  min-height: 36px;
+}
+.consult-fields {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.consult-fields label {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+.consult-fields input {
+  margin-top: 4px;
 }

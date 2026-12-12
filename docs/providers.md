@@ -1,9 +1,10 @@
 # Provider readiness
 
-**No provider is enabled.** Pigeon does not launch an agent, discover sessions,
-use an account, or send evidence to a provider. There is no API key fallback.
-Human chat does not depend on a provider. Do not sign in, paste a credential, or
-share a real transcript to test this preview.
+**No representative is enabled.** A separate, owner-initiated terminal
+diagnostic can ask a supported Codex CLI about its existing local login.
+It does not start an agent, discover sessions, submit evidence or grant
+execution. Human chat stays independent. No Pigeon API key is required or
+accepted. Never paste credentials into Pigeon.
 
 | Candidate | Linux | macOS | Observation or consultation |
 | --- | --- | --- | --- |
@@ -15,6 +16,58 @@ share a real transcript to test this preview.
 Other platforms, unknown adapters and unknown capabilities are unsupported.
 The names above identify test candidates, not an endorsement or a compatibility
 claim. A successful workspace build on either OS does not change this matrix.
+
+## Check a local Codex login (optional)
+
+Use Node 24 on Linux or macOS. This is a trusted local terminal action, not a
+web, room, plugin or provider tool. Run only against a native Codex executable
+you have independently installed and verified. Do **not** use a binary sent
+by a peer. The first command only shows the inactive default. The second
+explicitly runs a check; replace the example path with the canonical full
+path of the installed native binary named `codex`.
+
+```sh
+node scripts/provider-status.mjs codex
+node scripts/provider-status.mjs codex --executable /absolute/path/to/codex --check-existing-login
+```
+
+- `not_checked` (exit 2): no provider process ran.
+- `login_reported` (exit 0): Codex reported an existing ChatGPT login. This
+  does **not** verify token validity, quota, cloud connectivity, tool
+  restrictions, or permission to run any job. `representative` remains
+  `blocked` even on success.
+- `sign_in_required` (exit 1): use the provider's own trusted `codex login`
+  interface outside Pigeon if you want to sign in. Recheck manually.
+- `unsupported`, `unavailable` or `unknown` (exit 1): no positive result.
+  Check the path, platform, version or normal provider login outside Pigeon.
+  An API key, token login, diagnostic noise or changed output never counts
+  as a successful ChatGPT login. Do not post raw provider output in issues.
+
+The diagnostic verifies an absolute non-symlink path and native executable
+header, rejects untrusted ownership and writable permissions, and rechecks
+file metadata. Shell shims and npm launcher scripts are not supported.
+These checks cannot authenticate a publisher or protect a compromised OS.
+Use only the official CLI; **never downgrade** to match a test fixture.
+
+It runs fixed `--version` and then, only on a recognized version,
+`login status` without a shell. Each check gets a private working directory,
+closed stdin, a four-second deadline and bounded output. The version command
+gets a temporary home. The status command gets the local owner's normal home
+and a minimal environment, not inherited API keys, project-specific settings
+or a custom `CODEX_HOME`. This may differ from the profile in your shell.
+Pigeon does not read credential files, issue login or inference requests,
+or save raw command output. Codex itself controls its configuration, local
+auth access, side effects and network behavior. The diagnostic is **not** an
+OS sandbox, signing check, or supported representative execution path.
+
+Status parser references: the [official CLI reference](https://developers.openai.com/codex/cli/reference/)
+and upstream login handlers for [0.170.0](https://github.com/openai/codex/blob/rust-v0.170.0/codex-rs/cli/src/login.rs)
+and [0.172.0-alpha.2](https://github.com/openai/codex/blob/rust-v0.172.0-alpha.2/codex-rs/cli/src/login.rs).
+Only those status contracts are recognized. Other versions stop after the
+version probe. These pins document parser compatibility, **not** real-account
+validation. Run `node --test scripts/tests/provider-status.test.mjs` with a C
+compiler to exercise a temporary native fixture only. The synthetic tests
+do not need any login, actual provider CLI or worker data.
 
 ## Check the current boundary
 

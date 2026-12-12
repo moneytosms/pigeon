@@ -1,6 +1,5 @@
-//! A disposable, two-person human chat experiment. One local OS account,
-//! one machine, two independent ephemeral identities. No LAN mode, discovery,
-//! public relay, provider, worker, arbitrary addresses or remote operations.
+//! Disposable human pair. Loopback by default; explicitly configured Iroh
+//! relay only on opt-in. No discovery, agents, file sharing or remote operations.
 #![cfg(unix)]
 #![forbid(unsafe_code)]
 
@@ -9,7 +8,7 @@ mod pair;
 
 pub use chat::{Chat, Delivery, MAX_MESSAGE_BYTES, MAX_MESSAGE_LINES, valid_message};
 use iroh::{
-    Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr,
+    Endpoint as IrohEndpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr,
     endpoint::{Connection, IncomingAddr, PortmapperConfig, presets},
 };
 pub use pair::{CodeSession, Guest, Pending, Session};
@@ -94,6 +93,66 @@ async fn bounded<T>(period: Duration, future: impl Future<Output = Result<T>>) -
     timeout(period, future).await.map_err(|_| Error::Timeout)?
 }
 
+/// Installed by the trusted native launcher, never read from an invitation.
+/// No alternate server, transport or public address discovery on failure.
+#[derive(Clone)]
+pub struct RelayRoute {
+    url: iroh::RelayUrl,
+    #[cfg(test)]
+    roots: iroh_relay::tls::CaTlsConfig,
+}
+impl RelayRoute {
+    pub fn parse(origin: &str) -> Result<Self> {
+        if origin.len() > 268
+            || !origin.strip_prefix("https://").is_some_and(|authority| {
+                authority.bytes().all(|b| {
+                    b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-' | b':')
+                })
+            })
+        {
+            return Err(Error::Invalid);
+        }
+        let url = origin
+            .parse::<iroh::RelayUrl>()
+            .map_err(|_| Error::Invalid)?;
+        let host = url.domain().ok_or(Error::Invalid)?;
+        if url.origin().ascii_serialization() != origin
+            || url.port() == Some(0)
+            || host.len() > 253
+            || !host.contains('.')
+            || host.ends_with(".localhost")
+            || host.split('.').any(|s| {
+                s.is_empty()
+                    || s.len() > 63
+                    || s.starts_with('-')
+                    || s.ends_with('-')
+                    || !s
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            })
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            url,
+            #[cfg(test)]
+            roots: Default::default(),
+        })
+    }
+}
+
+#[derive(Clone)]
+struct Endpoint {
+    inner: IrohEndpoint,
+    route: Option<RelayRoute>,
+}
+impl std::ops::Deref for Endpoint {
+    type Target = IrohEndpoint;
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
 struct Device {
     ep: Endpoint,
     key: SigningKey,
@@ -102,31 +161,49 @@ struct Device {
 }
 impl Device {
     async fn new() -> Result<Self> {
-        let ep = Endpoint::builder(presets::Minimal)
+        Self::open(None).await
+    }
+    async fn open(route: Option<RelayRoute>) -> Result<Self> {
+        let builder = IrohEndpoint::builder(presets::Minimal)
             .clear_address_lookup()
             .relay_mode(RelayMode::Disabled)
             .portmapper_config(PortmapperConfig::Disabled)
             .clear_ip_transports()
-            .bind_addr((Ipv4Addr::LOCALHOST, 0))
-            .map_err(|_| Error::Offline)?
-            .alpns(vec![JOIN.to_vec(), CHAT.to_vec()])
-            .bind()
-            .await
-            .map_err(|_| Error::Offline)?;
-        let sockets = ep.bound_sockets();
-        let [socket] = sockets.as_slice() else {
-            return Err(Error::Offline);
+            .alpns(vec![JOIN.to_vec(), CHAT.to_vec()]);
+        let builder = if let Some(r) = &route {
+            #[cfg(test)]
+            let builder = builder.ca_tls_config(r.roots.clone());
+            builder
+                .min_relay_protocol_version(iroh::RelayProtocolVersion::V3)
+                .relay_mode(RelayMode::Custom(
+                    iroh_relay::RelayConfig::new(r.url.clone(), None).into(),
+                ))
+        } else {
+            builder
+                .bind_addr((Ipv4Addr::LOCALHOST, 0))
+                .map_err(|_| Error::Offline)?
         };
-        if socket.ip() != Ipv4Addr::LOCALHOST || socket.port() < 1024 {
-            return Err(Error::Offline);
-        }
+        let inner = builder.bind().await.map_err(|_| Error::Offline)?;
+        let port = match (inner.bound_sockets().as_slice(), &route) {
+            ([], Some(_)) => {
+                timeout(Duration::from_secs(10), inner.online())
+                    .await
+                    .map_err(|_| Error::Timeout)?;
+                0 // signed sentinel, never an IP destination
+            }
+            ([socket], None) if socket.ip() == Ipv4Addr::LOCALHOST && socket.port() >= 1024 => {
+                socket.port()
+            }
+            _ => return Err(Error::Offline),
+        };
+        let ep = Endpoint { inner, route };
         let mut seed = Zeroizing::new([0; 32]);
         getrandom::fill(&mut *seed).map_err(|_| Error::Closed)?;
         Ok(Self {
             ep,
             key: SigningKey::from_bytes(&seed),
             member: random()?,
-            port: socket.port(),
+            port,
         })
     }
     fn device(&self) -> Key {
@@ -142,12 +219,15 @@ struct Peer {
 }
 impl Peer {
     async fn dial(self, ep: &Endpoint, protocol: &[u8]) -> Result<Connection> {
-        if self.port < 1024 {
-            return Err(Error::Denied);
-        }
-        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+        let transport = match (&ep.route, self.port) {
+            (None, port @ 1024..) => {
+                TransportAddr::Ip(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
+            }
+            (Some(r), 0) => TransportAddr::Relay(r.url.clone()),
+            _ => return Err(Error::Denied),
+        };
         let id = EndpointId::from_bytes(&self.endpoint).map_err(|_| Error::Denied)?;
-        let dest = EndpointAddr::from_parts(id, [TransportAddr::Ip(addr)]);
+        let dest = EndpointAddr::from_parts(id, [transport]);
         let conn = ep
             .connect(dest, protocol)
             .await
@@ -161,20 +241,25 @@ impl Peer {
 
 async fn accept(ep: &Endpoint, protocol: &[u8]) -> Result<(Connection, u16)> {
     let incoming = ep.accept().await.ok_or(Error::Closed)?;
-    let IncomingAddr::Ip(addr) = incoming.remote_addr() else {
-        return Err(Error::Denied);
+    let (port, remote) = match (incoming.remote_addr(), &ep.route) {
+        (IncomingAddr::Ip(addr), None)
+            if addr.ip() == Ipv4Addr::LOCALHOST && addr.port() >= 1024 =>
+        {
+            (addr.port(), None)
+        }
+        (IncomingAddr::Relay { url, endpoint_id }, Some(r)) if url == r.url => {
+            (0, Some(endpoint_id))
+        }
+        _ => return Err(Error::Denied),
     };
-    if addr.ip() != Ipv4Addr::LOCALHOST || addr.port() < 1024 {
-        return Err(Error::Denied);
-    }
     let conn = timeout(IO, incoming)
         .await
         .map_err(|_| Error::Timeout)?
         .map_err(|_| Error::Offline)?;
-    if conn.alpn() != protocol {
+    if conn.alpn() != protocol || remote.is_some_and(|id| conn.remote_id() != id) {
         return Err(Error::Denied);
     }
-    Ok((conn, addr.port()))
+    Ok((conn, port))
 }
 
 // The owning UI and the receiver each open their own handle. The enclosing

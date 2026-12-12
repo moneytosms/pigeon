@@ -19,7 +19,7 @@ const PROOF: usize = 16 + 32 + 64;
 const INVITE_SECS: u64 = 120;
 const REVIEW: Duration = Duration::from_secs(20);
 
-fn open_private(path: &Path) -> Result<File> {
+fn open_private_limited(path: &Path, limit: u64) -> Result<File> {
     if !path.is_absolute() {
         return Err(Error::Invalid);
     }
@@ -35,11 +35,14 @@ fn open_private(path: &Path) -> Result<File> {
         || meta.nlink() != 1
         || meta.uid() != rustix::process::geteuid().as_raw()
         || meta.mode() & 0o7777 != 0o600
-        || meta.len() > 512
+        || meta.len() > limit
     {
         return Err(Error::Invalid);
     }
     Ok(file)
+}
+fn open_private(path: &Path) -> Result<File> {
+    open_private_limited(path, 512)
 }
 fn offer(dir: &TempDir, room: Room, port: u16, invite: &Invite) -> Result<NamedTempFile> {
     let mut file = NamedTempFile::new_in(dir.path()).map_err(|_| Error::Storage)?;
@@ -109,16 +112,33 @@ fn parse(mut file: impl Read, pin: &str) -> Result<(Room, Peer, Invite)> {
 // against the independent pin before a guest can initiate a dial.
 const DOMAIN: &[u8; 8] = b"PGCODE01";
 const MAX_CODE: usize = 1024;
+const RELAY_DOMAIN: &[u8; 8] = b"PGREL001";
+
+// A route never comes from the code or the webview. Bind the signature to
+// the independently configured relay, and separate it from local invitations.
+fn signed_data(bytes: &[u8], route: Option<&RelayRoute>) -> Zeroizing<Vec<u8>> {
+    let mut msg = Zeroizing::new(bytes.to_vec());
+    if let Some(route) = route {
+        msg.push(0);
+        msg.extend_from_slice(route.url.as_str().as_bytes());
+    }
+    msg
+}
 fn encode_code(
     room: Room,
     port: u16,
     invite: &Invite,
     key: &SigningKey,
+    route: Option<&RelayRoute>,
 ) -> Result<Zeroizing<String>> {
     let text = invite.expose();
     let mut bytes = Zeroizing::new(Vec::with_capacity(MAX_CODE / 2));
     for part in [
-        DOMAIN.as_slice(),
+        if route.is_some() {
+            RELAY_DOMAIN.as_slice()
+        } else {
+            DOMAIN.as_slice()
+        },
         MAGIC,
         &room.owner_key,
         &room.owner_id,
@@ -131,11 +151,15 @@ fn encode_code(
         }
         bytes.extend_from_slice(part);
     }
-    let signature = key.sign(&bytes);
+    let signature = key.sign(&signed_data(&bytes, route));
     bytes.extend_from_slice(&signature.to_bytes());
     Ok(Zeroizing::new(base16ct::lower::encode_string(&bytes)))
 }
-pub(super) fn decode_code(code: &str, pin: &str) -> Result<(Room, Peer, Invite)> {
+pub(super) fn decode_code(
+    code: &str,
+    pin: &str,
+    route: Option<&RelayRoute>,
+) -> Result<(Room, Peer, Invite)> {
     if code.len() > MAX_CODE || code.len() < 2 * (DOMAIN.len() + 64) || pin.len() != 64 {
         return Err(Error::Invalid);
     }
@@ -148,12 +172,21 @@ pub(super) fn decode_code(code: &str, pin: &str) -> Result<(Room, Peer, Invite)>
     let mut buf = Zeroizing::new([0; MAX_CODE / 2]);
     let bytes = base16ct::lower::decode(code, &mut buf[..]).map_err(|_| Error::Invalid)?;
     let (signed, sig) = bytes.split_at(bytes.len() - 64);
-    let payload = signed.strip_prefix(DOMAIN).ok_or(Error::Invalid)?;
+    let domain = if route.is_some() {
+        RELAY_DOMAIN
+    } else {
+        DOMAIN
+    };
+    let payload = signed.strip_prefix(domain).ok_or(Error::Invalid)?;
     let signature = Signature::from_slice(sig).map_err(|_| Error::Invalid)?;
     trusted
-        .verify_strict(signed, &signature)
+        .verify_strict(&signed_data(signed, route), &signature)
         .map_err(|_| Error::Denied)?;
-    parse(payload, pin)
+    let parsed = parse(payload, pin)?;
+    if !matches!((route, parsed.1.port), (Some(_), 0) | (None, 1024..)) {
+        return Err(Error::Denied);
+    }
+    Ok(parsed)
 }
 
 struct Worker(JoinHandle<Result<Chat>>);
@@ -188,7 +221,7 @@ pub struct Pending {
 pub type CodeSession = Session<Option<Zeroizing<String>>>;
 impl Session {
     pub async fn host() -> Result<Self> {
-        Self::start(|dir, room, port, invite, _| {
+        Self::start(None, |dir, room, port, invite, _, _| {
             let file = offer(dir, room, port, invite)?;
             Ok((file.path().to_owned(), Some(file)))
         })
@@ -198,8 +231,26 @@ impl Session {
         &self.ready.handoff
     }
     pub async fn host_code() -> Result<CodeSession> {
-        CodeSession::start(|_, room, port, invite, key| {
-            Ok((Some(encode_code(room, port, invite, key)?), None))
+        Self::code(None).await
+    }
+    pub async fn host_relay(route: RelayRoute) -> Result<CodeSession> {
+        Self::code(Some(route)).await
+    }
+    pub async fn host_relay_file(route: RelayRoute) -> Result<Self> {
+        Self::start(Some(route), |dir, room, port, invite, key, route| {
+            let mut file = NamedTempFile::new_in(dir.path()).map_err(|_| Error::Storage)?;
+            open_private(file.path())?;
+            let code = encode_code(room, port, invite, key, route)?;
+            file.write_all(code.as_bytes())
+                .map_err(|_| Error::Storage)?;
+            file.flush().map_err(|_| Error::Storage)?;
+            Ok((file.path().to_owned(), Some(file)))
+        })
+        .await
+    }
+    async fn code(route: Option<RelayRoute>) -> Result<CodeSession> {
+        CodeSession::start(route, |_, room, port, invite, key, route| {
+            Ok((Some(encode_code(room, port, invite, key, route)?), None))
         })
         .await
     }
@@ -214,17 +265,21 @@ impl CodeSession {
         self.ready.handoff.take().ok_or(Error::Closed)
     }
 }
-type Handoff<T> =
-    fn(&TempDir, Room, u16, &Invite, &SigningKey) -> Result<(T, Option<NamedTempFile>)>;
+type Handoff<T> = fn(
+    &TempDir,
+    Room,
+    u16,
+    &Invite,
+    &SigningKey,
+    Option<&RelayRoute>,
+) -> Result<(T, Option<NamedTempFile>)>;
 impl<T: Send + 'static> Session<T> {
-    async fn start(handoff: Handoff<T>) -> Result<Self> {
+    async fn start(route: Option<RelayRoute>, handoff: Handoff<T>) -> Result<Self> {
         let (tx, ready) = oneshot::channel();
         let (request, candidate) = oneshot::channel();
-        let mut worker = Worker(tokio::spawn(host(tx, request, handoff)));
-        match timeout(Duration::from_secs(5), ready)
-            .await
-            .map_err(|_| Error::Timeout)?
-        {
+        let budget = Duration::from_secs(if route.is_some() { 15 } else { 5 });
+        let mut worker = Worker(tokio::spawn(host(tx, request, handoff, route)));
+        match timeout(budget, ready).await.map_err(|_| Error::Timeout)? {
             Ok(ready) => Ok(Self {
                 ready,
                 worker,
@@ -268,8 +323,9 @@ async fn host<T>(
     ready: oneshot::Sender<Ready<T>>,
     request: oneshot::Sender<Candidate>,
     handoff: Handoff<T>,
+    route: Option<RelayRoute>,
 ) -> Result<Chat> {
-    let device = Device::new().await?;
+    let device = Device::open(route).await?;
     let start = now()?;
     let room = Room {
         room_id: random()?,
@@ -282,7 +338,14 @@ async fn host<T>(
     let mut data = Scratch::create(&initial)?;
     let mut guard = OwnerAdmission::open(&mut data.db, room, device.device(), &device.key, now()?)?;
     let invite = guard.mint(now()?, start + INVITE_SECS)?;
-    let (handoff, file) = handoff(&data.dir, room, device.port, &invite, &device.key)?;
+    let (handoff, file) = handoff(
+        &data.dir,
+        room,
+        device.port,
+        &invite,
+        &device.key,
+        device.ep.route.as_ref(),
+    )?;
     ready
         .send(Ready {
             handoff,
@@ -374,14 +437,32 @@ impl Guest {
     pub async fn new() -> Result<Self> {
         bounded(IO, Device::new()).await.map(Self)
     }
+    pub async fn new_relay(route: RelayRoute) -> Result<Self> {
+        bounded(Duration::from_secs(15), Device::open(Some(route)))
+            .await
+            .map(Self)
+    }
     pub fn pin(&self) -> String {
         hex(&self.0.device())
     }
     pub async fn join(self, file: &Path, owner_pin: &str) -> Result<Chat> {
+        if self.0.ep.route.is_some() {
+            let mut code = Zeroizing::new(String::new());
+            open_private_limited(file, MAX_CODE as u64 + 2)?
+                .take(MAX_CODE as u64 + 2)
+                .read_to_string(&mut code)
+                .map_err(|_| Error::Invalid)?;
+            let line = code
+                .strip_suffix("\r\n")
+                .or_else(|| code.strip_suffix('\n'))
+                .unwrap_or(&code);
+            return self.join_code(line, owner_pin).await;
+        }
         self.connect(read(file, owner_pin)?).await
     }
     pub async fn join_code(self, code: &str, owner_pin: &str) -> Result<Chat> {
-        self.connect(decode_code(code, owner_pin)?).await
+        let verified = decode_code(code, owner_pin, self.0.ep.route.as_ref())?;
+        self.connect(verified).await
     }
     async fn connect(self, (room, peer, invite): (Room, Peer, Invite)) -> Result<Chat> {
         let device = self.0;
@@ -443,16 +524,19 @@ fn code_requires_live_invite_and_owner_pin() {
     let mut guard = pigeon_admission::Guard::new(room, endpoint).unwrap();
     let pin = hex(&room.owner_key);
     let expired = guard.mint(&key, t - 200, t - 80).unwrap();
-    let stale = encode_code(room, 8080, &expired, &key).unwrap();
-    assert!(matches!(decode_code(&stale, &pin), Err(Error::Expired)));
+    let stale = encode_code(room, 8080, &expired, &key, None).unwrap();
+    assert!(matches!(
+        decode_code(&stale, &pin, None),
+        Err(Error::Expired)
+    ));
     let fresh = guard.mint(&key, t, t + INVITE_SECS).unwrap();
-    let code = encode_code(room, 8080, &fresh, &key).unwrap();
-    let (parsed, peer, _) = decode_code(&code, &pin).unwrap();
+    let code = encode_code(room, 8080, &fresh, &key, None).unwrap();
+    let (parsed, peer, _) = decode_code(&code, &pin, None).unwrap();
     assert_eq!(parsed.room_id, room.room_id);
     assert_eq!(peer.endpoint, endpoint);
     assert_eq!(peer.port, 8080);
-    assert!(decode_code(&code, &hex(&endpoint)).is_err());
+    assert!(decode_code(&code, &hex(&endpoint), None).is_err());
     for prefix in 0..code.len() {
-        assert!(decode_code(&code[..prefix], &pin).is_err());
+        assert!(decode_code(&code[..prefix], &pin, None).is_err());
     }
 }

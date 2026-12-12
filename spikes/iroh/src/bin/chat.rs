@@ -1,4 +1,4 @@
-//! Opt-in, human-only chat between two terminals on this computer.
+//! Two-person human chat: local by default, Iroh relay by explicit opt-in.
 //! No provider, webview, shell command or externally reachable listener.
 #![forbid(unsafe_code)]
 
@@ -16,7 +16,7 @@ fn main() -> std::process::ExitCode {
 #[cfg(unix)]
 mod local {
     mod tui;
-    use pigeon_iroh_proof::{Chat, Delivery, Error, Guest, Session};
+    use pigeon_iroh_proof::{Chat, Delivery, Error, Guest, RelayRoute, Session};
     use std::{
         io::{self, BufRead, IsTerminal, Read},
         path::Path,
@@ -25,9 +25,11 @@ mod local {
     };
     use tokio::{sync::mpsc, time::timeout};
 
-    const USAGE: &str = "Usage: chat host [--tui] | chat join [--tui]
-Two terminals on this computer, under one trusted OS account.
-Encrypted loopback only. No internet peers, public relay or agents.
+    const USAGE: &str =
+        "Usage: chat host [--relay HTTPS_ORIGIN] [--tui] | chat join [--relay HTTPS_ORIGIN] [--tui]
+Default: two terminals on one trusted OS account, loopback only.
+Optional: use the same trusted Iroh HTTPS origin on both devices.
+No default relay or agents. Transfer only the private invite file securely.
 Run host first. Use /leave to close and discard temporary state.";
     const HELP: &str = "Type a message and press Enter. Prefix a literal slash with //.
 Commands: /help   /pending   /retry   /leave";
@@ -82,10 +84,13 @@ Commands: /help   /pending   /retry   /leave";
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     }
 
-    async fn host(lines: &mut Input) -> Outcome<Chat> {
-        let session = Session::host()
-            .await
-            .map_err(|_| "Could not open the local room.")?;
+    async fn host(lines: &mut Input, route: Option<RelayRoute>) -> Outcome<Chat> {
+        let relayed = route.is_some();
+        let session = match route {
+            None => Session::host().await,
+            Some(r) => Session::host_relay_file(r).await,
+        }
+        .map_err(|_| "Could not open the room. Check the transport.")?;
         let path = session
             .invite_path()
             .to_str()
@@ -93,9 +98,15 @@ Commands: /help   /pending   /retry   /leave";
             .ok_or("Use a temporary directory with a printable path.")?;
         println!("Private invite file: {path}");
         println!("Host public pin: {}", session.pin());
-        println!(
-            "Run chat join in the other terminal. Share the path privately, then verify both pins independently. Invite expires in 2 minutes."
-        );
+        if relayed {
+            println!(
+                "Privately transfer the invite file to the guest (mode 0600). Compare pins independently. Invite expires in 2 minutes."
+            );
+        } else {
+            println!(
+                "Run chat join in the other terminal. Share the path privately, then verify both pins independently. Invite expires in 2 minutes."
+            );
+        }
         let pending = session
             .review()
             .await
@@ -123,17 +134,26 @@ Commands: /help   /pending   /retry   /leave";
         }
     }
 
-    async fn join(lines: &mut Input) -> Outcome<Chat> {
-        let guest = Guest::new()
-            .await
-            .map_err(|_| "Could not prepare local identity.")?;
+    async fn join(lines: &mut Input, route: Option<RelayRoute>) -> Outcome<Chat> {
+        let relayed = route.is_some();
+        let guest = match route {
+            None => Guest::new().await,
+            Some(r) => Guest::new_relay(r).await,
+        }
+        .map_err(|_| "Could not prepare identity. Check the transport.")?;
         println!("Guest public pin: {}", guest.pin());
-        println!("Give this pin to the host for approval. Paste the private invite file path:");
+        if relayed {
+            println!(
+                "Verify this pin separately. Paste the local path to the private invite file, NOT its contents. Delete the file after joining."
+            );
+        } else {
+            println!("Give this pin to the host for approval. Paste the private invite file path:");
+        }
         let Some(Ok(path)) = lines.recv().await else {
             return Err("No invitation path.");
         };
         if !Path::new(&path).is_absolute() {
-            return Err("Use the absolute path shown by the host.");
+            return Err("Use the absolute path to the invitation file.");
         }
         println!("Paste the host public pin from their terminal:");
         let Some(Ok(owner)) = lines.recv().await else {
@@ -198,8 +218,16 @@ Commands: /help   /pending   /retry   /leave";
     async fn run() -> Outcome<()> {
         let args: Vec<_> = std::env::args_os().skip(1).collect();
         let (args, interactive) = match args.as_slice() {
-            [role, flag] if flag == "--tui" => (std::slice::from_ref(role), true),
+            [rest @ .., flag] if flag == "--tui" => (rest, true),
             other => (other, false),
+        };
+        let (args, route) = match args {
+            [cmd, flag, origin] if flag == "--relay" => {
+                let origin = origin.to_str().ok_or(USAGE)?;
+                let route = RelayRoute::parse(origin).map_err(|_| "Expected an approved HTTPS relay origin, without a path or trailing slash.")?;
+                (std::slice::from_ref(cmd), Some(route))
+            }
+            other => (other, None),
         };
         if interactive && !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
             return Err("--tui needs an interactive terminal. Omit --tui for plain mode.");
@@ -213,8 +241,15 @@ Commands: /help   /pending   /retry   /leave";
             }
             _ => return Err(USAGE),
         };
-        println!("People only · same computer and OS account · 30 minutes maximum");
-        println!("Temporary local storage. Use /leave for cleanup. No agents or public relay.");
+        if route.is_some() {
+            println!("People only · Iroh relay only · 30 minutes maximum");
+            println!(
+                "The relay sees IP and traffic metadata. Temporary local storage. Use /leave for cleanup."
+            );
+        } else {
+            println!("People only · same computer and OS account · 30 minutes maximum");
+            println!("Temporary local storage. Use /leave for cleanup. No agents or public relay.");
+        }
         // Do not race the terminal reader after the admission handoff.
         let (mut lines, reader) = input(match (interactive, is_host) {
             (false, _) => usize::MAX,
@@ -223,9 +258,9 @@ Commands: /help   /pending   /retry   /leave";
         });
         let admission = async {
             if is_host {
-                host(&mut lines).await
+                host(&mut lines, route).await
             } else {
-                timeout(Duration::from_secs(150), join(&mut lines))
+                timeout(Duration::from_secs(150), join(&mut lines, route))
                     .await
                     .map_err(|_| "Join timed out.")?
             }

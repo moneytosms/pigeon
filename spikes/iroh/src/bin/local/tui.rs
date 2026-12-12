@@ -94,6 +94,7 @@ struct View {
     notice: &'static str,
     scroll: usize,
     tiny: bool,
+    relay: bool,
 }
 impl View {
     fn add(&mut self, name: &str, body: &str) {
@@ -140,8 +141,14 @@ impl View {
                 return out.flush();
             }
             let header = format!(
-                "#general  |  Pending: {}  |  {}  |  Local pair",
-                self.pending, self.receipt
+                "#general  |  Pending: {}  |  {}  |  {}",
+                self.pending,
+                self.receipt,
+                if self.relay {
+                    "Iroh relay"
+                } else {
+                    "Local pair"
+                }
             );
             queue!(
                 out,
@@ -293,6 +300,7 @@ pub(super) async fn run(chat: &mut Chat, peer: &str) -> Outcome<()> {
     let mut keys = EventStream::new();
     let mut view = View {
         receipt: "Ready".into(),
+        relay: chat.relay_only(),
         ..View::default()
     };
     loop {

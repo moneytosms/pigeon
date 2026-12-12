@@ -17,6 +17,7 @@ import {
   bodyOk,
   codeOk,
   pinOk,
+  relayed,
   request,
 } from "./pair.ts";
 import "./paired.css";
@@ -83,8 +84,9 @@ function Welcome({
           <>
             <h1>A private room for two.</h1>
             <p>
-              Chat on this computer with someone you trust. One shared OS
-              account, two windows. No agents.
+              {relayed
+                ? "Connect two devices through the same Iroh relay. Both sides must use native relay mode, not a browser invite."
+                : "Chat on this computer with someone you trust. One shared OS account, two windows. No agents."}
             </p>
             <div className="pair-buttons">
               <button
@@ -101,6 +103,7 @@ function Welcome({
               </button>
             </div>
             <small>
+              {relayed && "The relay sees network metadata. No agents. "}
               Up to 30 minutes. Temporary files can survive a crash.
             </small>
           </>
@@ -110,7 +113,9 @@ function Welcome({
             <p>
               {review
                 ? "Enter the full pin from the guest’s window within 20 seconds. Decline unexpected requests."
-                : "Paste the private invite code. Verify the full host pin directly in the other window."}
+                : relayed
+                  ? "Paste the private native invite. Verify the full host pin over a different trusted channel."
+                  : "Paste the private invite code. Verify the full host pin directly in the other window."}
             </p>
             <form
               onSubmit={(e) => {
@@ -166,8 +171,10 @@ function Welcome({
               <>
                 <h1>Invite one guest</h1>
                 <p>
-                  Open another paired window on this account and choose Join a
-                  room. Keep the invite private. It expires in two minutes.
+                  {relayed
+                    ? "Share the code privately. On the other device, join through the same native relay. Exchange full pins separately."
+                    : "Open another paired window on this account and choose Join a room. Keep the invite private."}{" "}
+                  It expires in two minutes.
                 </p>
                 {state.code ? (
                   <Field name="Invite code" value={state.code} />
@@ -194,15 +201,20 @@ function Welcome({
             ) : state.phase === "joining" ? (
               <>
                 <h1>Waiting for approval</h1>
-                <p>Show this pin directly to the host for verification.</p>
+                <p>
+                  {relayed
+                    ? "Give this full pin to the host over a different trusted channel."
+                    : "Show this pin directly to the host for verification."}
+                </p>
                 {state.pin && <Field name="Guest pin" value={state.pin} />}
               </>
             ) : state.phase === "blocked" ? (
               <>
                 <h1>Room unavailable</h1>
                 <p>
-                  The invitation or room may have expired, been declined or
-                  closed. Start fresh with a new invitation.
+                  {relayed
+                    ? "Check that both devices are online and using the same relay. Verify both pins again with a fresh native invite."
+                    : "The invitation or room may have expired, been declined or closed. Start fresh with a new invitation."}
                 </p>
               </>
             ) : (
@@ -297,7 +309,9 @@ function Room({ state, act, busy }: { state: Pair; act: Act; busy: boolean }) {
       </header>
       <div className="pair-scope">
         <ShieldCheck />
-        Verified pair · Encrypted on this computer · No agents
+        {relayed
+          ? "Verified pair · Encrypted via Iroh relay · No agents"
+          : "Verified pair · Encrypted on this computer · No agents"}
       </div>
       <div
         ref={log}
@@ -477,7 +491,7 @@ export function Paired() {
     }
   };
   useEffect(() => {
-    document.title = "Pigeon · Local pair";
+    document.title = relayed ? "Pigeon · Relay pair" : "Pigeon · Local pair";
     let stop = false;
     let timer: number, watchdog: number;
     async function refresh() {
@@ -562,7 +576,7 @@ export function Paired() {
           />
         )
       ) : (
-        !error && !unavailable && <p role="status">Checking local room…</p>
+        !error && !unavailable && <p role="status">Checking room…</p>
       )}
     </div>
   );

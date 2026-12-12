@@ -62,6 +62,10 @@ This removes that preview's channels, messages, search entries and pending deliv
 
 [Build the opt-in Tauri pairing mode](apps/desktop/src-tauri/README.md#opt-in-to-live-local-pairing). It can create or join one human-only room from two windows on the same computer. It is separate from the browser demo and has no public listener, background agents or provider setup. Verify the full pins before approving a join.
 
+For two-device previews, see the [native Iroh relay guide](docs/human-chat.md#opt-in-two-devices-via-an-approved-iroh-relay)
+and [installer checks](docs/preview-install.md). Windows packaging does not
+enable native chat. No shared relay is configured by default.
+
 ## Try a live browser room
 
 [Try a device-hosted relay room](docs/browser-relay.md). The creator's tab approves guests and must stay online. Everyone connects outward to a separate relay. No personal server, domain or port forwarding is needed. The included test runs locally; there is no public relay configured.
@@ -88,6 +92,13 @@ Choose **Demo guide** (**Guide** on small screens) or press Ctrl+/ or ⌘+/ for 
 - To explore the interface, stay in the browser. The rooms and messages are examples, not your CLI database.
 - To exchange messages, [pair two terminals on one computer](docs/human-chat.md). The browser does not join that room.
 - To inspect a [read-only snapshot in the native window](apps/desktop/src-tauri/README.md#open-one-channel-from-a-local-preview), pipe a local CLI channel into Tauri. Without a snapshot the window opens the same demo as the browser.
+
+## Review a private consultation
+
+Try the [desktop or terminal review](docs/consultation-preview.md) with known
+check totals. It uses a local rule and never contacts a provider. The
+[optional Codex login check](docs/providers.md#check-a-local-codex-login-optional)
+does not grant agent execution.
 
 ## What's wired up?
 

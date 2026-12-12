@@ -1,9 +1,10 @@
 # A disposable room for two people
 
-Try a conversation without an agent, provider login or API key. This Unix
+Try a conversation without an agent, provider login or API key. By default this Unix
 preview connects **two terminals on one computer under one trusted OS
 account**. Each process has a fresh identity. Traffic is encrypted over
-loopback. There is no public relay, LAN discovery or cross-device chat.
+loopback. An optional relay-only mode is described below. No public endpoint
+is selected automatically.
 
 ## Start at the repository root
 
@@ -30,6 +31,55 @@ loopback. There is no public relay, LAN discovery or cross-device chat.
 5. Once both terminals show **Room open**, type a message and press Enter.
    Try `//hello` to send the literal text `/hello`. Plain mode sends one
    line at a time and escapes line breaks in received messages.
+
+## Opt-in: two devices via an approved Iroh relay
+
+This development preview needs two consenting participants running the same
+build on Linux or macOS. It does not require either person to own a server,
+publish a domain or open an inbound port. A separate operator **must** provide
+a trusted Iroh relay with publicly trusted HTTPS, protocol v3 and configured
+relay URLs. Its operator can see endpoint identities, IPs, timing and traffic
+volume. Confirm operator approval, capacity and costs before any field trial.
+**Do not use a relay proposed by an untrusted invitation.** No public relay
+or real cross-network test is included.
+
+1. Agree on the exact HTTPS DNS origin separately. Use lowercase, without a
+   path, trailing slash, credentials, query or fragment. A nondefault port
+   is allowed. Both people must choose the same origin; relay invites are
+   signed against it. There is no automatic fallback to another route.
+2. Build first: `cargo build --locked --manifest-path spikes/iroh/Cargo.toml --bin chat`.
+   Run `spikes/iroh/target/debug/chat host --relay HTTPS_ORIGIN` on one
+   device and replace `host` with `join` on the other. Replace
+   `HTTPS_ORIGIN` with the approved origin. Append `--tui` for keyboard mode.
+   The paired desktop equivalent uses `--paired --relay HTTPS_ORIGIN`.
+   These two-person native rooms are **not** the browser relay protocol.
+3. Use a separate private channel to transfer the **file**, not its path.
+   The terminal host writes a temporary invitation. A desktop host can
+   instead share the one-use code. A terminal guest needs that exact code
+   in a new user-owned regular file with mode 0600 in a private directory,
+   with at most one trailing newline. Enter its absolute path at the prompt.
+   A desktop guest pastes the file's code into the app. Never put codes in
+   arguments, shell history, logs or tickets. Delete your copy after the
+   attempt. The host cannot erase other people's copies.
+4. Independently verify the full pins and explicitly approve as above.
+   Failure or timeout means start over. The two-minute invite, 20-second
+   approval and 30-minute room limits still apply. Both clients must stay
+   online to exchange messages; an offline peer can leave a pending send.
+   No history is queued at the relay. The signed receipt confirms a write
+   to the peer's temporary store, not a read or durable cloud backup.
+
+The client disables direct IP transports, discovery and port mapping in
+this mode. It checks the authenticated peer, selected relay on incoming
+connections, signed membership and message receipts. The isolated HTTPS test
+uses its own temporary certificate only inside the Rust test build:
+
+```sh
+cargo test --locked --manifest-path spikes/iroh/Cargo.toml --lib -- --ignored --exact tests::relay_pair
+```
+
+This is one machine with an isolated relay, not WAN evidence. The Windows
+native sample stays offline: the authenticated paired store and invitation
+path require Unix permissions. Windows browser relay tests are separate.
 
 ## Optional keyboard view
 

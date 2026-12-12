@@ -1,6 +1,8 @@
 //! A single ephemeral room. Only this task owns Iroh, identities, temporary
 //! storage and admission. The renderer cannot choose an address or file path.
-use pigeon_iroh_proof::{Chat, Delivery, Error, Guest, MAX_MESSAGE_BYTES, Session, valid_message};
+use pigeon_iroh_proof::{
+    Chat, Delivery, Error, Guest, MAX_MESSAGE_BYTES, RelayRoute, Session, valid_message,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
@@ -109,7 +111,27 @@ struct Slot {
 }
 
 #[derive(Default)]
-pub struct Bridge(Mutex<Slot>);
+pub struct Bridge {
+    slot: Mutex<Slot>,
+    route: Option<RelayRoute>,
+}
+
+// Parse before building the webview. There is no default relay and no
+// fallback to a local session when relay configuration is invalid.
+pub fn launch(args: &[std::ffi::OsString]) -> Result<Option<Bridge>> {
+    match args {
+        [mode] if mode == "--paired" => Ok(Some(Bridge::default())),
+        [mode, flag, value] if mode == "--paired" && flag == "--relay" => {
+            let route = RelayRoute::parse(value.to_str().ok_or(REFUSED)?).map_err(|_| REFUSED)?;
+            Ok(Some(Bridge {
+                route: Some(route),
+                ..Bridge::default()
+            }))
+        }
+        [mode, ..] if mode == "--paired" => Err(REFUSED),
+        _ => Ok(None),
+    }
+}
 
 fn hex(s: &str) -> bool {
     s.bytes()
@@ -121,9 +143,13 @@ fn valid_pin(value: &str) -> bool {
 }
 
 impl Bridge {
+    pub fn relayed(&self) -> bool {
+        self.route.is_some()
+    }
+
     fn apply(&self, action: Action) -> Result<View> {
         use Action::*;
-        let mut slot = self.0.lock().map_err(|_| REFUSED)?;
+        let mut slot = self.slot.lock().map_err(|_| REFUSED)?;
         if matches!(action, Leave {}) {
             slot.active = None;
             return Ok(View::default());
@@ -161,8 +187,9 @@ impl Bridge {
             }));
             let (control, inbox) = mpsc::channel(1);
             let actor = state.clone();
+            let route = self.route.clone();
             let task = tokio::spawn(async move {
-                let _ = run(action, inbox, &actor).await;
+                let _ = run(action, inbox, &actor, route).await;
                 if let Ok(mut current) = actor.lock() {
                     *current = blocked();
                 }
@@ -236,10 +263,14 @@ async fn run(
     start: Action,
     mut input: mpsc::Receiver<Action>,
     state: &State,
+    route: Option<RelayRoute>,
 ) -> std::result::Result<(), Error> {
     let mut room = match start {
         Action::Host {} => {
-            let mut session = Session::host_code().await?;
+            let mut session = match route {
+                Some(route) => Session::host_relay(route).await?,
+                None => Session::host_code().await?,
+            };
             let code = session.invite_code()?;
             update(state, |s| {
                 s.invitation = Some(code);
@@ -258,7 +289,10 @@ async fn run(
             }
         }
         Action::Join { code, pin } => {
-            let guest = Guest::new().await?;
+            let guest = match route {
+                Some(route) => Guest::new_relay(route).await?,
+                None => Guest::new().await?,
+            };
             update(state, |s| {
                 s.view.phase = Phase::Joining;
                 s.view.pin = Some(guest.pin());
@@ -357,6 +391,40 @@ pub async fn paired(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn relay_requires_explicit_native_configuration_and_starts_idle() {
+        let mode = |args: &[&str]| {
+            let args = args
+                .iter()
+                .copied()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>();
+            launch(&args)
+        };
+        assert!(mode(&[]).unwrap().is_none());
+        assert!(!mode(&["--paired"]).unwrap().unwrap().relayed());
+        let relay = mode(&["--paired", "--relay", "https://relay.example"])
+            .unwrap()
+            .unwrap();
+        assert!(relay.relayed());
+        let view = relay.apply(Action::Status {}).unwrap();
+        assert!(view.phase == Phase::Idle && view.pin.is_none() && view.messages.is_empty());
+        assert!(!json!(view).to_string().contains("relay.example"));
+        for args in [
+            &["--paired", "--relay"][..],
+            &["--paired", "--relay", "http://relay.example"],
+            &["--paired", "--relay", "https://relay.example/path"],
+            &["--paired", "--relay", "https://relay.example", "--paired"],
+        ] {
+            assert!(mode(args).is_err());
+        }
+        for action in ["host", "join", "status", "send"] {
+            assert!(
+                parse(&json!({"action":{"type":action, "relay":"https://relay.example"}})).is_err()
+            );
+        }
+    }
 
     #[test]
     fn fixed_actions_and_bounded_data_only() {

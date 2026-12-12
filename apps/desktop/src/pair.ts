@@ -40,8 +40,12 @@ const shell = window as Window & {
     invoke(command: "paired", args: { action: Action }): Promise<unknown>;
   };
 };
+// This marker selects copy only; Rust owns the immutable transport.
+export const relayed =
+  import.meta.env.MODE !== "browser" && shell.__PIGEON_PAIRED__ === "relay";
 export const paired =
-  import.meta.env.MODE !== "browser" && shell.__PIGEON_PAIRED__ === true;
+  import.meta.env.MODE !== "browser" &&
+  (shell.__PIGEON_PAIRED__ === true || relayed);
 export const pinOk = (s: string) => /^[0-9a-f]{64}$/.test(s);
 export const codeOk = (s: string) => /^(?:[0-9a-f]{2}){1,512}$/.test(s);
 export async function request(action: Action): Promise<Pair> {

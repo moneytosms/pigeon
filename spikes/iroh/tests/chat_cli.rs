@@ -153,3 +153,29 @@ fn invalid_invite_or_pin_denies_admission() {
     // Invalid input is never consumed or unlinked as if it belonged to us.
     assert_eq!(std::fs::read(invalid.path()).unwrap(), b"not an invitation");
 }
+
+#[test]
+#[ignore = "entry-point rejection with inert loopback-only inputs"]
+fn relay_selection_refuses_invalid_origins_before_prompts() {
+    // Passing --tui on a pipe would normally fail at the interactive check.
+    // Invalid relay configuration must be rejected even earlier.
+    let tmp = tempfile::tempdir().unwrap();
+    for role in ["host", "join"] {
+        for origin in ["http://127.0.0.1:1", "https://127.0.0.1:1/not-an-origin"] {
+            for interactive in [false, true] {
+                let mut cmd = Command::new(env!("CARGO_BIN_EXE_chat"));
+                cmd.args([role, "--relay", origin])
+                    .env("TMPDIR", tmp.path())
+                    .stdin(Stdio::null());
+                if interactive {
+                    cmd.arg("--tui");
+                }
+                let out = cmd.output().unwrap();
+                assert_eq!(out.status.code(), Some(1));
+                assert!(out.stdout.is_empty(), "unexpected admission prompt");
+                assert!(String::from_utf8_lossy(&out.stderr).contains("HTTPS relay origin"));
+                assert!(tmp.path().read_dir().unwrap().next().is_none());
+            }
+        }
+    }
+}

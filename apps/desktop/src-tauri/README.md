@@ -127,6 +127,32 @@ Test the actor and compiled permissions without launching a graphical session:
 cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features paired
 ```
 
+## Pair devices through a native relay
+
+The Linux and macOS paired builds can also open an **explicit two-device
+Iroh relay** session. Start the paired binary on each device with the same
+approved Iroh HTTPS origin. The following address is a placeholder, not a
+public relay or an endpoint operated by Pigeon:
+
+```sh
+apps/desktop/src-tauri/target/debug/pigeon-desktop-preview --paired --relay https://relay.example
+```
+
+No relay is selected automatically. The route is fixed before the window
+opens. The renderer only sees a mode flag and cannot choose a URL. Do not put
+credentials in the origin. Neither participant needs a personal domain,
+public server, or inbound port forwarding. This protocol is **not**
+the [browser relay](../../../docs/browser-relay.md); invites do not cross
+between them.
+
+Choose **Create a room** on the host, then **Reveal invite**. Send the
+one-use native code privately and exchange full pins through an independent
+trusted channel. The other person chooses **Join a room**, pastes the code
+and host pin, and sends the guest pin back for the host to verify within 20
+seconds. Decline unfamiliar requests. Use synthetic data: the same temporary
+storage and cleanup limitations as local pairing apply. The operator sees
+network metadata. No cross-network field trial has yet been verified.
+
 ## Boundaries and checks
 
 - Only the packaged entry document can navigate. Popups, downloads and

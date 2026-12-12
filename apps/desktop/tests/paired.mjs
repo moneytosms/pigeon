@@ -10,6 +10,14 @@ const server = await preview({
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  await exercise(false);
+  await exercise(true);
+} finally {
+  await browser?.close();
+  await server.close();
+}
+
+async function exercise(relayed) {
   const page = await browser.newPage({ viewport: { width: 680, height: 480 } });
   page.setDefaultTimeout(4500);
   const errors = [];
@@ -20,8 +28,8 @@ try {
     errors.push("nonlocal request");
     return route.abort();
   });
-  await page.addInitScript(() => {
-    window.__PIGEON_PAIRED__ = true;
+  await page.addInitScript((marker) => {
+    window.__PIGEON_PAIRED__ = marker;
     let s = {
       phase: "idle",
       pending: 0,
@@ -46,7 +54,7 @@ try {
     };
     window.__TAURI_INTERNALS__ = {
       async invoke(command, { action: a }) {
-        if (command !== "paired") throw Error();
+        if (command !== "paired" || "url" in a || "relay" in a) throw Error();
         switch (a.type) {
           case "host":
             Object.assign(s, {
@@ -102,7 +110,7 @@ try {
         return structuredClone(s);
       },
     };
-  });
+  }, relayed ? "relay" : true);
   const button = (name) => page.getByRole("button", { name, exact: true });
   const field = (name) => page.getByLabel(name, { exact: true });
   const visible = async () =>
@@ -112,7 +120,9 @@ try {
       ),
     );
   await page.goto("http://127.0.0.1:4218/");
+  await page.getByText(relayed ? /Connect two devices/ : /One shared OS/).waitFor();
   await button("Create a room").click();
+  if (relayed) await page.getByText(/Exchange full pins separately/).waitFor();
   assert.equal(await field("Invite code").count(), 0);
   await button("Reveal invite").click();
   await field("Invite code").waitFor();
@@ -127,6 +137,7 @@ try {
   await field("Guest pin").fill("b".repeat(64));
   await field("Guest pin").press("Enter");
   const chat = field("Message #general");
+  await page.getByText(relayed ? /Encrypted via Iroh relay/ : /Encrypted on this computer/).waitFor();
   await chat.fill("keep this draft");
   await chat.press("Enter");
   await button("Dismiss").waitFor();
@@ -216,6 +227,12 @@ try {
   await button("Leave").click();
   await button("Leave room").click();
   await button("Join a room").click();
+  if (relayed) {
+    await page.getByText(/Verify the full host pin over a different/).waitFor();
+    await field("Invite code").fill("relay01." + "a".repeat(43));
+    await field("Host pin").fill("a".repeat(64));
+    assert(await button("Request to join").isDisabled());
+  }
   await field("Invite code").fill("ab");
   await field("Host pin").fill("a".repeat(64));
   await button("Request to join").click();
@@ -244,10 +261,9 @@ try {
   await page.getByText(/Room status unavailable/).waitFor();
   assert.equal(await button("Reveal invite").count(), 0);
   assert.deepEqual(errors, []);
+  await page.close();
   console.log(
-    "Paired UI: synthetic approval, retry, safe text, leave and join passed",
+    "Paired UI (" + (relayed ? "relay" : "local") +
+      "): synthetic approval, retry, safe text, leave and join passed",
   );
-} finally {
-  await browser?.close();
-  await server.close();
 }

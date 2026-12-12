@@ -180,7 +180,7 @@ async fn code_pair() {
     let code = owner.invite_code().unwrap();
     assert!(owner.invite_code().is_err());
     assert_eq!(code.len(), 876);
-    assert!(pair::decode_code(&code, &pin).is_ok());
+    assert!(pair::decode_code(&code, &pin, None).is_ok());
     for bad in [
         "",
         "/tmp/invite",
@@ -189,7 +189,7 @@ async fn code_pair() {
         &code[2..],
         &code.to_uppercase(),
     ] {
-        assert!(pair::decode_code(bad, &pin).is_err());
+        assert!(pair::decode_code(bad, &pin, None).is_err());
     }
     for offset in [0, 8, 16, 48, 64, 72, 74, 374, 437] {
         let mut changed = Zeroizing::new(code.as_bytes().to_vec());
@@ -198,11 +198,11 @@ async fn code_pair() {
         } else {
             b'0'
         };
-        assert!(pair::decode_code(std::str::from_utf8(&changed).unwrap(), &pin).is_err());
+        assert!(pair::decode_code(std::str::from_utf8(&changed).unwrap(), &pin, None).is_err());
     }
     let guest = Guest::new().await.unwrap();
     let expected = guest.pin();
-    assert!(pair::decode_code(&code, &expected).is_err());
+    assert!(pair::decode_code(&code, &expected, None).is_err());
     let (mut a, b) = tokio::join!(
         async {
             let review = owner.review().await.unwrap();
@@ -249,4 +249,158 @@ fn paired_text_limits() {
         let c = char::from_u32(n).unwrap();
         assert_eq!(valid_message(&format!("a{c}b")), c == '\n', "U+{n:04X}");
     }
+}
+
+#[test]
+fn relay_origin_boundaries() {
+    for valid in ["https://relay.example", "https://relay.example:8443"] {
+        assert!(RelayRoute::parse(valid).is_ok());
+    }
+    for bad in [
+        "",
+        "http://relay.example",
+        "https://localhost",
+        "https://127.0.0.1:443",
+        "https://[::1]",
+        "https://relay.example/",
+        "https://relay.example/path",
+        "https://relay.example:0",
+        "https://relay.example:443",
+        "https://relay.example.",
+        "https://relay.example#fragment",
+        "https://relay.example?target=x",
+        "https://user@relay.example",
+        "https://Relay.example",
+        "https://relay.localhost",
+        "https://relay..example",
+        "https://-relay.example",
+        " https://relay.example",
+    ] {
+        assert!(RelayRoute::parse(bad).is_err());
+    }
+}
+
+// Only this test build can construct a route with synthetic certificate roots.
+// Both peers still negotiate a real HTTPS Iroh relay, QUIC, signed admission,
+// message verification and receipts. No outside origin or address lookup.
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "isolated HTTPS relay, two actual paired-mode endpoints"]
+async fn relay_pair() {
+    use iroh_relay::{
+        server::{
+            CertConfig, RelayConfig as Service, RelayUrls, Server, ServerConfig, TlsConfig,
+            testing::self_signed_tls_certs_and_config,
+        },
+        tls::CaTlsConfig,
+    };
+    let (certs, server_config) = self_signed_tls_certs_and_config();
+    let socket = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url: iroh::RelayUrl = format!("https://{}", socket.local_addr().unwrap())
+        .parse()
+        .unwrap();
+    let mut service = Service::new((Ipv4Addr::LOCALHOST, 0));
+    service.tls =
+        Some(TlsConfig::from_https_listener(socket, CertConfig::Manual { server_config }).unwrap());
+    service.relay_urls = Some(RelayUrls::new([url.clone()]).unwrap());
+    let mut config = ServerConfig::default();
+    config.relay = Some(service);
+    let server = Server::spawn(config).await.unwrap();
+    assert!(server.https_addr().unwrap().ip().is_loopback());
+    let route = RelayRoute {
+        url,
+        roots: CaTlsConfig::custom_roots(certs),
+    };
+    let mut owner = Session::host_relay(route.clone()).await.unwrap();
+    let pin = owner.pin();
+    let code = owner.invite_code().unwrap();
+    assert!(owner.invite_code().is_err());
+    assert!(pair::decode_code(&code, &pin, None).is_err());
+    let other = RelayRoute::parse("https://other.example").unwrap();
+    assert!(pair::decode_code(&code, &pin, Some(&other)).is_err());
+    let guest = Guest::new_relay(route.clone()).await.unwrap();
+    let expected = guest.pin();
+    let (mut a, b) = tokio::join!(
+        async {
+            let pending = owner.review().await.unwrap();
+            assert_eq!(pending.pin(), expected);
+            pending.approve(&expected).await.unwrap()
+        },
+        guest.join_code(&code, &pin)
+    );
+    let mut b = b.unwrap();
+    for peer in [&a, &b] {
+        assert!(peer.relay_only() && peer.no_ip_route());
+    }
+    b.drop_ack.store(true, Ordering::SeqCst);
+    assert_eq!(a.send("One copy 🕊").await, Ok(Delivery::Delivered));
+    assert_eq!(read(&mut b).await, "One copy 🕊");
+    assert!(
+        timeout(Duration::from_millis(80), b.receive())
+            .await
+            .is_err()
+    );
+    assert_eq!(b.send("Reply\nരണ്ട്").await, Ok(Delivery::Delivered));
+    assert_eq!(read(&mut a).await, "Reply\nരണ്ട്");
+    a.revoke().unwrap();
+    assert_eq!(a.send("after revoke").await, Err(Error::Closed));
+    tokio::join!(a.close(), b.close());
+    // Native code and terminal handoffs use exactly the same signed bytes.
+    // No paste into argv or terminal scrollback during a real handoff.
+    let mut owner = Session::host_relay(route.clone()).await.unwrap();
+    let code = owner.invite_code().unwrap();
+    let pin = owner.pin();
+    let mut transfer = tempfile::NamedTempFile::new().unwrap();
+    use std::io::Write;
+    writeln!(transfer, "{}", code.as_str()).unwrap();
+    let guest = Guest::new_relay(route.clone()).await.unwrap();
+    let expected = guest.pin();
+    let (mut a, b) = tokio::join!(
+        async {
+            owner
+                .review()
+                .await
+                .unwrap()
+                .approve(&expected)
+                .await
+                .unwrap()
+        },
+        guest.join(transfer.path(), &pin)
+    );
+    let mut b = b.unwrap();
+    assert_eq!(b.send("from terminal").await, Ok(Delivery::Delivered));
+    assert_eq!(read(&mut a).await, "from terminal");
+    tokio::join!(a.close(), b.close());
+    let owner = Session::host_relay_file(route.clone()).await.unwrap();
+    let pin = owner.pin();
+    let code = Zeroizing::new(std::fs::read_to_string(owner.invite_path()).unwrap());
+    let guest = Guest::new_relay(route.clone()).await.unwrap();
+    let expected = guest.pin();
+    let (mut a, b) = tokio::join!(
+        async {
+            owner
+                .review()
+                .await
+                .unwrap()
+                .approve(&expected)
+                .await
+                .unwrap()
+        },
+        guest.join_code(&code, &pin)
+    );
+    let mut b = b.unwrap();
+    assert_eq!(a.send("to desktop").await, Ok(Delivery::Delivered));
+    assert_eq!(read(&mut b).await, "to desktop");
+    tokio::join!(a.close(), b.close());
+    // The terminal uses a private invite file with the same signed code.
+    let owner = Session::host_relay_file(route.clone()).await.unwrap();
+    let path = owner.invite_path().to_owned();
+    let pin = owner.pin();
+    let guest = Guest::new_relay(route).await.unwrap();
+    let (left, right) = tokio::join!(
+        async { owner.review().await.unwrap().decline().await },
+        guest.join(&path, &pin)
+    );
+    assert!(left.is_ok() && matches!(right, Err(Error::Denied)));
+    assert!(!path.exists());
+    server.shutdown().await.unwrap();
 }

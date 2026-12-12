@@ -13,7 +13,10 @@ has passed yet.** Green tests cover the preview, not the full product.
 | Read saved messages in a window | [Native snapshot](../apps/desktop/src-tauri/src/main.rs) | A pipe supplies a single read-only channel snapshot. No live updates or replies. |
 | Write, search and reopen local history | [Main CLI](../crates/cli/src/main.rs), `pigeon local` and `pigeon history` | One writer, not peer chat. Local SQLite contents are not encrypted. |
 | Pair two desktop windows | [Experimental Tauri paired mode](../apps/desktop/src-tauri/README.md#opt-in-to-live-local-pairing) | Explicitly opt in at launch. One human-only, same-computer room, temporary keys, verified pins and no provider. No WAN or agent control. |
-| Exchange real messages in a terminal | [Two-terminal instructions](human-chat.md) for the [separate chat executable](../spikes/iroh/src/bin/chat.rs) | Two disposable identities on one Unix account and computer, explicit approval, encrypted loopback. Plain terminal or opt-in `--tui`; neither connects to the desktop. |
+| Pair native interfaces on a configured relay | [Desktop relay mode](../apps/desktop/src-tauri/README.md#pair-devices-through-a-native-relay) and [native relay guide](human-chat.md#opt-in-two-devices-via-an-approved-iroh-relay) | Opt-in Unix pair. Both endpoints connect to the same trusted Iroh relay, not the browser relay. No public endpoint configured or separate-network trial yet. |
+| Test an installed desktop preview | [Installer checks](preview-install.md) | Disposable private packages; Windows is a sample only. No published or signed installers. |
+| Review a consultation or inspect provider readiness | [Private consultation](consultation-preview.md) and [Codex login check](providers.md#check-a-local-codex-login-optional) | Fixed local decision aid, no worker access, model, or room post; the optional login diagnostic cannot enable execution. |
+| Exchange real messages in a terminal | [Two-terminal instructions](human-chat.md) for the [separate chat executable](../spikes/iroh/src/bin/chat.rs) | Two disposable identities on one Unix account and computer, explicit approval, encrypted loopback. Plain terminal or opt-in `--tui`; local invite formats are distinct from desktop. |
 
 The Windows native sample does not access local room files or join a real room. See the [Windows pairing gate](windows-pairing.md) and [browser transport evidence](browser-transport.md) before treating either as a production chat client.
 
@@ -23,10 +26,15 @@ The Windows native sample does not access local room files or join a real room. 
 | --- | --- | --- |
 | M0 · feasibility | Direct and forced relay on loopback; [provider readiness checks](providers.md) use invented facts. | Separate networks, verified existing-auth and restricted tools on both OSes, uninterrupted independent worker. |
 | M1 · human chat | [Signed admission](membership.md), receipt recovery and local persistence tested separately. | One three-machine flow with durable [device identity](identity.md), expiring invites, channels, mentions, reconnect, search and deletion. |
-| M2 · desktop | Sample timeline, topics, mentions, settings and keyboard checks. The opt-in desktop path uses the actual local human-room engine with independent pins, approval and delivery state. | Multi-device Create/Join, reconnect UX, notifications, local health/evidence, and complete screen-reader and scaling checks. |
-| M3 · read-only agent | Setup instructions only. No adapter runs. | Scoped session discovery, verified containment, fresh sourced answers and working chat on failed auth. |
-| M4 · consultation | No live worker consultation. | Approved isolated fork or snapshot, cancellation, budgets and proof the worker is unchanged. |
+| M2 · desktop | Sample UI and a real local human-room engine. The relay path passed two distinct cryptographic endpoints on one machine; desktop relay UI has separate fixture coverage. | Multi-device Create/Join, reconnect UX, notifications, local health/evidence, and complete screen-reader and scaling checks. |
+| M3 · read-only agent | Owner-initiated Codex login-check implementation, tested with an inert substitute. No live account or agent execution verified. | Scoped session discovery, verified containment, fresh sourced answers and working chat on failed auth. |
+| M4 · consultation | Bounded local snapshot, approval, cancellation and private result in preview. No live worker consultation. | Approved isolated fork or snapshot, cancellation, budgets and proof the worker is unchanged. |
 | M5 · release | [Automated checks](verification.md), local stress runs and Linux native smoke. | Partition and recovery trials, independent security review, signed packages, installer tests and a real three-person trial. |
+
+Before changing any milestone to complete, use the
+[platform and provider acceptance checklist](parity-checklist.md). Record
+what the packaged build actually did, not just what compiled or what
+a test double reported.
 
 ## Next product gate
 

@@ -34,8 +34,18 @@ fn embedded_entry(url: &Url, webview2: bool) -> bool {
 
 fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
-    let pair_mode = cfg!(all(unix, feature = "paired"))
-        && matches!(args.as_slice(), [flag] if flag == "--paired");
+    #[cfg(all(unix, feature = "paired"))]
+    let paired = match paired::launch(&args) {
+        Ok(mode) => mode,
+        Err(_) => {
+            eprintln!("Usage: pigeon-desktop-preview --paired [--relay https://relay.example]");
+            std::process::exit(2);
+        }
+    };
+    #[cfg(all(unix, feature = "paired"))]
+    let pair_mode = paired.is_some();
+    #[cfg(not(all(unix, feature = "paired")))]
+    let pair_mode = false;
     #[cfg(not(unix))]
     if !args.is_empty() {
         eprintln!("This build only supports the local sample. Start without arguments.");
@@ -62,8 +72,10 @@ fn main() {
     };
     let app = tauri::Builder::default();
     #[cfg(all(unix, feature = "paired"))]
-    let app = if pair_mode {
-        app.manage(paired::Bridge::default())
+    let relayed = paired.as_ref().is_some_and(paired::Bridge::relayed);
+    #[cfg(all(unix, feature = "paired"))]
+    let app = if let Some(bridge) = paired {
+        app.manage(bridge)
             .invoke_handler(tauri::generate_handler![paired::paired])
     } else {
         app
@@ -89,9 +101,16 @@ fn main() {
             let builder = if pair_mode {
                 use tauri::Manager;
                 app.add_capability(paired_grant::grant())?;
+                // Pass the display mode only. Never expose relay configuration
+                // to the renderer or accept an endpoint through IPC.
+                let marker = if relayed {
+                    "if (window === window.top) Object.defineProperty(window,'__PIGEON_PAIRED__',{value:'relay'});"
+                } else {
+                    "if (window === window.top) Object.defineProperty(window,'__PIGEON_PAIRED__',{value:true});"
+                };
                 builder
                     .title("Pigeon · Paired chat")
-                    .initialization_script("if (window === window.top) Object.defineProperty(window,'__PIGEON_PAIRED__',{value:true});")
+                    .initialization_script(marker)
             } else {
                 builder
             };

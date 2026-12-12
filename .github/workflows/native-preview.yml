@@ -11,6 +11,8 @@ on:
       - 'package.json'
       - 'pnpm-*.yaml'
       - 'scripts/check-native.sh'
+      - 'scripts/preview_install.py'
+      - 'scripts/tests/test_preview_install.py'
       - 'scripts/native-smoke.py'
       - 'scripts/native_pair.py'
       - 'spikes/iroh/**'
@@ -47,6 +49,11 @@ jobs:
           npm install -g --ignore-scripts pnpm@11.25.0
           pnpm install --frozen-lockfile --ignore-scripts
           sh scripts/check-native.sh
+      - name: Install a private Debian preview and exercise its paired windows
+        run: |
+          python3 -B scripts/tests/test_preview_install.py
+          python3 -B scripts/preview_install.py apps/desktop/src-tauri/target/debug/pigeon-desktop-preview \
+            --cli target/debug/pigeon --graphical
 
   native-build:
     # Real binaries and headless checks. Only the Linux job inspects windows.
@@ -84,6 +91,15 @@ jobs:
           cargo test --locked --manifest-path "$manifest"
           cargo build --locked --manifest-path "$manifest" --features paired
           cargo test --locked --manifest-path "$manifest" --features paired
+      - name: Install a temporary macOS app and verify the native snapshot pipe
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -eu
+          cargo build --locked -p pigeon-cli
+          python3 -B scripts/tests/test_preview_install.py
+          python3 -B scripts/preview_install.py "$CARGO_TARGET_DIR/debug/pigeon-desktop-preview" \
+            --cli "$CARGO_TARGET_DIR/debug/pigeon"
       - name: Build Windows sample and verify unsupported launch modes fail closed
         if: runner.os == 'Windows'
         shell: pwsh
@@ -107,6 +123,14 @@ jobs:
             if ($child.ExitCode -ne 2) { throw "Unexpected status for $flag : $($child.ExitCode)" }
             Write-Host "Refused $flag (exit 2)"
           }
+      - name: Install and uninstall the Windows sample without elevation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -B scripts/tests/test_preview_install.py
+          python -B scripts/preview_install.py (Join-Path $env:CARGO_TARGET_DIR 'debug/pigeon-desktop-preview.exe')
       - name: Test portable signatures, Windows storage refusal and isolated transport
         if: runner.os == 'Windows'
         shell: pwsh

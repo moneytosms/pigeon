@@ -24,6 +24,7 @@ try {
     errors.push("Unexpected request");
     await route.abort();
   });
+  await page.clock.install();
   await page.goto(url);
   const draft = page.locator("#draft");
   // A sample assistant message may already be present. Sending a mention
@@ -56,12 +57,79 @@ try {
     await choose("Other CLIs").click();
     await section.getByText(/no verified adapter/).waitFor();
     assert.equal(await section.locator("code,input,form,a,textarea").count(), 0);
-    assert.equal(await section.locator("button").count(), 3);
+    assert.equal(await section.locator(".provider-choices button").count(), 3);
     await page.keyboard.press("Escape");
     await settings.waitFor({ state: "detached" });
     assert.equal(await draft.inputValue(), "Synthetic draft");
   }
+  // The sample review is an explicit owner action, never a chat trigger.
+  const review = section.getByText("Try a private review", { exact: true });
+  const card = section.getByRole("group", { name: "Private request" });
+  const expand = async () => {
+    await review.focus();
+    await page.keyboard.press("Enter");
+    await choose("Use example").click();
+    await card.waitFor();
+    await choose("Approve once").waitFor();
+    assert.equal(await card.getByText("Private result").count(), 0);
+    assert.equal(await card.getByText(/Human-only fixture|Synthetic draft/).count(), 0);
+    assert(await settings.evaluate(el => el.scrollWidth <= el.clientWidth));
+  };
+  const collapse = async () => {
+    await review.click();
+    await card.waitFor({ state: "detached" });
+  };
+  await page.keyboard.press("Control+,");
+  await expand();
+  await choose("Decline").click();
+  await card.getByText("Request declined.").waitFor();
+  await collapse();
+  await expand();
+  await choose("Approve once").click();
+  await choose("Cancel review").click();
+  await card.getByText("Review cancelled.").waitFor();
+  await collapse();
+  await review.click();
+  await choose("Enter counts").click();
+  for (const [label, text] of [["Passed", "10000"], ["Failed", "1"], ["Pending", "0"]]) {
+    await section.getByLabel(label, {exact:true}).fill(text);
+  }
+  await choose("Review counts").click();
+  await section.getByRole("alert").waitFor();
+  assert.equal(await choose("Approve once").count(), 0);
+  await section.getByLabel("Passed", {exact:true}).fill("42");
+  await section.getByLabel("Failed", {exact:true}).fill("0");
+  await choose("Review counts").click();
+  await card.getByText(/Owner-entered counts/).waitFor();
+  await card.getByText(/42 checks passed/).waitFor();
+  assert.equal(await card.locator("input").count(), 0);
+  await choose("Approve once").click();
+  await card.getByText(/All recorded checks passed/).waitFor();
+  await choose("New review").click();
+  assert.equal(await card.count(), 0);
+  await collapse();
   await page.setViewportSize({ width: 1280, height: 720 });
+  await expand();
+  await choose("Approve once").focus();
+  await page.keyboard.press("Space");
+  await card.getByText("Private result").waitFor();
+  assert.equal(await choose("Approve once").count(), 0);
+  assert.equal(await card.getByRole("link").count(), 0);
+  await page.clock.fastForward(61000);
+  await card.getByText("Request expired.").waitFor();
+  assert.equal(await card.locator("time").count(), 0);
+  assert.equal(await card.getByText("Private result").count(), 0);
+  await collapse();
+  await expand();
+  await choose("Approve once").click();
+  await page.keyboard.press("Escape");
+  await settings.waitFor({ state: "detached" });
+  await page.keyboard.press("Control+,");
+  await review.waitFor();
+  assert.equal(await card.count(), 0);
+  await page.keyboard.press("Escape");
+  await settings.waitFor({ state: "detached" });
+  assert.equal(await draft.inputValue(), "Synthetic draft");
   await sent.waitFor();
   assert.equal(await samples.count(), originalSamples);
   assert.equal(await sent.count(), 1);
@@ -78,7 +146,7 @@ try {
   assert.equal(await settings.count(), 0);
   assert.equal(await page.locator(".provider-guide").count(), 0);
   assert.deepEqual(errors, []);
-  console.log("Provider guide: keyboard, scope, reset, narrow layout and offline checks passed.");
+  console.log("Provider guide: keyboard, scope, explicit review, decline, cancellation, reset and offline checks passed.");
 } finally {
   await browser.close();
 }

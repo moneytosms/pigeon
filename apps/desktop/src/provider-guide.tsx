@@ -1,3 +1,4 @@
+import { ConsultReview } from "./consult-review.tsx";
 import { useState } from "react";
 import { ChevronDown, PauseCircle } from "lucide-react";
 import "./provider-guide.css";
@@ -55,7 +56,14 @@ export function ProviderGuide() {
           <p><strong>Unavailable here.</strong> {guide.reason}</p>
         </div>
         <small>No device scan, sign-in or access to conversations. Closing Settings resets this guide.</small>
+        {guide.name === "Codex" && (
+          <small>
+            Using the source checkout? The optional provider-status check runs
+            in your terminal on macOS or Linux. Login alone never enables replies.
+          </small>
+        )}
       </details>
+      <ConsultReview />
     </section>
   );
 }
