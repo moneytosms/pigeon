@@ -1,0 +1,73 @@
+.app.snapshot {
+  justify-content: center;
+  background: var(--sidebar);
+}
+.snapshot main {
+  max-width: 860px;
+  background: var(--chat);
+}
+.snapshot header,
+.snapshot-tools,
+.snapshot article,
+.snapshot footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px clamp(12px, 4vw, 28px);
+}
+.snapshot header {
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+.snapshot header span {
+  color: var(--accent);
+  margin-left: auto;
+  font-size: 13px;
+}
+.snapshot-tools label {
+  min-width: 100px;
+  flex: 1;
+  background: var(--sidebar);
+  color: var(--muted);
+  border-radius: 8px;
+  padding-left: 10px;
+}
+.snapshot-tools input {
+  min-width: 0;
+  flex: 1;
+  padding: 8px;
+  color: var(--text);
+}
+.snapshot section {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.snapshot article {
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 18px;
+}
+.snapshot article + article {
+  border-top: 1px solid var(--border);
+}
+.snapshot article small {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+}
+.snapshot article p {
+  margin: 0;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.snapshot section > p {
+  padding: 18px;
+  text-align: center;
+}
+.snapshot footer small:last-child {
+  margin-left: auto;
+}

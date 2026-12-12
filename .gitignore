@@ -1,0 +1,24 @@
+/target/
+**/target/
+**/node_modules/
+**/dist/
+/apps/desktop/dist-web/
+*.tsbuildinfo
+.DS_Store
+*.log
+*.db
+*.db-*
+*.sqlite*
+*.key
+*.pem
+.env
+.env.*
+!.env.example
+
+/apps/desktop/dist-live/
+/apps/desktop/dist-relay/
+
+/site/assets/launch.mp4
+/site/assets/launch.webm
+# Optional private Node test totals (never commit)
+.pigeon-checks-v1

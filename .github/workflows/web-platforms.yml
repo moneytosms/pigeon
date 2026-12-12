@@ -1,0 +1,61 @@
+name: Browser room platforms
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/web-platforms.yml'
+      - 'apps/desktop/**'
+      - 'scripts/live-*.mjs'
+      - 'scripts/relay-*.mjs'
+      - 'package.json'
+      - 'pnpm-*.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser-server-room:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Build and check macOS browser rooms on loopback
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -eu
+          npm install -g --ignore-scripts pnpm@11.25.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm exec playwright-core install chromium --only-shell
+          pnpm build:web
+          node apps/desktop/tests/web.mjs
+          pnpm build:live
+          node apps/desktop/tests/live-e2e.mjs --server-only
+          node --test scripts/relay-server.test.mjs apps/desktop/tests/relay-client.mjs
+          node apps/desktop/tests/relay-ui.mjs
+          node apps/desktop/tests/relay-e2e.mjs
+      - name: Build and check Windows browser rooms on loopback
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm.cmd install -g --ignore-scripts pnpm@11.25.0
+          pnpm.cmd install --frozen-lockfile --ignore-scripts
+          pnpm.cmd exec playwright-core install chromium --only-shell
+          pnpm.cmd build:web
+          node apps/desktop/tests/web.mjs
+          pnpm.cmd build:live
+          node apps/desktop/tests/live-e2e.mjs --server-only
+          node --test scripts/relay-server.test.mjs apps/desktop/tests/relay-client.mjs
+          node apps/desktop/tests/relay-ui.mjs
+          node apps/desktop/tests/relay-e2e.mjs

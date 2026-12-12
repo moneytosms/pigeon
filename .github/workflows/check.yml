@@ -1,0 +1,82 @@
+name: Checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  workspace:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Install tools and locked dependencies
+        run: |
+          rustup show active-toolchain
+          npm install -g --ignore-scripts pnpm@11.25.0
+          pnpm install --frozen-lockfile --ignore-scripts
+      - run: sh scripts/check.sh
+
+  loopback:
+    # Keep the separate transport experiment out of the application binary.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Direct QUIC, isolated HTTPS relay and independent process recovery
+        run: sh scripts/check-loopback.sh
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Check built browser UI with synthetic data
+        run: |
+          npm install -g --ignore-scripts pnpm@11.25.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build
+          CHROMIUM="$(command -v google-chrome)"
+          test -x "$CHROMIUM"
+          "$CHROMIUM" --version
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/preview.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/guide-smoke.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/brand-smoke.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/paired.mjs
+          pnpm build:web
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/web.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/provider-guide-smoke.mjs
+          node --test scripts/live-server.test.mjs apps/desktop/tests/hosted-live.mjs
+          pnpm build:live
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/live-ui.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/live-e2e.mjs
+          node --test scripts/relay-server.test.mjs apps/desktop/tests/relay-client.mjs scripts/tests/pigeon-bridge.test.mjs scripts/tests/pigeon-provider-run.test.mjs scripts/tests/project-evidence.test.mjs
+          node --test scripts/pigeon-{claude,profiles,read-tools}.test.mjs scripts/tests/{pigeon-session-catalog,pigeon-background,pigeon-agy-hook,codex-hook}.test.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/relay-ui.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/relay-e2e.mjs
+          PIGEON_TEST_TLS=1 CHROMIUM="$CHROMIUM" node apps/desktop/tests/teammate-agent-e2e.mjs

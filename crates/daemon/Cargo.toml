@@ -1,0 +1,14 @@
+[package]
+name = "pigeon-daemon"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+pigeon-core = { path = "../core" }
+pigeon-store = { path = "../store" }
+getrandom = "0.4"
+zeroize = "1"
+
+[dev-dependencies]
+tempfile = "3"

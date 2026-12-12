@@ -32,14 +32,14 @@ Three developers join a 48-hour hackathon room. They create `#general`, `#fronte
 | Read-only session discovery and contextual answers, isolated consultation when verified | Opt-in non-interruptive worker inbox and dependency watches | Automatic changes to source code, issue state or Git |
 | P2P transport with encrypted relay fallback, expiring membership, reconnect | Multi-admin consensus, larger groups, independent encrypted history backup | General-purpose mesh VPN or file synchronization |
 
-Target initial team size: 2–10 people, 1 active device per identity per room; 24h/48h/7d expiry presets. A room may contain multiple repositories. Existing GitHub issues remain the canonical assignment mechanism if the team uses them. Chat does not silently take ownership of a task.
+Target initial team size: 2–10 people, 1 active device per identity per room; host-controlled lifetime by default (until the host ends or loses the room); optional 24h/48h/7d expiry presets may be offered. A room may contain multiple repositories. Existing GitHub issues remain the canonical assignment mechanism if the team uses them. Chat does not silently take ownership of a task.
 
 ## 3. User flows
 
 ### First launch
 
 1. Enter display name and choose avatar or initials. Generate device identity locally; store private key in the OS keychain or supported secure store. No Pigeon account.
-2. Create a room or paste an invitation. For creation, choose name and expiry. For joining, preview host identity fingerprint, room name and membership approval status.
+2. Create a room or paste an invitation. For creation, choose a name and optionally an end time; the default is no preset end time. For joining, preview host identity fingerprint, room name and membership approval status.
 3. Chat immediately after admission. Pigeon setup is optional and local; chat never waits for model authentication or adapter discovery.
 4. In **My Pigeon**, scan known CLI installations and show executable location, version, supported capabilities and auth readiness. Do not scan for credential values. Explain how to sign in using the provider's own interface if needed.
 5. Select a provider and model if the provider exposes model selection. Choose allowed repositories, channel bindings, disclosure level, wake rules and optional custom prompt/arguments. Test a harmless headless request, typed-tool round-trip, sandbox enforcement and cancellation before enabling automatic answers.
@@ -121,7 +121,7 @@ Use Iroh's authenticated encrypted peer connections and relay fallback; do not i
 - Generate persistent device identity; use audited signing/identity facilities, with explicit binding between transport key and event signing key if distinct. Room ID is random and unguessable. Display names are not credentials.
 - Owner creates invitation with at least 128 bits of random secret, room ID, host endpoint locator/fingerprint, expiration, protocol version and signed integrity protection. Encode for copy/paste, QR optionally. Do not put invitations in URLs sent to analytics or logs.
 - Invite redemption is single-use and requires owner approval. Owner must be online for new admission in MVP. Signed member certificate binds room, member ID, device keys, role, issue/expiry and membership epoch. Only admitted members receive room events. Verify transport identity against membership on every connection.
-- Owner is the sole membership authority initially. Existing admitted peers can communicate without owner online until their valid membership expires; revocation or metadata changes cannot be received while partitioned. On reconnect require latest signed membership state before accepting new requests; use short-lived membership leases (proposed 1h) and fail closed on stale leases. Owner-offline beyond lease means new traffic pauses; communicate this tradeoff. Owner can extend the room before expiry; no automatic indefinite renewal.
+- Owner is the sole membership authority initially. Existing admitted peers can communicate without owner online until their valid membership expires; revocation or metadata changes cannot be received while partitioned. On reconnect require latest signed membership state before accepting new requests; use short-lived membership leases (proposed 1h) and fail closed on stale leases. Owner-offline beyond lease means new traffic pauses; communicate this tradeoff. An explicit scheduled room end is final unless the owner extends it before expiry. A room with no scheduled end can remain active as long as its host maintains it; this does not grant permanent membership. The owner must renew independent short-lived membership leases, and either explicit closure or host-liveness expiry must stop new traffic.
 - Revocation closes connections, removes queued traffic for the revoked peer, rotates any room-scoped shared secrets if introduced, and rejects old epoch traffic after update. Per-peer encrypted connections avoid a shared group transport key in MVP. Revocation cannot erase data previously delivered, and propagation during partitions is not instantaneous.
 
 ### Event envelope and reliability

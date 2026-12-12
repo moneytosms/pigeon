@@ -1,0 +1,14 @@
+[package]
+name = "pigeon-cli"
+version = "0.9.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "pigeon"
+path = "src/main.rs"
+
+[dependencies]
+pigeon-snapshot = { path = "../snapshot" }
+pigeon-daemon = { path = "../daemon" }
+tempfile = "3"

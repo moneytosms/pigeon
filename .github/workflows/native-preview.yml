@@ -1,0 +1,167 @@
+name: Desktop previews
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/native-preview.yml'
+      - 'apps/desktop/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - 'package.json'
+      - 'pnpm-*.yaml'
+      - 'scripts/check-native.sh'
+      - 'scripts/preview_install.py'
+      - 'scripts/tests/test_preview_install.py'
+      - 'scripts/native-smoke.py'
+      - 'scripts/native_pair.py'
+      - 'spikes/iroh/**'
+
+permissions:
+  contents: read
+
+jobs:
+  native-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Install Linux webview and isolated display tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev \
+            xvfb xauth xdotool xclip dbus-x11 imagemagick tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
+      - name: Check snapshot and paired native windows on disposable displays
+        run: |
+          rustup show active-toolchain
+          npm install -g --ignore-scripts pnpm@11.25.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          sh scripts/check-native.sh
+      - name: Install a private Debian preview and exercise its paired windows
+        run: |
+          python3 -B scripts/tests/test_preview_install.py
+          python3 -B scripts/preview_install.py apps/desktop/src-tauri/target/debug/pigeon-desktop-preview \
+            --cli target/debug/pigeon --graphical
+
+  native-build:
+    # Real binaries and headless checks. Only the Linux job inspects windows.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '3'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/native
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Build and test default and paired macOS binaries
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -eu
+          rustup show active-toolchain
+          npm install -g --ignore-scripts pnpm@11.25.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build
+          manifest=apps/desktop/src-tauri/Cargo.toml
+          cargo build --locked --manifest-path "$manifest"
+          cargo test --locked --manifest-path "$manifest"
+          cargo build --locked --manifest-path "$manifest" --features paired
+          cargo test --locked --manifest-path "$manifest" --features paired
+      - name: Install a temporary macOS app and verify the native snapshot pipe
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -eu
+          cargo build --locked -p pigeon-cli
+          python3 -B scripts/tests/test_preview_install.py
+          python3 -B scripts/preview_install.py "$CARGO_TARGET_DIR/debug/pigeon-desktop-preview" \
+            --cli "$CARGO_TARGET_DIR/debug/pigeon"
+      - name: Build Windows sample and verify unsupported launch modes fail closed
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup show active-toolchain
+          npm.cmd install -g --ignore-scripts pnpm@11.25.0
+          pnpm.cmd install --frozen-lockfile --ignore-scripts
+          pnpm.cmd build
+          $manifest = 'apps/desktop/src-tauri/Cargo.toml'
+          cargo build --locked --manifest-path $manifest
+          cargo test --locked --manifest-path $manifest
+          $binary = Join-Path $env:CARGO_TARGET_DIR 'debug/pigeon-desktop-preview.exe'
+          foreach ($flag in '--snapshot', '--check-snapshot', '--paired') {
+            $child = Start-Process -FilePath $binary -ArgumentList $flag -PassThru -NoNewWindow
+            if (-not $child.WaitForExit(15000)) {
+              $child.Kill()
+              throw "Timed out refusing $flag"
+            }
+            if ($child.ExitCode -ne 2) { throw "Unexpected status for $flag : $($child.ExitCode)" }
+            Write-Host "Refused $flag (exit 2)"
+          }
+      - name: Install and uninstall the Windows sample without elevation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -B scripts/tests/test_preview_install.py
+          python -B scripts/preview_install.py (Join-Path $env:CARGO_TARGET_DIR 'debug/pigeon-desktop-preview.exe')
+      - name: Test portable signatures, Windows storage refusal and isolated transport
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --locked -p pigeon-core -p pigeon-net
+          $tests = cargo test --locked -p pigeon-store --test membership -- --list
+          if ($tests -notcontains 'unsupported_storage_refuses_before_creating_any_files: test') {
+            throw 'Missing Windows storage refusal test'
+          }
+          cargo test --locked -p pigeon-store --test membership
+          cargo run --locked --manifest-path spikes/iroh/Cargo.toml --bin pigeon-iroh-proof
+      - name: Verify Windows volatile native pairing, relay receipts and installed guards
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $manifest = 'apps/desktop/src-tauri/Cargo.toml'
+          $transport = 'spikes/iroh/Cargo.toml'
+          cargo test --locked -p pigeon-store --lib
+          $cases = cargo test --locked --manifest-path $transport --lib -- --list
+          foreach ($name in 'code_pair', 'relay_pair', 'interrupted_receipt', 'local_burst', 'offline_queue') {
+            if ($cases -notcontains "tests::${name}: test") { throw "Missing native case: $name" }
+          }
+          cargo test --locked --manifest-path $transport --lib -- --include-ignored --test-threads=1 --exact tests::code_pair tests::relay_pair tests::interrupted_receipt tests::local_burst tests::offline_queue tests::paired_text_limits tests::relay_origin_boundaries pair::code_requires_live_invite_and_owner_pin
+          cargo build --locked --manifest-path $manifest --features paired
+          $actors = cargo test --locked --manifest-path $manifest --features paired -- --list
+          if ($actors -notcontains 'paired::tests::two_native_actors_verify_deliver_and_discard: test') {
+            throw 'Missing paired actor test'
+          }
+          cargo test --locked --manifest-path $manifest --features paired
+          python -B scripts/preview_install.py (Join-Path $env:CARGO_TARGET_DIR 'debug/pigeon-desktop-preview.exe')

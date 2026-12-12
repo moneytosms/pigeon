@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 690 595" fill="none" stroke="#1c2548" stroke-linejoin="round" stroke-linecap="round">
+<title>A carrier pigeon brings a letter around a hand-drawn globe</title>
+<defs>
+ <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.2" stroke="none" fill="#303997" opacity=".5"/></pattern>
+ <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(28)"><path d="M1 0v6" stroke="#1c2548" stroke-width="1.6"/></pattern>
+ <clipPath id="world"><circle cx="351" cy="303" r="211"/></clipPath>
+ <g id="shine" stroke-width="3"><path d="M0-21Q3-3 16 0Q2 2 0 21Q-3 2-16 0Q-2-3 0-21Z" fill="#FFD574"/></g>
+ <g id="pin" stroke-width="3.4"><circle r="19.5" fill="#FFFAEC"/><circle r="11.5" fill="#EA5436"/></g>
+ <path id="route" d="M178 407C105 422 31 401 43 354C56 297 191 216 346 175C512 130 633 142 634 198C635 233 592 280 525 311"/>
+</defs>
+<style>
+@media(prefers-reduced-motion:no-preference){
+.air{animation:air 4s ease-in-out both}.wing{transform-origin:420px 352px;animation:wing 1.5s ease-in-out 3}.route{animation:dash 4.7s linear}.spark{transform-box:fill-box;transform-origin:center;animation:bright 2s ease-in-out 2}
+@keyframes dash{to{stroke-dashoffset:-145}}
+@keyframes air{0%{transform:translate(-58px,20px) rotate(-3deg)}55%{transform:translateY(-10px)}100%{transform:translate(0,0)}}
+@keyframes wing{0%,100%{transform:rotate(0)}50%{transform:rotate(-7deg)}}
+@keyframes bright{50%{transform:scale(.65) rotate(10deg)}}
+}
+</style>
+<path d="M173 532C254 490 553 506 558 531C566 568 223 554 173 532Z" fill="url(#hatch)" opacity=".38" stroke="none"/>
+<g transform="rotate(13 351 303)">
+<circle cx="351" cy="303" r="211" fill="#DBE5FF"/>
+<g clip-path="url(#world)">
+ <path d="M220 112C140 287 235 466 435 503L208 554L90 276Z" fill="url(#dots)" stroke="none"/>
+ <g stroke-width="2.8" fill="#98DDC2">
+ <path d="M120 174L193 104L245 93L240 117L228 141L248 151L296 130L318 133L332 144L322 164L300 181L305 199L290 205L276 203L250 208L239 222L232 242L240 260L219 279L208 287L221 310L208 307L185 285L177 257L154 251L135 231L123 248Z"/>
+ <path d="M248 296L259 279L293 283L321 301L324 319L359 329L350 354L325 380L315 410L288 425L282 445L270 470L255 446L248 418L251 398L244 377L237 366L226 361L219 333L226 316Z"/>
+ <path d="M300 97L329 77L371 86L392 108L374 117L363 138L349 147L338 124L320 119Z"/>
+ <path d="M397 104L421 133L395 157L382 170L406 180L405 195L377 209L366 217L378 233L392 229L400 212L414 215L434 236L445 219L466 228L477 248L462 257L448 253L433 242L418 247L405 243L377 254L349 298L370 320L393 319L405 338L401 373L420 411L445 401L465 383L460 359L482 345L495 305L523 282L504 287L482 268L477 252L503 261L535 245L542 262L558 277L589 261L560 133Z"/>
+ <path d="M388 177L395 184L383 197L374 192ZM498 354L488 391L478 387L482 363Z"/>
+ </g>
+ <g stroke="#465691" stroke-width="1.9" opacity=".62">
+  <ellipse cx="351" cy="303" rx="101" ry="211"/><ellipse cx="351" cy="303" rx="175" ry="211"/>
+  <path d="M351 93Q364 298 351 514M141 301Q323 351 562 304M158 218Q373 272 548 216M164 399Q315 441 544 386M209 143Q331 189 488 141M218 464Q322 493 486 463"/>
+ </g>
+ <path d="M149 264C136 438 302 554 468 479" stroke="#273372" stroke-width="27" opacity=".13"/>
+</g>
+<circle cx="351" cy="303" r="211" stroke-width="5.6"/><path d="M136 314C129 202 226 80 347 88M573 300C572 458 429 545 307 514" stroke-width="2.3"/>
+</g>
+<g stroke-width="3.8" stroke-dasharray="10 11" class="route">
+<use href="#route"/><path d="M185 408Q274 409 411 365T526 310"/>
+</g>
+<use href="#pin" x="180" y="407"/><use href="#pin" x="524" y="311"/>
+<path d="M186 404C231 401 334 381 440 336" stroke="#FFFAEC" stroke-width="3"/>
+<g class="air">
+<g transform="translate(10 -58) rotate(-9 354 320)" stroke-width="4.8">
+<!-- The far wing and three fanned tail feathers -->
+<path d="M396 305C403 230 469 158 483 158Q511 154 493 204Q535 169 534 204Q533 220 513 240Q544 224 539 253Q530 290 481 323Z" fill="#929FE5"/>
+<path d="M302 330Q233 309 202 332Q174 355 212 365C168 394 190 408 231 402Q196 436 231 440Q295 429 342 382Z" fill="#A5B1F2"/>
+<path d="M211 365L271 357M229 401L285 383M482 219Q461 234 457 244" stroke-width="3.5"/>
+<!-- Body and face -->
+<path d="M263 346C317 325 341 292 380 270C387 208 434 187 475 201L492 194L489 207Q505 199 511 206L503 216C538 257 517 305 501 320C490 404 374 446 296 396C269 380 259 361 263 346Z" fill="#C9D5FF"/>
+<path d="M281 356C332 360 370 327 398 315L474 303L498 316C480 408 360 437 300 394Q278 378 281 356Z" fill="#FFFCEF" stroke="none"/>
+<path d="M379 268C409 311 441 295 466 316Q481 324 500 318Q496 343 477 358C412 358 394 334 361 310Z" fill="#76D6B7"/>
+<path d="M402 286Q427 247 470 254Q508 255 515 278Q512 316 477 314L451 304Q425 301 402 286Z" fill="#FFFCEF" stroke="none"/>
+<circle cx="470" cy="257" r="14.5" fill="#1C2548"/><circle cx="475" cy="252" r="4.5" fill="white" stroke="none"/>
+<path d="M509 265Q533 264 549 280Q541 291 515 296L500 286Z" fill="#FFAD4B"/>
+<path d="M504 285L540 281" stroke-width="3.6"/><path d="M444 280L438 288M456 283L450 292" stroke="#EA5436" stroke-width="3.8"/>
+<g class="wing">
+<path d="M389 334Q409 303 379 276C346 249 310 261 248 195Q211 155 213 197Q214 217 244 251C190 221 185 252 211 279L243 305Q197 288 205 318C214 352 359 400 389 334Z" fill="#A2AFF1"/>
+<path d="M243 250Q264 268 289 279M239 303Q274 318 295 321M286 276Q279 285 272 286M303 313Q330 313 346 296M326 336Q340 338 353 325" stroke-width="3.6"/>
+<path d="M219 312Q294 357 346 353Q280 364 219 312" fill="url(#hatch)" stroke="none"/>
+</g>
+<g transform="rotate(16 520 295)">
+<path d="M508 292L630 291L633 374L507 378Z" fill="#FFFAEC"/>
+<path d="M511 374L555 329M581 328L630 372" stroke-width="3"/>
+<path d="M509 294Q550 337 569 339L629 294Z" fill="#FFE4A2"/>
+<circle cx="568" cy="337" r="13" fill="#EA5436" stroke-width="3.1"/>
+<path d="M563 337L567 341L575 333" stroke="#fff" stroke-width="3"/>
+</g>
+</g>
+</g>
+<g stroke-width="3.2"><path d="M57 251L136 236M31 270L92 260M99 275L119 272M535 435Q572 445 609 419M556 448Q594 450 628 420"/><path d="M579 104L596 77M590 114L627 98M601 126L624 124" stroke="#EA5436" stroke-width="5"/>
+<path d="M96 144Q109 108 130 115Q164 66 186 101L207 102Q224 115 215 128Z" fill="#fffefa"/><path d="M105 154L187 143M538 488Q543 471 560 472Q584 437 602 468Q618 464 633 485Z" fill="#fffefa"/></g>
+<g class="spark"><use href="#shine" x="83" y="462"/><use href="#shine" x="369" y="47"/><use href="#shine" x="645" y="375"/></g>
+<path d="M73 478l-8 7M125 437l-8 12M341 56l-9 8M665 354l8-8" stroke-width="3"/>
+</svg>

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="name">
+  <title id="name">Pigeon, a carrier with a folded letter</title>
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .nod { transform-origin: 64px 70px; animation: nod 1.45s ease-in-out; }
+      .blink { transform-origin: 64px 51px; animation: blink 1.45s ease-in-out; }
+      .lift { animation: lift 1.45s ease-in-out; }
+      @keyframes nod { 24%,42% { transform: rotate(-8deg); } 61% { transform: translateY(3px); } }
+      @keyframes blink { 0%,33%,44%,100% { transform: scaleY(1); } 38% { transform: scaleY(.08); } }
+      @keyframes lift { 0%,52%,100% { transform: none; } 71% { transform: translateY(-6px); } }
+    }
+  </style>
+  <g id="base">
+      <rect x="1" y="1" width="126" height="126" rx="34" fill="#515BB0"/>
+      <path d="M13 85Q16 68 37 62H91Q112 68 115 85Q120 109 95 111H33Q8 109 13 85Z" fill="#20284F"/>
+      <path d="M27 67H101L94 100H34Z" fill="#58CEBB"/>
+  </g>
+  <g class="nod">
+    <g id="head">
+        <path d="M20 54C20 36 32 23 50 19Q45 18 42 13C52 10 60 12 66 16Q71 10 81 11Q80 16 77 19C96 22 108 36 108 54C108 70 92 80 64 80S20 70 20 54Z" fill="#C2CFF3" stroke="#20284F" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M28 56Q32 38 47 41Q64 45 81 41Q96 38 100 56C104 70 82 77 64 77S24 70 28 56Z" fill="#F8FAFF"/>
+        <path d="M56 53Q56 47 64 47T72 53" fill="#FFF"/>
+        <path d="M53 59Q64 46 75 59L67 69Q64 72 61 69Z" fill="#FFAC54" stroke="#20284F" stroke-width="4" stroke-linejoin="round"/>
+    </g>
+    <g class="blink">
+      <g id="eyes" fill="#20284F">
+          <ellipse cx="41" cy="51" rx="7" ry="8.5"/>
+          <ellipse cx="87" cy="51" rx="7" ry="8.5"/>
+          <circle cx="43" cy="48" r="2" fill="white"/>
+          <circle cx="89" cy="48" r="2" fill="white"/>
+      </g>
+    </g>
+  </g>
+  <g class="lift">
+    <g id="mail" stroke="#20284F" stroke-width="5" stroke-linejoin="round">
+        <rect x="31" y="88" width="66" height="29" rx="7" fill="#FFF8E4"/>
+        <path d="M34 91L60 104Q64 107 68 104L94 91" fill="none"/>
+    </g>
+  </g>
+  <g id="wings" stroke="#20284F" stroke-width="5" stroke-linejoin="round">
+      <path d="M25 75Q39 79 41 93C42 108 13 110 13 94Q12 81 25 75Z" fill="#929FE5"/>
+      <path d="M103 75Q89 79 87 93C86 108 115 110 115 94Q116 81 103 75Z" fill="#929FE5"/>
+      <path d="M17 84Q26 84 31 78M111 84Q102 84 97 78" fill="none" stroke-width="3.5"/>
+  </g>
+</svg>

@@ -1,0 +1,230 @@
+.paired {
+  flex-direction: column;
+  align-items: stretch;
+}
+.paired > [role="alert"],
+.pair-compose [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 16px;
+  color: var(--warning);
+  background: var(--rail);
+}
+.pair-welcome {
+  overflow: auto;
+  padding: clamp(12px, 4vw, 48px);
+  background: var(--sidebar);
+}
+.pair-intro {
+  margin: auto;
+  width: min(100%, 430px);
+}
+.pair-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 600;
+  margin-bottom: 32px;
+}
+.pair-brand .carrier {
+  width: 44px;
+  height: 44px;
+}
+.pair-intro h1 {
+  font-size: clamp(25px, 4vw, 32px);
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+.pair-intro p,
+.pair-empty p {
+  color: var(--muted);
+  font-size: 15px;
+  max-width: 43ch;
+}
+.pair-intro label {
+  display: block;
+  margin: 14px 0;
+}
+.pair-intro input {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 11px;
+  background: var(--rail);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font:
+    14px/1.5 ui-monospace,
+    monospace;
+}
+.pair-buttons,
+.pair-header h1,
+.pair-scope,
+.pair-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pair-buttons {
+  flex-wrap: wrap;
+}
+.pair-intro .pair-buttons,
+.pair-intro > button {
+  margin: 18px 0;
+}
+.pair-intro button,
+.pair-room dialog button {
+  background: var(--raised);
+  padding: 10px 16px;
+  color: var(--text);
+}
+.paired .primary {
+  background: var(--action);
+  color: white;
+}
+.paired button:enabled:hover {
+  background: var(--selected);
+}
+.paired .primary:enabled:hover {
+  background: #616acb;
+}
+.pair-room {
+  width: min(100%, 1000px);
+  margin: auto;
+  background: var(--chat);
+}
+.pair-header {
+  padding: 10px 16px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+}
+.pair-header .pair-buttons {
+  margin-left: auto;
+}
+.pair-scope {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 9px 18px;
+  background: var(--sidebar);
+}
+.pair-scope svg {
+  color: var(--accent);
+}
+.pair-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 18px 20px;
+  scrollbar-gutter: stable;
+}
+.pair-empty {
+  padding: clamp(16px, 9vh, 82px) 6px;
+}
+.pair-empty svg {
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+  margin-bottom: 14px;
+}
+.pair-log article {
+  /* The demo grid has an avatar column. Here the avatar is positioned
+     separately, so name, body and receipt share the full text width. */
+  display: block;
+  position: relative;
+  padding: 0 0 0 48px;
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+.pair-log article.pair-group {
+  margin-top: 4px;
+}
+.pair-log article > div {
+  white-space: pre-wrap;
+}
+.pair-log article > span {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: var(--selected);
+  color: var(--accent);
+  border-radius: 50%;
+  font-weight: 600;
+}
+.pair-log article[aria-label="You"] > span {
+  background: var(--action);
+  color: white;
+}
+.pair-compose {
+  padding: 10px 16px 16px;
+}
+.pair-compose > button {
+  margin: 0 auto 8px;
+}
+.pair-compose [role="status"] {
+  margin-bottom: 8px;
+  border-radius: 8px;
+}
+.pair-entry {
+  background: var(--raised);
+  padding: 7px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+.pair-entry textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  resize: none;
+  field-sizing: content;
+  max-height: 6em;
+  line-height: 1.5;
+}
+@media (max-width: 480px), (max-height: 420px) {
+  .pair-header {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+  .pair-scope {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  .pair-header .carrier {
+    display: none;
+  }
+  .pair-compose {
+    padding: 4px;
+  }
+  .pair-log {
+    padding: 4px 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .paired * {
+    transition: none;
+    animation: none;
+  }
+}
+.pair-compose {
+  position: relative;
+}
+.pair-compose .suggest {
+  left: 8px;
+  width: min(265px, calc(100% - 16px));
+}
+#draft-help {
+  margin: 4px 0 0 4px;
+}
+@media (max-height: 360px) {
+  #draft-help {
+    display: none;
+  }
+  .pair-entry textarea {
+    max-height: 27dvh;
+  }
+}

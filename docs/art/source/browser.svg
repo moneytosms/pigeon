@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="538" viewBox="0 0 1240 538" role="img" aria-labelledby="title desc">
+  <title id="title">Browser rooms: the host's tab approves each guest</title>
+  <desc id="desc">Host and guests connect outward to one relay. The host can read messages and forwards a separately encrypted copy to each approved guest. The relay sees traffic metadata. If the host leaves, forwarding stops.</desc>
+  <defs>
+    <pattern id="paper" width="22" height="22" patternUnits="userSpaceOnUse"><rect width="22" height="22" fill="#FFFAEC"/><circle cx="7" cy="7" r="1.1" fill="#D6D7D3"/></pattern>
+    <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><rect width="8" height="8" fill="#FFFAEC"/><path stroke="#929FE5" stroke-width="3" d="M1 0V8"/></pattern>
+  </defs>
+  <rect width="1240" height="538" rx="20" fill="url(#paper)"/>
+  <g fill="#1C2548" stroke="none">
+    <text x="44" y="59" font-size="22" font-family="DM Mono" letter-spacing="1.5" fill="#41488D">01 / BROWSER</text>
+    <text x="310" y="61" font-size="37" font-family="DM Sans" font-weight="700">The room lives in the host’s tab.</text>
+  </g>
+  <g fill="none" stroke="#1C2548" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Endpoints contact the relay; arrows show connection initiation. -->
+    <path d="M316 241Q404 226 490 249M469 230L492 249L465 261"/>
+    <path d="M917 167C845 171 799 184 742 221L751 197M742 222L768 221"/>
+    <path d="M913 352C846 351 785 326 742 290L770 294M744 290L752 315"/>
+    <path d="M315 246Q408 228 485 253M909 162Q814 171 750 215M911 357Q795 342 746 291" stroke-width="1.4"/>
+    <g transform="translate(405 234) rotate(2)">
+      <path d="M-28 -17L29 -19L27 17L-29 16Z" fill="#FFFAEC"/>
+      <path d="M-27 -15L-2 4L26 -17" stroke-width="3"/>
+      <circle cy="4" r="6.5" fill="#EA5436" stroke-width="2"/>
+    </g>
+    <g transform="translate(73 148) rotate(-2 100 110)">
+      <path d="M-8 20Q-10 10 6 8L215 10L218 145L-1 147Z" fill="#98DDC2" stroke="none"/>
+      <path d="M-2 9Q-2 1 7 0Q105 2 207 -1Q216 0 215 9L213 125Q213 134 206 134L8 133Q0 133 1 125Z" fill="#FFFEF9"/>
+      <path d="M-4 6L1 127M3 135L212 137M1 26L213 25" stroke-width="2.5"/>
+      <path d="M15 14H17M30 14H32M45 14H47" stroke-width="6"/>
+      <path d="M86 135L87 149L68 161L146 159L127 148L127 135" fill="#C9D5FF"/>
+      <g transform="translate(107 80)">
+        <circle r="39" fill="#C9D5FF" stroke-width="3"/>
+        <path d="M-31 23Q0 -4 31 23Q-1 55 -31 23Z" fill="#535ACF" stroke-width="3"/>
+        <circle r="18" cy="-8" fill="#FFFAEC" stroke-width="3"/>
+        <path d="M-19 -10C-21 -34 18 -35 19 -8L6 -16Q-3 -8 -19 -10Z" fill="#1C2548" stroke-width="2"/>
+        <g transform="translate(35 15) rotate(6)">
+          <circle r="18" fill="#98DDC2" stroke-width="3"/>
+          <path d="M-7 0L-1 6L10 -7" stroke-width="3.5"/>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(534 164) rotate(2 80 74)">
+      <path d="M-9 18L174 7L170 155L-9 162Z" fill="url(#hatch)" stroke="none"/>
+      <path d="M1 17Q0 6 11 6L162 3Q172 4 171 17L170 132Q170 144 158 143L9 141Q1 139 2 129Z" fill="#C9D5FF"/>
+      <path d="M2 52L171 50M1 94Q84 92 170 94M-1 16L0 131M20 139L165 145" stroke-width="2.5"/>
+      <path d="M22 29H60M22 73H60M22 118H60" stroke-width="5"/>
+      <circle cx="145" cy="28" r="7" fill="#98DDC2" stroke-width="2.5"/>
+      <circle cx="145" cy="72" r="7" fill="#98DDC2" stroke-width="2.5"/>
+      <circle cx="145" cy="118" r="7" fill="#98DDC2" stroke-width="2.5"/>
+    </g>
+    <g transform="translate(946 117) rotate(2)">
+      <path d="M4 10H225L221 101L6 102Z" fill="#C9D5FF" stroke="none"/>
+      <path d="M0 7Q0 1 8 1L206 -2Q214 -1 213 6L215 86Q214 93 206 92L7 93Q-2 94 -1 85Z" fill="#FFFEF9"/>
+      <path d="M2 23L211 21M-4 8L1 89" stroke-width="2.4"/>
+      <path d="M15 13H17M28 13H30M41 13H43" stroke-width="5"/>
+      <circle cx="41" cy="57" r="20" fill="#98DDC2" stroke-width="3"/>
+      <path d="M31 59L40 66L51 51" stroke-width="3.5"/>
+      <text x="77" y="67" font-family="DM Sans" font-weight="700" font-size="30" fill="#1C2548" stroke="none">Guest A</text>
+    </g>
+    <g transform="translate(946 309) rotate(-2)">
+      <path d="M5 8L223 7L222 100L3 102Z" fill="#C9D5FF" stroke="none"/>
+      <path d="M1 7Q2 0 8 1L207 -2Q216 -1 215 6L212 87Q212 92 206 91L7 93Q-1 94 -1 85Z" fill="#FFFEF9"/>
+      <path d="M1 21L211 22M214 7L216 87" stroke-width="2.4"/>
+      <path d="M15 13H17M28 13H30M41 13H43" stroke-width="5"/>
+      <circle cx="41" cy="57" r="20" fill="#98DDC2" stroke-width="3"/>
+      <path d="M31 59L40 66L51 51" stroke-width="3.5"/>
+      <text x="77" y="67" font-family="DM Sans" font-weight="700" font-size="30" fill="#1C2548" stroke="none">Guest B</text>
+    </g>
+    <path d="M47 447Q611 449 1190 442" stroke-width="2.5" stroke-dasharray="3 11" stroke="#8390BD"/>
+  </g>
+  <g fill="#1C2548" stroke="none">
+    <text x="102" y="368" font-family="DM Sans" font-weight="700" font-size="32">Host tab</text>
+    <text x="42" y="405" font-family="DM Sans" font-size="24">Approves and forwards</text>
+    <text x="528" y="368" font-family="DM Sans" font-weight="700" font-size="32">Web relay</text>
+    <text x="452" y="405" font-family="DM Sans" font-size="24">Queues encrypted messages</text>
+    <text x="319" y="171" font-family="Caveat" font-weight="700" font-size="33" fill="#41488D" transform="rotate(-6 319 171)">outbound only</text>
+    <text x="946" y="273" font-family="Caveat" font-weight="700" font-size="33" fill="#41488D" transform="rotate(-3 946 273)">no direct guest link</text>
+    <text x="45" y="499" font-family="DM Sans" font-weight="700" font-size="25">Host leaves?</text>
+    <text x="224" y="499" font-family="DM Sans" font-size="25">Forwarding stops. The relay can see timing and addresses, not the message text.</text>
+  </g>
+</svg>
