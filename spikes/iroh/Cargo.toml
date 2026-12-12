@@ -33,3 +33,9 @@ private-lan-trial = []
 name = "lan"
 path = "tests/lan.rs"
 required-features = ["private-lan-trial"]
+
+# Membership, message and receipt checks verify many signatures. Keep
+# application debug assertions and every check, but compile the pinned
+# dalek arithmetic used by the room codec with normal optimizations.
+[profile.dev.package."curve25519-dalek@4.1.3"]
+opt-level = 2
