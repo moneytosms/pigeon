@@ -15,3 +15,6 @@ for case_name in approved_retry_and_revoke refused_before_roster; do
   }
 done
 cargo test --locked --manifest-path "$manifest" --test processes -- --ignored --test-threads=1
+
+# The actual two-host exercise is ignored; run only address and file checks.
+cargo test --locked --manifest-path "$manifest" --features private-lan-trial --test lan

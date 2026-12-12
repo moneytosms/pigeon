@@ -61,3 +61,4 @@ jobs:
           test -x "$CHROMIUM"
           "$CHROMIUM" --version
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/preview.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/guide-smoke.mjs
