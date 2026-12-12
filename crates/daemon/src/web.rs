@@ -219,7 +219,10 @@ fn handle(mut connection: TcpStream, view: &LocalView) -> io::Result<()> {
     connection.write_all(&body)
 }
 fn assets(executable: &Path) -> Result<PathBuf, String> {
-    let web = executable.with_file_name("pigeon-web");
+    let web = executable
+        .canonicalize()
+        .map_err(|_| "web_assets_missing")?
+        .with_file_name("pigeon-web");
     #[cfg(debug_assertions)]
     let web = if !web.exists() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/dist-web")
@@ -484,6 +487,23 @@ mod tests {
         );
         drop(launch);
         assert!(!path.exists());
+    }
+    #[test]
+    fn assets_follow_the_executable_into_the_installed_bundle() {
+        use std::os::unix::fs::symlink;
+        let home = tempfile::tempdir().unwrap();
+        let bundle = home.path().join("Pigeon.app/Contents/MacOS");
+        let bin = home.path().join("bin");
+        let web = bundle.join("pigeon-web");
+        fs::create_dir_all(&web).unwrap();
+        fs::create_dir(&bin).unwrap();
+        fs::write(web.join("index.html"), "<title>fixture</title>").unwrap();
+        fs::write(bundle.join("pigeon"), b"cli fixture").unwrap();
+        symlink(bundle.join("pigeon"), bin.join("pigeon")).unwrap();
+        assert_eq!(
+            assets(&bin.join("pigeon")).unwrap(),
+            web.canonicalize().unwrap()
+        );
     }
     #[test]
     fn only_built_files() {

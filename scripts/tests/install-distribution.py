@@ -45,20 +45,39 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         # No pre-existing daemon: the installed webview must make its own
         # status request and start the correct sibling CLI.
         assert not (state / "daemon.sock").exists()
-        app = subprocess.Popen([sys.executable, "-B", artifacts / "install.py", "desktop",
-                                "--from-dir", artifacts, "--launch"], env=env)
-        try:
-            deadline = time.monotonic() + 45
-            while time.monotonic() < deadline and app.poll() is None:
-                if (state / "daemon.sock").exists() and owner("status")["name"] == "Robin":
-                    break
-                time.sleep(0.25)
-            else:
-                raise AssertionError("installed desktop did not initialize the owner daemon")
-        finally:
-            if app.poll() is None:
-                app.terminate()
-                app.wait(timeout=10)
+        def launched(command, label):
+            output = home / "desktop-smoke.log"
+            with output.open("wb") as log:
+                app = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+                try:
+                    deadline = time.monotonic() + 45
+                    while time.monotonic() < deadline and app.poll() is None:
+                        if (state / "daemon.sock").exists():
+                            # Socket creation and readiness are distinct.
+                            try:
+                                if owner("status")["name"] == "Robin":
+                                    return
+                            except subprocess.CalledProcessError:
+                                pass
+                        time.sleep(0.25)
+                    with output.open("rb") as captured:
+                        captured.seek(max(0, output.stat().st_size - 4096))
+                        tail = captured.read().decode(errors="replace")
+                    raise AssertionError(
+                        f"{label} did not initialize the owner daemon; "
+                        f"exit={app.poll()}, socket_exists={(state / 'daemon.sock').exists()}\n{tail}"
+                    )
+                finally:
+                    if app.poll() is None:
+                        app.terminate()
+                        app.wait(timeout=10)
+
+        launched([sys.executable, "-B", artifacts / "install.py", "desktop",
+                  "--from-dir", artifacts, "--launch"], "installed desktop alias")
+        owner("daemon", "stop")
+        assert not (state / "daemon.sock").exists()
+        # Finder's app target and the PATH alias must both start the same owner.
+        launched([gui.resolve(strict=True)], "installed desktop executable")
 
     try:
         install("lean")
