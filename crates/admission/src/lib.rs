@@ -1,11 +1,13 @@
-//! Offline codec and **single owner process** guard, not a network service.
-//! A fresh guard invalidates all outstanding invitations. It does NOT recover
-//! the roster: never reopen a live room until transactional persistence,
-//! OS key storage and durable revocation/epoch updates are implemented.
+//! Owner-side invitation code, not a network service. Use [`OwnerAdmission`]
+//! to commit admission against an existing signed roster. [`Guard`] by itself
+//! is only an offline fixture. Outstanding invitations die with their guard;
+//! no invitation secret or private signing key is recovered from the database.
 //! Use trusted Unix seconds and independently verified full host keys.
 #![forbid(unsafe_code)]
+mod owner;
 use base64ct::{Base64UrlUnpadded as B64, Encoding};
 use ed25519_dalek::{Signature, Signer, VerifyingKey};
+pub use owner::OwnerAdmission;
 use pigeon_core::{Id, Key, Lease, Role, Room, SigningKey, MAX_LEASE_SECONDS, VERSION};
 use std::{collections::HashMap, fmt};
 use zeroize::Zeroizing;
