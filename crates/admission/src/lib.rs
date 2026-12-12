@@ -13,7 +13,9 @@ use zeroize::Zeroizing;
 const PREFIX: &[u8; 8] = b"PGJOIN1\0";
 const BODY: usize = 9 + 16 + 16 + 32 + 32 + 8 * 3 + 32;
 const LEN: usize = BODY + 64;
-const LIMIT: usize = 256;
+const MAX_INVITES: usize = 256;
+const MAX_MEMBERS: usize = 10;
+const MAX_INVITE_SECONDS: u64 = 7 * 24 * 60 * 60;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -79,9 +81,17 @@ impl Invite {
         key(pinned_owner)?
             .verify_strict(&b[..BODY], &Signature::from_bytes(&self.tag()))
             .map_err(|_| Error::Invalid)?;
+        let epoch = u64::from_be_bytes(b[105..113].try_into().unwrap());
+        if b[9..25] == [0; 16] || b[25..41] == [0; 16] || !(1..i64::MAX as u64).contains(&epoch) {
+            return Err(Error::Invalid);
+        }
         let issued = u64::from_be_bytes(b[113..121].try_into().unwrap());
         let expires = u64::from_be_bytes(b[121..129].try_into().unwrap());
-        if now < issued || now >= expires {
+        if now < issued
+            || now >= expires
+            || expires > i64::MAX as u64
+            || expires - issued > MAX_INVITE_SECONDS
+        {
             return Err(Error::Stale);
         }
         let endpoint = b[73..105].try_into().unwrap();
@@ -162,10 +172,10 @@ impl Guard {
         if host.verifying_key().to_bytes() != self.room.owner_key {
             return Err(Error::Invalid);
         }
-        if expires <= now || expires > self.room.expires_at {
+        if expires <= now || expires > self.room.expires_at || expires - now > MAX_INVITE_SECONDS {
             return Err(Error::Stale);
         }
-        if self.pending.len() >= LIMIT {
+        if self.pending.len() >= MAX_INVITES || self.roster.len() >= MAX_MEMBERS {
             return Err(Error::Capacity);
         }
         let mut buf = Zeroizing::new([0; LEN]);
@@ -197,8 +207,9 @@ impl Guard {
         now: u64,
     ) -> Result<Review> {
         self.tick(now)?;
-        if invite.preview(self.room.owner_key, now)? != (self.room.room_id, self.endpoint)
-            || !self.pending.contains_key(&invite.tag())
+        // Unknown and already spent tags do not incur signature checks.
+        if !self.pending.contains_key(&invite.tag())
+            || invite.preview(self.room.owner_key, now)? != (self.room.room_id, self.endpoint)
         {
             return Err(Error::Unavailable);
         }
@@ -231,11 +242,19 @@ impl Guard {
         {
             return Err(Error::Collision);
         }
-        if self.roster.len() >= LIMIT {
+        if self.roster.len() >= MAX_MEMBERS {
             return Err(Error::Capacity);
         }
         Ok(())
     }
+    /// Explicit owner decline burns this invitation and all concurrent review
+    /// handles for it. Dropping the review instead leaves the invitation usable.
+    pub fn decline(&mut self, review: Review, now: u64) -> Result<()> {
+        self.tick(now)?;
+        self.pending.remove(&review.tag).ok_or(Error::Unavailable)?;
+        Ok(())
+    }
+
     /// Invoke only on explicit local owner confirmation of this exact review.
     /// Dropping a review grants nothing. Recheck stale/concurrent decisions.
     pub fn approve(&mut self, review: Review, host: &SigningKey, now: u64) -> Result<Vec<u8>> {
@@ -322,6 +341,52 @@ mod tests {
             j.0[index] ^= 1;
         }
     }
+    #[test]
+    fn decline_invalidates_all_competing_reviews_but_not_other_invites() {
+        let (mut g, i) = setup();
+        let other = g.mint(&sk(1), 10, 80).unwrap();
+        let a = claim(&mut g, &i, 5);
+        let b = claim(&mut g, &i, 7);
+        let c = claim(&mut g, &other, 9);
+        g.decline(a, 12).unwrap();
+        assert_eq!(g.approve(b, &sk(1), 12), Err(Error::Unavailable));
+        assert!(g
+            .review(
+                &i,
+                pk(5),
+                [5; 16],
+                pk(6),
+                i.proof([5; 16], pk(5), &sk(6)),
+                12
+            )
+            .is_err());
+        assert!(g.approve(c, &sk(1), 12).is_ok());
+    }
+
+    #[test]
+    fn bounded_lifetime_and_clock() {
+        let mut g = Guard::new(
+            Room {
+                expires_at: i64::MAX as u64,
+                ..room()
+            },
+            pk(2),
+        )
+        .unwrap();
+        assert!(matches!(
+            g.mint(&sk(1), 2, 3 + MAX_INVITE_SECONDS),
+            Err(Error::Stale)
+        ));
+        let last = g.mint(&sk(1), 2, 2 + MAX_INVITE_SECONDS).unwrap();
+        assert!(last.preview(pk(1), 1 + MAX_INVITE_SECONDS).is_ok());
+        assert!(last.preview(pk(1), 2 + MAX_INVITE_SECONDS).is_err());
+        assert!(matches!(g.mint(&sk(1), 1, 4), Err(Error::Stale)));
+        assert!(matches!(
+            g.mint(&sk(1), i64::MAX as u64, u64::MAX),
+            Err(Error::Stale)
+        ));
+    }
+
     #[test]
     fn first_approval_wins() {
         let (mut g, i) = setup();
