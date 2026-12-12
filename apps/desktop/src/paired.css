@@ -207,3 +207,21 @@
     animation: none;
   }
 }
+.pair-compose {
+  position: relative;
+}
+.pair-compose .suggest {
+  left: 8px;
+  width: min(265px, calc(100% - 16px));
+}
+#draft-help {
+  margin: 4px 0 0 4px;
+}
+@media (max-height: 360px) {
+  #draft-help {
+    display: none;
+  }
+  .pair-entry textarea {
+    max-height: 27dvh;
+  }
+}

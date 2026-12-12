@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { useEmoji } from "./emoji.tsx";
 import { AtSign, SendHorizontal, X } from "lucide-react";
 import {
   allowed,
@@ -42,6 +43,10 @@ export function Composer({
 
   const [index, setIndex] = useState(0);
   const [caret, setCaret] = useState(-1);
+  const emoji = useEmoji(field, draft.body, (body, start, end) => {
+    update(edit(draft, body, start, end));
+    setCaret(-1);
+  });
   const term = caret < 0 ? undefined : query(draft.body, caret);
   const options =
     term === undefined
@@ -81,6 +86,7 @@ export function Composer({
           </button>
         </div>
       )}
+      {emoji.menu}
       {!!options.length && (
         <div
           id="people"
@@ -117,12 +123,15 @@ export function Composer({
           aria-label={"Message #" + name}
           placeholder={"Message #" + name}
           aria-autocomplete="list"
-          aria-controls={options.length ? "people" : undefined}
-          aria-activedescendant={options.length ? "option-" + index : undefined}
+          aria-controls={options.length ? "people" : emoji.controls}
+          aria-activedescendant={
+            options.length ? "option-" + index : emoji.selected
+          }
           spellCheck={false}
           autoComplete="off"
           value={draft.body}
           onChange={(e) => {
+            if (emoji.change(e)) return;
             const el = e.currentTarget,
               evt = e.nativeEvent as InputEvent;
             // Conservatively drop tokens on ambiguous changes, including undo and paste.
@@ -140,10 +149,21 @@ export function Composer({
             setIndex(0);
             setCaret(evt.inputType === "insertText" ? el.selectionStart : -1);
           }}
-          onClick={() => setCaret(-1)}
-          onBlur={() => setCaret(-1)}
+          onClick={() => {
+            setCaret(-1);
+            emoji.close();
+          }}
+          onBlur={() => {
+            setCaret(-1);
+            emoji.close();
+          }}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (e.nativeEvent.isComposing || e.keyCode === 229 || emoji.key(e))
+              return;
+            if (e.key === "Enter" && e.shiftKey) {
+              setCaret(-1);
+              return;
+            }
             if (e.key === "Escape") {
               if (options.length) {
                 e.stopPropagation();

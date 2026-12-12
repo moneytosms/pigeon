@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Undo2,
 } from "lucide-react";
+import { useEmoji } from "./emoji.tsx";
 import { Carrier } from "./carrier.tsx";
 import {
   type Action,
@@ -171,7 +172,10 @@ function Welcome({
                 {state.code ? (
                   <Field name="Invite code" value={state.code} />
                 ) : revealed ? (
-                  <small>Invite hidden. Cancel and create a new room if you need another code.</small>
+                  <small>
+                    Invite hidden. Cancel and create a new room if you need
+                    another code.
+                  </small>
                 ) : (
                   <button
                     className="primary"
@@ -221,6 +225,7 @@ function Room({ state, act, busy }: { state: Pair; act: Act; busy: boolean }) {
   const stick = useRef(true),
     log = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const emoji = useEmoji(field, draft, edit);
   const dialog = useRef<HTMLDialogElement>(null);
   const other = state.owner ? "Guest" : "Host";
   const expires = state.expires! * 1000;
@@ -362,26 +367,41 @@ function Room({ state, act, busy }: { state: Pair; act: Act; busy: boolean }) {
         )}
         {draft.trim() && !bodyOk(draft) && (
           <small role="alert">
-            Use one line of plain text up to 4,096 bytes.
+            Use up to 16 lines and 4,096 UTF-8 bytes, without control
+            characters.
           </small>
         )}
+        {emoji.menu}
         <div className="pair-entry">
           <textarea
             ref={field}
-            rows={1}
+            rows={Math.min(4, draft.split("\n", 4).length)}
+            aria-autocomplete="list"
+            aria-controls={emoji.controls}
+            aria-activedescendant={emoji.selected}
+            aria-describedby="draft-help"
+            autoComplete="off"
+            spellCheck={false}
+            onClick={emoji.close}
+            onBlur={emoji.close}
             aria-label="Message #general"
             placeholder="Message #general"
             value={draft}
             maxLength={4097}
-            onChange={(e) => edit(e.target.value)}
+            onChange={(e) => {
+              if (!emoji.change(e))
+                edit(e.target.value.replace(/\r\n?/g, "\n"));
+            }}
             onKeyDown={(e) => {
               if (
-                e.key === "Enter" &&
-                !e.nativeEvent.isComposing &&
-                e.keyCode !== 229
-              ) {
+                e.nativeEvent.isComposing ||
+                e.keyCode === 229 ||
+                emoji.key(e)
+              )
+                return;
+              if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
-                if (!e.shiftKey) void submit();
+                void submit();
               }
             }}
           />
@@ -394,6 +414,9 @@ function Room({ state, act, busy }: { state: Pair; act: Act; busy: boolean }) {
             <Send />
           </button>
         </div>
+        <small id="draft-help">
+          Enter sends · Shift+Enter adds a line · Type :wave: for 👋
+        </small>
       </div>
       <dialog
         ref={dialog}
@@ -430,7 +453,7 @@ export function Paired() {
   const [error, warn] = useState("");
   const [unavailable, offline] = useState(false);
   const hideInvite = () =>
-    set((prev) => prev?.code ? { ...prev, code: null } : prev);
+    set((prev) => (prev?.code ? { ...prev, code: null } : prev));
   const pending = useRef(false),
     version = useRef(0);
   const act: Act = async (action) => {

@@ -6,6 +6,9 @@ body {
   font:
     14px/1.5 Inter,
     system-ui,
+    "Apple Color Emoji",
+    "Segoe UI Emoji",
+    "Noto Color Emoji",
     sans-serif;
   background: #282c35;
 }

@@ -41,7 +41,9 @@ try {
     window.review = () => Object.assign(s, { phase: "review", pin: null });
     window.allow = open;
     let stalled = false;
-    window.stall = () => { stalled = true; };
+    window.stall = () => {
+      stalled = true;
+    };
     window.__TAURI_INTERNALS__ = {
       async invoke(command, { action: a }) {
         if (command !== "paired") throw Error();
@@ -64,6 +66,7 @@ try {
             Object.assign(s, { phase: "joining", pin: "b".repeat(64) });
             break;
           case "send":
+            if (a.body === "keep this draft") throw Error();
             s.messages.push({ mine: true, body: a.body, delivered: false });
             s.pending = 1;
             break;
@@ -124,9 +127,81 @@ try {
   await field("Guest pin").fill("b".repeat(64));
   await field("Guest pin").press("Enter");
   const chat = field("Message #general");
-  await chat.fill("hello 🌳");
+  await chat.fill("keep this draft");
+  await chat.press("Enter");
+  await button("Dismiss").waitFor();
+  assert.equal(await chat.inputValue(), "keep this draft");
+  await button("Dismiss").click();
+  await chat.fill("x\n".repeat(16));
+  assert(await button("Send").isDisabled());
+  await chat.fill("x\n".repeat(15));
+  assert(await button("Send").isEnabled());
+  await chat.fill("🙂".repeat(1024));
+  assert(await button("Send").isEnabled());
+  await chat.fill("🙂".repeat(1024) + "x");
+  assert(await button("Send").isDisabled());
+  await chat.fill("no\x1b");
+  assert(await button("Send").isDisabled());
+  // Synthetic paste input: the native textarea inserts text/plain, not
+  // the alternate HTML. Don't read or write a developer's clipboard.
+  await chat.evaluate((el) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData("text/plain", "👩🏽‍💻\r\n:wave:");
+    dataTransfer.setData("text/html", "<img src='https://invalid.test'>");
+    el.setRangeText(
+      dataTransfer.getData("text/plain"),
+      0,
+      el.value.length,
+      "end",
+    );
+    el.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        inputType: "insertFromPaste",
+        dataTransfer,
+      }),
+    );
+  });
+  assert.equal(await chat.inputValue(), "👩🏽‍💻\n:wave:");
+  assert(
+    await chat.evaluate((el) =>
+      el.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+          isComposing: true,
+        }),
+      ),
+    ),
+  );
+  await chat.fill("");
+  const literal =
+    "09:30 https://x.test/:wave: `:wave:" + String.fromCharCode(96);
+  await chat.pressSequentially(literal);
+  assert.equal(await chat.inputValue(), literal);
+  await chat.fill("");
+  await chat.pressSequentially(":wa");
+  await page.getByRole("option", { name: ":wave:" }).waitFor();
+  await chat.press("Escape");
+  assert.equal(await chat.inputValue(), ":wa");
+  await chat.fill("");
+  await chat.pressSequentially(":th");
+  await chat.press("ArrowDown");
+  await chat.press("Enter");
+  assert.equal(await chat.inputValue(), "🤔");
+  await chat.press("Shift+Enter");
+  await chat.pressSequentially(":heart:");
+  await chat.press("Space");
+  await chat.pressSequentially(":smi");
+  await page.getByRole("option", { name: ":smile:" }).click();
+  assert.equal(await chat.inputValue(), "🤔\n❤️ 😄");
   await chat.press("Enter");
   await button("Retry").waitFor();
+  assert.equal(
+    await page.locator("article > div").first().textContent(),
+    "🤔\n❤️ 😄",
+  );
   await chat.fill("next");
   assert(await button("Send").isDisabled());
   await button("Retry").click();
