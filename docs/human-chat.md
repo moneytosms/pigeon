@@ -28,8 +28,8 @@ loopback. There is no public relay, LAN discovery or cross-device chat.
    within 20 seconds. Never approve an unknown request. To decline,
    type `/decline`. A refusal or pin mismatch requires a new room.
 5. Once both terminals show **Room open**, type a message and press Enter.
-   Try `//hello` to send the literal text `/hello`. Messages are single
-   lines of up to 4,096 UTF-8 bytes.
+   Try `//hello` to send the literal text `/hello`. Plain mode sends one
+   line at a time and escapes line breaks in received messages.
 
 ## Optional keyboard view
 
@@ -40,6 +40,12 @@ and works with pipes.
 
 - Press Enter to send. While a send is waiting for a receipt, keep typing
   your next draft and send it once the status changes. Ctrl+U clears it.
+- In the chat view, Ctrl+J inserts a line break. Shift+Enter does the same
+  **only if your terminal reports Shift separately**; otherwise it may send.
+  The draft shows breaks as ` | `. Each message can contain up to 16 lines
+  and 4,096 UTF-8 bytes. Bracketed paste accepts LF or CRLF. Multiline
+  drafts are always text, even when a line begins with a slash. Do not
+  paste multiple lines at prompts or in terminals without bracketed paste.
 - Page Up and Page Down move through the last 100 messages. End returns
   to the latest. Type `/help` for commands.
 - Esc or Ctrl+C leaves. Below 17 columns or 5 rows, editing pauses until

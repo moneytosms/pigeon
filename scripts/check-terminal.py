@@ -156,6 +156,19 @@ def exercise(binary, exits, count, metrics):
             guest.send(b"/retry\r")
             guest.wait(b"Confirmed: 0")
             if count:
+                # A bracketed multiline draft, an explicit Shift+Enter event
+                # and raw Ctrl+J must not dispatch embedded slash commands.
+                host.data = guest.data = b""
+                host.send(b"\x1b[200~/revoke\r\n/leave\x1b[201~")
+                host.wait(rb"> /revoke \| /leave")
+                host.send(b"\x1b[13;2uafter\nlast")
+                host.wait(rb"> /revoke \| /leave \| after \| last")
+                if b"Host: /revoke" in guest.data:
+                    raise RuntimeError("draft sent before Enter")
+                host.send(b"\r")
+                for line in [b"Host: /revoke", b"Host | /leave", b"Host | after", b"Host | last"]:
+                    guest.wait(re.escape(line))
+                host.wait(b"Delivered")
                 observe(peers, 0.1)
                 start_bytes = sum(peer.received for peer in peers.values())
             for i in range(count):
