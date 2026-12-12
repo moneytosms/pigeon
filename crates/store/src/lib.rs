@@ -4,6 +4,7 @@
 //! Keep the database under a trusted OS app-data parent; no encryption here.
 #![forbid(unsafe_code)]
 
+mod ack;
 mod roster;
 pub use roster::{Member, Roster};
 
@@ -304,10 +305,6 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-    /// The caller must authenticate the ACK and supply the bound peer identity.
-    pub fn acknowledge(&mut self, room: Id, peer: Id, event: Id, now: u64) -> Result<bool> {
-        Ok(self.0.execute("DELETE FROM deliveries WHERE room=?1 AND peer=?2 AND event=?3 AND EXISTS(SELECT 1 FROM rooms WHERE room=?1 AND expires>?4)",params![room,peer,event,sql(now)?])?==1)
     }
     /// Most recent page in ascending stable timeline order.
     pub fn recent(&self, room: Id, channel: Id, count: usize, now: u64) -> Result<Vec<Message>> {

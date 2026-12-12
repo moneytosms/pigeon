@@ -32,12 +32,10 @@ fn receipt_survives_reopen_and_replays_never_change_audience() {
     drop(s);
     let mut s = Store::open(&d.path().join("db")).unwrap();
     assert_eq!(s.pending(ROOM, PEER, 1, 2).unwrap()[0].wire, b"signed");
-    assert!(!s.acknowledge(ROOM, OTHER, [1; 16], 2).unwrap());
-    assert!(s.acknowledge(ROOM, PEER, [1; 16], 2).unwrap());
+    // Deliveries can only be cleared by a signed ACK. See tests/receipts.rs.
     assert_eq!(s.write(entry(1), &[PEER, OTHER], 2), Ok(Receipt::Duplicate));
-    for peer in [OTHER, PEER] {
-        assert!(s.pending(ROOM, peer, 1, 2).unwrap().is_empty())
-    }
+    assert!(s.pending(ROOM, OTHER, 1, 2).unwrap().is_empty());
+    assert_eq!(s.pending(ROOM, PEER, 2, 2).unwrap().len(), 1);
     assert_eq!(
         s.write(
             Entry {

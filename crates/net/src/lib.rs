@@ -7,6 +7,10 @@ pub mod ingress;
 
 pub use pigeon_core::MAX_FRAME;
 use pigeon_core::{Id, Key, Lease, Room, VerifiedEvent};
+/// Cap the response stream before reading. One ACK v1: domain, version,
+/// five IDs, epoch, two endpoint keys, two SHA-256 digests and signature.
+pub const ACK_LEN: usize = 8 + 1 + 5 * 16 + 8 + 2 * 32 + 2 * 32 + 64;
+
 pub const ALPN: &[u8] = b"pigeon/human/1";
 
 /// Construct in trusted code after TLS. Bind exactly one local channel.
