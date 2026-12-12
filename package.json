@@ -8,7 +8,9 @@
   "scripts": {
     "dev": "pnpm --filter @pigeon/desktop run dev",
     "build": "pnpm --filter @pigeon/desktop run build",
-    "test": "pnpm --filter @pigeon/desktop run test"
+    "test": "pnpm --filter @pigeon/desktop run test",
+    "web": "pnpm --filter @pigeon/desktop run web",
+    "build:web": "pnpm --filter @pigeon/desktop run build:web"
   },
   "devDependencies": {
     "playwright-core": "1.62.1"

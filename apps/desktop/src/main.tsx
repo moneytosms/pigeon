@@ -198,7 +198,7 @@ function App({ api }: { api: ChatAdapter }) {
       <aside className="channels">
         <div className="room">
           <strong>{room.name}</strong>
-          <small>Local demo</small>
+          <small>{browserOnly ? "Browser demo · Sample room" : "Local demo"}</small>
         </div>
         <div className="tree">
           <button className="switch" onClick={() => modal("Quick switch")}>
@@ -486,7 +486,15 @@ function App({ api }: { api: ChatAdapter }) {
     </div>
   );
 }
-const snapshot = takeSnapshot();
+// The portable static build has no native startup paths, even in a webview.
+const browserOnly = import.meta.env.MODE === "browser";
+const snapshot = browserOnly ? undefined : takeSnapshot();
 createRoot(document.getElementById("root")!).render(
-  snapshot === undefined ? (paired ? <Paired /> : <App api={demo()} />) : <SnapshotView data={snapshot} />,
+  snapshot !== undefined ? (
+    <SnapshotView data={snapshot} />
+  ) : !browserOnly && paired ? (
+    <Paired />
+  ) : (
+    <App api={demo()} />
+  ),
 );

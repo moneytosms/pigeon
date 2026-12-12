@@ -12,17 +12,17 @@ export function Carrier({ labelled = false }: { labelled?: boolean }) {
       aria-hidden={!labelled}
       focusable="false"
     >
-      <use href="/pigeon.svg#base" />
+      <use href="./pigeon.svg#base" />
       <g className="carrier-head">
-        <use href="/pigeon.svg#head" />
+        <use href="./pigeon.svg#head" />
         <g className="carrier-eyes">
-          <use href="/pigeon.svg#eyes" />
+          <use href="./pigeon.svg#eyes" />
         </g>
       </g>
       <g className="carrier-mail">
-        <use href="/pigeon.svg#mail" />
+        <use href="./pigeon.svg#mail" />
       </g>
-      <use href="/pigeon.svg#wings" />
+      <use href="./pigeon.svg#wings" />
     </svg>
   );
 }

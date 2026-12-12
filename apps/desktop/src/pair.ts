@@ -38,7 +38,8 @@ const shell = window as Window & {
     invoke(command: "paired", args: { action: Action }): Promise<unknown>;
   };
 };
-export const paired = shell.__PIGEON_PAIRED__ === true;
+export const paired =
+  import.meta.env.MODE !== "browser" && shell.__PIGEON_PAIRED__ === true;
 export const pinOk = (s: string) => /^[0-9a-f]{64}$/.test(s);
 export const codeOk = (s: string) => /^(?:[0-9a-f]{2}){1,512}$/.test(s);
 export function bodyOk(s: string) {

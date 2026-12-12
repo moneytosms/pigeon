@@ -99,7 +99,7 @@ export function DemoGuide({
             <dt>Live chat</dt>
             <dd>Pair two terminals on one computer. See the repo’s <code>docs/human-chat.md</code>.</dd>
             <dt>Desktop</dt>
-            <dd>Open this demo or a read-only snapshot from the CLI. Neither syncs with live chat.</dd>
+            <dd>Only the native app can pair two windows or open a read-only snapshot from the CLI. This demo cannot.</dd>
           </dl>
         )}
       </div>

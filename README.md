@@ -68,10 +68,14 @@ Use Node.js 24 and pnpm 11.25.0:
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm dev
+pnpm web
 ```
 
-Open the loopback URL printed by Vite. Stop it with Ctrl+C. Don't expose this server on the network. Choose **Demo guide** (**Guide** on small screens) or press Ctrl+/ or ⌘+/ for a four-step tour. Try a message in BeachHack’s `#backend`, mention a sample member, then search for it. Reload to reset. The demo never notifies anyone or runs an agent.
+Open [127.0.0.1:4173](http://127.0.0.1:4173/). This builds the browser demo and serves it on your computer only. Stop it with Ctrl+C. No Docker, Rust, provider or native app is needed. For source edits, use `pnpm dev` instead.
+
+**Static files:** `pnpm build:web` produces `apps/desktop/dist-web/`. Serve the contents with an HTTP static file server at `/` or a directory URL such as `/pigeon/` (include the final slash). Do not open `index.html` as a local file. This build omits native pairing and snapshot entry points. It does not deploy anything or start a chat service.
+
+Choose **Demo guide** (**Guide** on small screens) or press Ctrl+/ or ⌘+/ for a four-step tour. Try a message in BeachHack’s `#backend`, mention a sample member, then search for it. Reload to reset. The demo never notifies anyone or runs an agent.
 
 **Which preview should I use?**
 
@@ -102,11 +106,13 @@ Read the [transport options](docs/transport-options.md) for the Iroh decision an
 - [Two-process delivery test](spikes/iroh/README.md#opt-in-two-processes-one-machine): separate owner and guest processes prove admission, lost-receipt recovery, deduplication, and revocation over authenticated loopback QUIC. [Signed receipts](docs/receipts.md) are bound to one peer and one signed frame. This does not establish separate-network delivery.
 - [Native source preview](apps/desktop/src-tauri/README.md): follow the separate build and test instructions for Tauri. The native window opens the disposable UI by default. You can also pipe one expiring, read-only snapshot from a new local preview room into it. The viewer gets no database path, signing keys or IPC permissions. A graphical session is needed to test it. The source checks do not certify runtime behavior on Linux or macOS, and there is no installer.
 
-To run the browser smoke locally with an installed Chrome or Chromium binary, use the locked Playwright driver. The script starts a temporary loopback preview on port 4203 and shuts it down after the test.
+To run the browser smoke locally with an installed Chrome or Chromium binary, use the locked Playwright driver. The scripts start temporary loopback previews on ports 4203 (desktop) and 4221 (static web) and shut them down after each test.
 
 ```sh
 pnpm build
 CHROMIUM=/absolute/path/to/chromium node apps/desktop/tests/preview.mjs
+pnpm build:web
+CHROMIUM=/absolute/path/to/chromium node apps/desktop/tests/web.mjs
 ```
 
 ## What counts as ready?

@@ -2,6 +2,7 @@
 **/target/
 **/node_modules/
 **/dist/
+/apps/desktop/dist-web/
 *.tsbuildinfo
 .DS_Store
 *.log

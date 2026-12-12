@@ -213,7 +213,9 @@ export function Composer({
       <small>
         {draft.body.trim() && !allowed(draft.body)
           ? "Message too long. Maximum 32 KiB."
-          : "Local demo · Messages stay in this tab until reload."}
+          : import.meta.env.MODE === "browser"
+            ? "Browser demo · No peers or agents. Reload to reset."
+            : "Local demo · Messages stay in this tab until reload."}
       </small>
     </div>
   );
