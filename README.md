@@ -80,7 +80,7 @@ Open the loopback URL printed by Vite. Stop it with Ctrl+C. Don't expose this se
 
 After installing both toolchains and the locked UI dependencies, run `sh scripts/check.sh` for formatting, Clippy, Rust and frontend tests, type-checking and the browser build. The transport experiment runs separately. See [Contributing](CONTRIBUTING.md).
 
-Read the [transport options](docs/transport-options.md) for the Iroh decision and when a different encrypted stack makes sense. The [local stress report](docs/local-stress.md) includes measured latency and its limits.
+Read the [transport options](docs/transport-options.md) for the Iroh decision and when a different encrypted stack makes sense. See the [local stress report](docs/local-stress.md) and [encrypted terminal benchmark](docs/terminal-stress.md) for workload details and measured latency.
 
 [Verification guide](docs/verification.md): reproduce crash recovery, run the isolated transport suite and distinguish local checks from trials on independent machines.
 
