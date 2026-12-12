@@ -7,6 +7,7 @@ import { chromium } from "playwright-core";
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const url = "https://pigeon.invalid/";
 const assets = new Map([[url, dist + "index.html"]]);
+assets.set(url + "pigeon.svg", dist + "pigeon.svg");
 for (const file of await readdir(dist + "assets")) {
   if (/^index-[\w-]+\.(css|js)$/.test(file))
     assets.set(url + "assets/" + file, dist + "assets/" + file);
@@ -25,6 +26,16 @@ try {
   });
   await page.goto(url);
   const draft = page.locator("#draft");
+  // A sample assistant message may already be present. Sending a mention
+  // must work without setup and cannot turn it into a live conversation.
+  const samples = page.locator('article[aria-label$=" · pigeon"]');
+  await draft.waitFor();
+  const originalSamples = await samples.count();
+  await draft.fill("@Arjun Human-only fixture");
+  await draft.press("Enter");
+  const sent = page.locator("article").filter({ hasText: "Human-only fixture" });
+  await sent.waitFor();
+  assert(!(await sent.getAttribute("aria-label")).endsWith(" · pigeon"));
   await draft.fill("Synthetic draft");
   const settings = page.getByRole("dialog", { name: "Settings" });
   const section = settings.getByRole("region", { name: "My pigeon" });
@@ -50,6 +61,10 @@ try {
     await settings.waitFor({ state: "detached" });
     assert.equal(await draft.inputValue(), "Synthetic draft");
   }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await sent.waitFor();
+  assert.equal(await samples.count(), originalSamples);
+  assert.equal(await sent.count(), 1);
   assert(await page.evaluate(() => localStorage.length === 0 && sessionStorage.length === 0));
   await page.addInitScript(() => {
     window.__PIGEON_SNAPSHOT__ = btoa(JSON.stringify({
