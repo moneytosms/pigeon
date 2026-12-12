@@ -185,3 +185,53 @@ async fn exchange(a: Endpoint, b: Endpoint, addr: EndpointAddr, relayed: bool) {
         "loopback (relayed={relayed}): authenticated signed message accepted, revoked and expired routes rejected"
     );
 }
+
+/// A loopback TCP listener accepts a socket in its kernel backlog but no
+/// application completes TLS. Keep the port reserved for the entire test.
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "loopback only: stalled relay, no fallback"]
+async fn stalled_relay_fails_closed() {
+    use iroh_relay::{
+        RelayConfig, server::testing::self_signed_tls_certs_and_config, tls::CaTlsConfig,
+    };
+    let socket = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let url: iroh::RelayUrl = format!("https://{}", socket.local_addr().unwrap())
+        .parse()
+        .unwrap();
+    let (certs, _) = self_signed_tls_certs_and_config();
+    let build = || {
+        Endpoint::builder(presets::Minimal)
+            .clear_ip_transports()
+            .clear_address_lookup()
+            .ca_tls_config(CaTlsConfig::custom_roots(certs.clone()))
+            .relay_mode(RelayMode::Custom(
+                RelayConfig::new(url.clone(), None).into(),
+            ))
+            .alpns(vec![ALPN.to_vec()])
+            .bind()
+    };
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let a = build().await.unwrap();
+        let b = build().await.unwrap();
+        assert!(a.bound_sockets().is_empty() && b.bound_sockets().is_empty());
+        let addr = EndpointAddr::from_parts(b.id(), [TransportAddr::Relay(url.clone())]);
+        let outcome = tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::select! {
+                result = a.connect(addr, ALPN) => assert!(result.is_err()),
+                _ = b.accept() => panic!("unexpected incoming connection"),
+                _ = a.online() => panic!("stalled relay reported online"),
+            }
+        })
+        .await;
+        // Both the outer dial deadline and a definite transport rejection
+        // are acceptable. A false positive with no network attempt is not.
+        let _ = outcome;
+        let (_stream, source) = socket.accept().expect("relay connection never attempted");
+        assert!(source.ip().is_loopback());
+        assert!(a.bound_sockets().is_empty() && b.bound_sockets().is_empty());
+        tokio::join!(a.close(), b.close());
+    })
+    .await
+    .expect("relay exercise exceeded shutdown budget");
+}

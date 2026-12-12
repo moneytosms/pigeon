@@ -87,3 +87,41 @@ This is a **manual synthetic test**, not a production room or a WAN result. Neve
 5. Count success **only** when both terminals report `private_pair ... ok` and one passed test. Record the revision, OSes and pass/fail only. This exercises the same synthetic retry, signed ACK and two revocation checks as the local fixture. No real messages, external workers or relay are involved. The trial has a 180-second timeout; approval can take up to another 15 seconds. Remove the guest's invitation copy after either outcome. The owner file is temporary, but abrupt termination can leave files behind; check both systems. Temporary storage is not encrypted and erasure is not guaranteed.
 
 The ordinary executable, normal tests and loopback CI do not enable this manual target. Only its offline checks and shared loopback flow have been exercised here. A successful private-LAN result cannot establish automatic route fallback or cross-network reachability.
+
+### Negative control: unavailable relay (loopback only)
+
+```sh
+cargo test --locked --manifest-path spikes/iroh/Cargo.toml --bin pigeon-iroh-proof \
+  stalled_relay_fails_closed -- --ignored --exact --nocapture
+```
+
+Require **one passed test**. An ephemeral loopback TCP listener never completes
+TLS. Both endpoints have direct IP transports and discovery disabled and only
+one configured relay. The test verifies a local connection attempt, rejects
+a successful dial or an incoming connection, cancels after two seconds, and
+includes shutdown in an eight-second outer limit. This is a test-harness
+deadline, not a claim about automatic SDK recovery or delivery after an outage.
+
+### Two-network evidence checklist (not yet verified)
+
+- **Private overlay only:** if two consenting operators already have a private,
+  isolated, encrypted /24 linking two machines on independent internet
+  connections, they can run the manual field exercise above using only those
+  private interfaces. Confirm the route uses the overlay on both machines;
+  reject overlapping LAN routes, shared peers, or a public bind. Do not change
+  firewall rules, install tunnels, or expose UDP ports to make this work.
+  Run the offline guard tests first at the same revision on each host.
+- Count success only if both synthetic participants pass, including the
+  interrupted delivery, exactly one persisted copy and revocation. Record
+  only revision, OSes, path class and outcome. Do not preserve invitation
+  data, addresses, pins, logs or packet captures. This can demonstrate
+  delivery **over that overlay**, not native NAT traversal or relay fallback.
+- **Native WAN:** the current fixture has no such mode. Before running,
+  require approved operators and networks, a separately reviewed transport
+  harness, an approved relay with explicit TLS trust and metadata policy
+  for relay cases, a secure invitation channel and independent pin checks.
+  Exercise direct, relay-only, UDP-unavailable and relay-outage cases
+  separately. Apply the promotion gates above, verify observed paths on both
+  sides and signed durable receipts, and report failures separately. A
+  successful handshake alone is insufficient. Never replace the fixture's
+  private-address checks or enable default public infrastructure as a shortcut.
