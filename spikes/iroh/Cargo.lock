@@ -2381,6 +2381,7 @@ dependencies = [
  "ed25519-dalek 2.2.0",
  "getrandom 0.4.4",
  "pigeon-core",
+ "pigeon-store",
  "zeroize",
 ]
 

@@ -4,10 +4,10 @@ use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr,
     endpoint::{Connection, presets},
 };
-use pigeon_admission::{Applicant, Guard, Invite};
+use pigeon_admission::{Applicant, Invite, OwnerAdmission};
 use pigeon_core::{Event, Id, Room, SigningKey};
 use pigeon_net::{ACK_LEN, Link, MAX_FRAME, Roster as View, ingress::Ingress};
-use pigeon_store::{Member, Receipt, Roster, Store};
+use pigeon_store::{Receipt, Roster, Store};
 use std::{
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr},
@@ -159,8 +159,12 @@ async fn owner(name: &'static str, consent: impl FnOnce(Applicant) -> bool) {
         expires_at: now() + 300,
     };
     let device = *ep.id().as_bytes();
-    let mut guard = Guard::new(room, device).unwrap();
-    let invite = guard.mint(&host, now(), now() + 120).unwrap();
+    let initial = Roster::new(room, device, &host, now()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("inbox");
+    let mut owner_db = setup(&path, &initial);
+    let mut guard = OwnerAdmission::open(&mut owner_db, room, device, &host, now()).unwrap();
+    let invite = guard.mint(now(), now() + 120).unwrap();
     let child = Guest::start(name, room, ep.bound_sockets()[0].port(), &invite);
     let conn = accept(&ep, JOIN).await;
     let remote = *conn.remote_id().as_bytes();
@@ -178,14 +182,28 @@ async fn owner(name: &'static str, consent: impl FnOnce(Applicant) -> bool) {
         .review(&invite, remote, member, signing, proof, now())
         .unwrap();
     assert_eq!(review.applicant().member, GUEST);
-    let initial = Roster::new(room, device, &host, now()).unwrap();
     assert!(
         route(&ep, &conn, room)
             .admit(now(), |_| view(&room, &initial, room.owner_id, member))
             .is_err()
     );
     if !consent(review.applicant()) {
-        // No lease, membership or chat data sent. No database created.
+        guard.decline(review, now()).unwrap();
+        assert!(
+            guard
+                .review(&invite, remote, member, signing, proof, now())
+                .is_err()
+        );
+        drop(guard);
+        assert_eq!(
+            owner_db
+                .roster(room.room_id, now())
+                .unwrap()
+                .members()
+                .len(),
+            1
+        );
+        // No lease, membership or chat data sent. The guest creates no database.
         send.write_all(&[0]).await.unwrap();
         send.finish().unwrap();
         conn.closed().await;
@@ -194,26 +212,27 @@ async fn owner(name: &'static str, consent: impl FnOnce(Applicant) -> bool) {
         eprintln!("Declined before any room state was released.");
         return;
     }
-    guard.approve(review, &host, now()).unwrap();
+    let roster = guard.approve(review, now()).unwrap();
     assert!(
         guard
             .review(&invite, remote, member, signing, proof, now())
             .is_err()
     );
-    let roster = initial
-        .admit(
-            Member {
-                member,
-                device: remote,
-                signing,
-            },
-            &host,
-            now(),
-        )
-        .unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("inbox");
-    drop(setup(&path, &roster));
+    drop(guard);
+    drop(owner_db);
+    let mut reopened = Store::open(&path).unwrap();
+    let mut restored = OwnerAdmission::open(&mut reopened, room, device, &host, now()).unwrap();
+    assert!(
+        restored
+            .review(&invite, remote, member, signing, proof, now())
+            .is_err()
+    );
+    drop(restored);
+    assert_eq!(
+        reopened.roster(room.room_id, now()).unwrap().encode(),
+        roster.encode()
+    );
+    drop(reopened);
     send.write_all(&roster.encode()).await.unwrap();
     send.finish().unwrap();
     conn.closed().await;
