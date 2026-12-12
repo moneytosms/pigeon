@@ -6,7 +6,7 @@ Temporary rooms for teams working with coding agents.
 
 A teammate asks, *“Can I integrate the login endpoint yet?”* The goal is for your pigeon to answer with what it can verify, when it checked, and what's still unknown, without interrupting your coding session.
 
-**Local development preview.** You can try the signed message path in a terminal or explore a separate browser demo. Neither connects to peers or consults a coding agent. The separate transport fixture tests two local processes, not a live service. No login or API key is needed. Use fictional data: SQLite storage is **not encrypted**.
+**Local development preview.** You can try the signed message path in a terminal or explore a separate browser demo. Neither connects to peers or consults a coding agent. An opt-in human-only terminal room connects two local processes over encrypted loopback. There is no live service. No login or API key is needed. Use fictional data: SQLite storage is **not encrypted**.
 
 ## Send a local message
 
@@ -53,6 +53,10 @@ cargo run --locked -p pigeon-cli -- forget-local "$HOME/.pigeon-preview" ROOM_ID
 ```
 
 This removes that preview's channels, messages, search entries and pending deliveries in one transaction. It refuses unmarked older rooms and peer rooms. It never sends a wipe request. Already open snapshots, terminal scrollback, backups and disk remnants can outlive deletion. Private file permissions do not protect against another process running as your OS user.
+
+## Try a disposable room
+
+[The human-only terminal preview](docs/human-chat.md) connects two terminals on the same Unix computer. It requires an independently checked invitation and owner approval, with no account or provider setup. No internet peers or public server are enabled.
 
 ## Explore the browser demo
 

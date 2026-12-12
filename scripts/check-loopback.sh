@@ -18,3 +18,8 @@ cargo test --locked --manifest-path "$manifest" --test processes -- --ignored --
 
 # The actual two-host exercise is ignored; run only address and file checks.
 cargo test --locked --manifest-path "$manifest" --features private-lan-trial --test lan
+
+# The human-only binary is opt-in, with synthetic identities and loopback only.
+cargo test --locked --manifest-path "$manifest" --bin chat
+cargo test --locked --manifest-path "$manifest" --test chat_cli -- --ignored --test-threads=1
+cargo test --locked --manifest-path "$manifest" --lib -- --ignored --test-threads=1

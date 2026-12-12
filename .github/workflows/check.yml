@@ -32,7 +32,11 @@ jobs:
 
   loopback:
     # Keep the separate transport experiment out of the application binary.
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -62,4 +66,5 @@ jobs:
           "$CHROMIUM" --version
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/preview.mjs
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/guide-smoke.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/brand-smoke.mjs
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/provider-guide-smoke.mjs

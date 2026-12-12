@@ -13,7 +13,7 @@ Install the [workspace prerequisites](../README.md#verify-the-workspace) first. 
 | `sh scripts/check-loopback.sh` | Direct or isolated HTTPS-relay transport proof fails, or the explicit independent process approval/retry/revoke or refusal tests are absent or fail. See [their boundaries](../spikes/iroh/README.md). |
 | `CHROMIUM=/absolute/path/to/chromium node apps/desktop/tests/preview.mjs` | After `pnpm build`, the disposable browser demo cannot complete its keyboard, mention, search or responsive-layout flow, the read-only fixture becomes interactive or stays visible past expiry, or the page tries to fetch a nonlocal resource. This is not a native window test. |
 
-Workspace jobs target Linux and macOS. The loopback and browser jobs run independently on Linux. The browser job uses the runner's installed Chrome, reports its version and closes the temporary preview. Check [the workflow](../.github/workflows/check.yml) for the actual job outcomes. A passing browser job is not a VoiceOver, WebKit, two-person, latency or privacy result.
+Workspace jobs target Linux and macOS. Loopback jobs run separately on Linux and macOS; browser and graphical Tauri smoke run on Linux. The browser job uses the runner's installed Chrome, reports its version and closes the temporary preview. Check [the workflow](../.github/workflows/check.yml) for the actual job outcomes. A passing browser job is not a VoiceOver, WebKit, two-person, latency or privacy result.
 
 ## Field trial: pending, not run by CI
 
