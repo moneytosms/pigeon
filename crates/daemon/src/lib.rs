@@ -112,7 +112,7 @@ impl LocalSession {
                 time,
             )
             .map_err(|_| Error::Rejected)?;
-        store.create_room(room.room_id, "Local preview", room.expires_at, time)?;
+        store.create_local_preview(room.room_id, room.expires_at, time)?;
         for channel in Channel::ALL {
             store.add_channel(room.room_id, channel.id(), channel.name(), time)?;
         }
@@ -182,6 +182,16 @@ impl LocalSession {
             .search(self.room_id(), channel.id(), query, 50, time)?)
     }
 }
+/// Local owner explicitly selected one preview room and channel. Keep IDs,
+/// signatures, paths, device details, and all other channels out of the pipe.
+pub fn preview(dir: &Path, room: Id, channel: Channel) -> Result<(u64, Vec<String>)> {
+    let mut store = Store::open(dir)?;
+    let time = now()?;
+    store.purge_expired(time)?;
+    let (expires, rows) = store.local_snapshot(room, channel.id(), time)?;
+    Ok((expires, rows.into_iter().map(|m| m.body).collect()))
+}
+
 /// Read-only view of the owner's local transcripts, not proof of authorship.
 /// Opening the database also runs expiry maintenance.
 pub fn history(dir: &Path, room: Id, channel: Channel) -> Result<Vec<Message>> {

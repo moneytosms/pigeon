@@ -26,6 +26,8 @@ import {
 import { Avatar, Timeline } from "./timeline.tsx";
 import { Composer } from "./composer.tsx";
 import "./style.css";
+import { takeSnapshot } from "./snapshot.ts";
+import { SnapshotView } from "./snapshot-view.tsx";
 
 type Panel =
   | "Settings"
@@ -477,4 +479,7 @@ function App({ api }: { api: ChatAdapter }) {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App api={demo()} />);
+const snapshot = takeSnapshot();
+createRoot(document.getElementById("root")!).render(
+  snapshot === undefined ? <App api={demo()} /> : <SnapshotView data={snapshot} />,
+);

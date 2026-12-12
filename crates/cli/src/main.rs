@@ -1,16 +1,15 @@
 #![forbid(unsafe_code)]
 use pigeon_daemon::{Channel, Error, Id, LocalSession, MAX_TEXT, Message, history};
 use std::{
-    io::{self, BufRead, Read},
+    io::{self, BufRead, Read, Write},
     path::Path,
     process::ExitCode,
     sync::mpsc::{self, RecvTimeoutError},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const HELP: &str = "/switch general|frontend|backend|integration   /recent   /search WORDS   /quit\nType a message to save locally. Start with // to send a literal slash.";
-const USAGE: &str =
-    "pigeon demo | pigeon local PRIVATE_DIR | pigeon history PRIVATE_DIR ROOM_ID CHANNEL";
+const USAGE: &str = "pigeon demo | pigeon local PRIVATE_DIR | pigeon history PRIVATE_DIR ROOM_ID CHANNEL | pigeon snapshot PRIVATE_DIR ROOM_ID CHANNEL (pipe only)";
 fn channel(name: &str) -> Option<Channel> {
     Channel::ALL.into_iter().find(|c| c.name() == name)
 }
@@ -24,7 +23,7 @@ fn show(messages: Vec<Message>) {
     }
 }
 fn parse_id(input: &str) -> Option<Id> {
-    if input.len() != 32 || !input.is_ascii() {
+    if input.len() != 32 || !input.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let mut id = [0; 16];
@@ -133,11 +132,33 @@ fn execute() -> Result<(), String> {
             result
         }
         [cmd, path] if cmd == "local" => run(Path::new(path)),
-        [cmd, path, id, name] if cmd == "history" => {
+        [cmd, path, id, name] if cmd == "history" || cmd == "snapshot" => {
             let id = id.to_str().and_then(parse_id).ok_or(USAGE)?;
             let ch = name.to_str().and_then(channel).ok_or(USAGE)?;
             if !Path::new(path).join("pigeon.sqlite").is_file() {
                 return Err("No local database".into());
+            }
+            if cmd == "snapshot" {
+                if !pigeon_snapshot::is_pipe(&io::stdout()) {
+                    return Err(
+                        "Pipe the snapshot directly to pigeon-desktop-preview --snapshot".into(),
+                    );
+                }
+                let (expires, rows) = pigeon_daemon::preview(Path::new(path), id, ch)
+                    .map_err(|_| "Cannot open this local preview")?;
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|_| "Clock unavailable")?
+                    .as_secs();
+                let bytes =
+                    pigeon_snapshot::Snapshot::recent(ch.name(), expires, rows.into_iter(), now)
+                        .and_then(|v| v.encode())
+                        .map_err(|_| "Cannot prepare snapshot")?;
+                let mut out = io::stdout().lock();
+                return out
+                    .write_all(&bytes)
+                    .and_then(|_| out.flush())
+                    .map_err(|_| "Cannot write snapshot".into());
             }
             show(history(Path::new(path), id, ch).map_err(|e| format!("Cannot read: {e:?}"))?);
             Ok(())

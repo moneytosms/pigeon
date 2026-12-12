@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod snapshot;
+
 use tauri::webview::{NewWindowResponse, PermissionResponse};
 use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 
@@ -13,19 +15,44 @@ fn preview_document(url: &Url) -> bool {
 }
 
 fn main() {
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    let display = match args.as_slice() {
+        [] => None,
+        [flag] if flag == "--snapshot" || flag == "--check-snapshot" => {
+            match snapshot::Display::receive() {
+                Some(_) if flag == "--check-snapshot" => return,
+                Some(display) => Some(display),
+                None => {
+                    eprintln!("Expected one valid, unexpired local snapshot on a pipe.");
+                    std::process::exit(2);
+                }
+            }
+        }
+        _ => {
+            eprintln!("Usage: pigeon-desktop-preview [--snapshot | --check-snapshot]");
+            std::process::exit(2);
+        }
+    };
     tauri::Builder::default()
-        .setup(|app| {
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Pigeon · Local preview")
-                .inner_size(1300.0, 820.0)
-                .min_inner_size(680.0, 480.0)
-                .devtools(false)
-                .incognito(true)
-                .on_navigation(preview_document)
-                .on_new_window(|_, _| NewWindowResponse::Deny)
-                .on_permission_request(|_, _| PermissionResponse::Deny)
-                .on_download(|_, _| false)
-                .build()?;
+        .setup(move |app| {
+            let mut builder =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                    .title("Pigeon · Local preview")
+                    .inner_size(1300.0, 820.0)
+                    .min_inner_size(680.0, 480.0)
+                    .devtools(false)
+                    .incognito(true)
+                    .on_navigation(preview_document)
+                    .on_new_window(|_, _| NewWindowResponse::Deny)
+                    .on_permission_request(|_, _| PermissionResponse::Deny)
+                    .on_download(|_, _| false);
+            if let Some(display) = display {
+                builder = builder
+                    .title("Pigeon · Read-only snapshot")
+                    .initialization_script(display.script.clone());
+                display.expire(app.handle().clone());
+            }
+            builder.build()?;
             Ok(())
         })
         .run(tauri::generate_context!())

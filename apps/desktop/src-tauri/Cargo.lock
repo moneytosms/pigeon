@@ -2167,9 +2167,19 @@ dependencies = [
 name = "pigeon-desktop-preview"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "pigeon-snapshot",
  "png",
  "tauri",
  "tauri-build",
+]
+
+[[package]]
+name = "pigeon-snapshot"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

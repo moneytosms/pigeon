@@ -9,5 +9,6 @@ name = "pigeon"
 path = "src/main.rs"
 
 [dependencies]
+pigeon-snapshot = { path = "../snapshot" }
 pigeon-daemon = { path = "../daemon" }
 tempfile = "3"

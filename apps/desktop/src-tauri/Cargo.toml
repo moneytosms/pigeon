@@ -12,6 +12,8 @@ png = "=0.18.1"
 tauri-build = "=2.8.0"
 
 [dependencies]
+base64 = "=0.23.1"
+pigeon-snapshot = { path = "../../../crates/snapshot" }
 tauri = { version = "=2.13.0", default-features = false, features = ["wry", "x11", "custom-protocol"] }
 
 [profile.release]

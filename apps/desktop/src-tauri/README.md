@@ -1,9 +1,10 @@
 # Optional native preview
 
-The same local React fixture runs in a single Tauri 2 window. This is **not**
-a network client or installer. No identity, durable storage, daemon IPC,
-provider access or OS integration is connected here. Closing the window
-discards the fixture. Use synthetic messages only.
+By default, a single Tauri 2 window runs the disposable React fixture.
+Optionally, open **one read-only snapshot** of a local CLI channel. This is
+not live chat, an authenticated IPC service, or an installer. Neither mode
+gives the webview a path, filesystem access, native commands, or a provider.
+Use synthetic messages only.
 
 ## Build from the repository root
 
@@ -14,7 +15,7 @@ session to launch. macOS needs Xcode command line tools. This nested Cargo
 workspace has its own lockfile so the main workspace can run without WebKit.
 
 ```sh
-pnpm install --frozen-lockfile
+pnpm install --frozen-lockfile --ignore-scripts
 pnpm --filter @pigeon/desktop run build
 cd apps/desktop/src-tauri
 cargo fmt --check
@@ -27,6 +28,40 @@ Build the frontend again after UI changes. Cargo embeds the contents of
 `apps/desktop/dist`, so use a fresh production build, not a dev server.
 The build script generates the small envelope icon locally. No Tauri CLI
 or daemon is needed.
+
+## Open one channel from a local preview
+
+Build both executables first. From the repository root, with default Cargo
+target directories:
+
+```sh
+cargo build --locked -p pigeon-cli
+cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+target/debug/pigeon local "$HOME/.pigeon-preview"
+```
+
+Copy the room ID, send a synthetic message in `general`, and enter `/quit`.
+Replace `ROOM_ID` with its 32 hex digits:
+
+```sh
+target/debug/pigeon snapshot "$HOME/.pigeon-preview" ROOM_ID general |
+  apps/desktop/src-tauri/target/debug/pigeon-desktop-preview --snapshot
+```
+
+Use `--check-snapshot` instead for a headless validation (zero exit code
+on success, no data printed). The viewer reads one pipe within ten seconds.
+Cmd/Ctrl+F filters the displayed messages, not the database. Clear the search
+with Escape. Launch again to see new rows. The viewer closes on expiry.
+
+This path requires a newly created, explicitly marked preview room. Existing
+unmarked rooms and roster-backed rooms are excluded. The CLI may perform
+normal database migrations and expiry maintenance. The only fields sent are
+format version, selected channel name, expiry and the latest whole message
+bodies (at most 50 messages and 256 KiB of text). No IDs, paths, signatures
+or keys enter the viewer. Plaintext pipe input is not authenticated and is
+never proof of authorship. Pipe directly between trusted local binaries;
+a pipe does not authenticate its reader or writer. Do not redirect through
+a log, saved file, or another process. Closing is not secure erasure.
 
 ## Boundaries and checks
 
@@ -46,3 +81,21 @@ or daemon is needed.
 - Release requires authenticated local IPC and reviewed typed permissions,
   OS key storage, platform security review, signing and packaging checks.
   Bundling is disabled. Windows is not a target for this preview.
+
+### Optional browser smoke test
+
+After building both the CLI and frontend, set `CHROMIUM` and `NODE_PATH`
+as in the repository README. From the root on Linux or macOS:
+
+```sh
+dir=$(mktemp -d)
+room=$(printf 'A 🕊\n<img src=https://example.invalid/>\n%s\n/switch backend\nsecret\n/quit\n' \
+  "$(printf '%03000d' 0 | tr 0 z)" | target/debug/pigeon local "$dir/db" | sed -n '1s/^Room //p')
+target/debug/pigeon snapshot "$dir/db" "$room" general |
+  node apps/desktop/tests/snapshot-smoke.cjs
+```
+
+This uses synthetic data in a private temporary directory. It checks the
+production frontend at 1320, 680 and 340 pixels against an in-memory
+fixture origin, not Tauri itself. Remove the temporary test directory after
+use. The native window still needs platform checks with the sandbox intact.

@@ -399,5 +399,7 @@ impl Store {
     }
 }
 
+mod preview;
+
 #[cfg(all(test, unix))]
 mod tests;
