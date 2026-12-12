@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import plistlib
+import re
 import struct
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -45,8 +46,10 @@ def build(flavor, args):
                     info.external_attr = 0o100644 << 16
                     archive.writestr(info, data)
 
-    (args.output / (name + ".sha256")).write_text(f"{digest(package)}  {name}\n", encoding="ascii")
+    checksum = digest(package)
+    (args.output / (name + ".sha256")).write_text(f"{checksum}  {name}\n", encoding="ascii")
     print("Packaged", name)
+    return {"archive": name, "sha256": checksum}
 
 
 if __name__ == "__main__":
@@ -55,10 +58,18 @@ if __name__ == "__main__":
     parser.add_argument("--cli", type=Path, required=True)
     parser.add_argument("--desktop", type=Path)
     parser.add_argument("--web", type=Path)
+    parser.add_argument("--revision", help="Exact Git commit checked out for the build")
     args = parser.parse_args()
     if bool(args.desktop) != bool(args.web):
         parser.error("pass both --desktop and --web")
+    if args.revision and (not re.fullmatch(r"[0-9a-f]{40}", args.revision) or not int(args.revision, 16)):
+        parser.error("--revision must be a nonzero full Git SHA")
     args.output.mkdir(parents=True, exist_ok=True)
-    build("lean", args)
+    packages = {"lean": build("lean", args)}
     if args.desktop:
-        build("desktop", args)
+        packages["desktop"] = build("desktop", args)
+    if args.revision:
+        manifest = {"version": 1, "revision": args.revision, "packages": packages}
+        with (args.output / "candidate-build.json").open("x", encoding="utf-8") as output:
+            json.dump(manifest, output, indent=2, sort_keys=True)
+            output.write("\n")

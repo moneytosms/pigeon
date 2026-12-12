@@ -2,14 +2,14 @@
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     os::unix::{
         fs::{FileTypeExt, MetadataExt},
         net::UnixStream,
         process::CommandExt,
     },
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -151,29 +151,79 @@ pub fn ensure(executable: &Path) -> Result<(), String> {
     if !executable.is_absolute() {
         return Err("invalid_executable".into());
     }
-    let mut child = Command::new(executable)
-        .args(["daemon", "run"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(|_| "daemon_start_failed")?;
+    let spawn = || {
+        Command::new(executable)
+            .args(["daemon", "run"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+    };
+    let mut child = launch_until_ready(spawn, || status().is_ok())?;
+    // A desktop parent can outlive the restarted daemon; reap it then.
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+fn launch_until_ready(
+    mut spawn: impl FnMut() -> io::Result<Child>,
+    ready: impl Fn() -> bool,
+) -> Result<Child, String> {
     let until = Instant::now() + Duration::from_secs(8);
+    let mut child = spawn().map_err(|_| "daemon_start_failed")?;
     while Instant::now() < until {
-        if status().is_ok() {
-            // A desktop parent can outlive the restarted daemon; reap it then.
-            thread::spawn(move || {
-                let _ = child.wait();
-            });
-            return Ok(());
+        if ready() {
+            return Ok(child);
         }
-        if let Ok(Some(exit)) = child.try_wait()
-            && !exit.success()
-        {
-            break;
+        match child.try_wait() {
+            Ok(None) => thread::sleep(Duration::from_millis(35)),
+            // A clean exit before readiness may mean another daemon held the
+            // owner lock. Its socket can disappear slightly before that lock
+            // is released. Retry a clean contender, never a failed process.
+            Ok(Some(exit)) if exit.success() => {
+                thread::sleep(Duration::from_millis(35));
+                if Instant::now() >= until {
+                    break;
+                }
+                child = spawn().map_err(|_| "daemon_start_failed")?;
+            }
+            _ => break,
         }
-        thread::sleep(Duration::from_millis(35));
     }
     Err("daemon_start_failed".into())
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn clean_contender_exit_retries_but_failure_does_not() {
+        let launches = Cell::new(0);
+        let mut started = launch_until_ready(
+            || {
+                launches.set(launches.get() + 1);
+                Command::new("/bin/sh").args(["-c", "exit 0"]).spawn()
+            },
+            || launches.get() == 2,
+        )
+        .unwrap();
+        assert!(started.wait().unwrap().success());
+        assert_eq!(launches.get(), 2);
+
+        launches.set(0);
+        let failed = launch_until_ready(
+            || {
+                launches.set(launches.get() + 1);
+                Command::new("/bin/sh").args(["-c", "exit 2"]).spawn()
+            },
+            || false,
+        );
+        assert_eq!(failed.unwrap_err(), "daemon_start_failed");
+        assert_eq!(launches.get(), 1);
+    }
 }

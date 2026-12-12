@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { fileURLToPath } from "node:url";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
@@ -19,12 +21,15 @@ try {
     return route.abort();
   });
   await page.addInitScript(() => {
+    const sampleTime = Math.floor(Date.now() / 1000) - 300;
     const members = [
       { name: "Me", id: "self", mine: true },
       { name: "Mira", id: "recipient" },
       { name: "Mira", id: "guest", guest: true },
     ];
     window.deliveries = [];
+    window.privateRequests = [];
+    window.finishPrivate = undefined;
     window.unexpected = [];
     window.__TAURI_INTERNALS__ = {
       async invoke(cmd, { request: q }) {
@@ -32,12 +37,30 @@ try {
           switch (q.op) {
             case "status": return { name: "Me" };
             case "ask_inbox": return [];
+            case "providers": return [{
+              id: "codex", installed: true, version: "1.2.3", signed_in: true, approval_only: true,
+            }];
+            case "sessions": return ["/fixture/alpha", "/fixture/beta"].map((project, index) => ({
+              id: ["alpha-thread", "beta-thread"][index],
+              project, state: "recent", at: 10,
+            })).filter(s => !q.project || s.project === q.project);
+            case "query":
+              window.privateRequests.push(q);
+              return new Promise(resolve => { window.finishPrivate = resolve; });
+            case "cancel":
+              window.privateRequests.push(q);
+              return {};
+
             case "rooms": return ["First", "Second"].map(id =>
               ({ name: id, id, state: "open", owner: true, members, pending: [] }));
-            case "tail": return q.room === "First" ? [{
-              name: "Mira", id: "one", author: "recipient", kind: "pigeon", at: 10,
-              text: "<img src=https://example.invalid/> @Mira",
-            }] : [];
+            case "tail": return q.room === "First" ? [
+              { name: "Me", id: "human", author: "self", kind: "human", at: sampleTime, mine: true,
+                delivered: true, text: "Mira, is the route ready to test?" },
+              { name: "Mira", id: "reply", author: "recipient", kind: "pigeon", at: sampleTime + 30,
+                text: "Yes. The route is behind the new settings flag. Check the staging workspace before trying it in a shared room." },
+              { name: "Mira", id: "one", author: "recipient", kind: "human", at: sampleTime + 60,
+                text: "<img src=https://example.invalid/> @Mira" },
+            ] : [];
             case "send":
               window.deliveries.push(q);
               return {};
@@ -57,6 +80,25 @@ try {
   const input = page.getByRole("textbox", { name: "Message", exact: true });
   const send = page.getByRole("button", { name: "Send", exact: true });
   await page.getByText("<img src=https://example.invalid/> @Mira").waitFor();
+  const mine = page.locator("article.own .bubble");
+  const theirs = page.locator("article.their .bubble").first();
+  async function assertChatLayout() {
+    const [myBox, theirBox] = await Promise.all([mine.boundingBox(), theirs.boundingBox()]);
+    assert(myBox && theirBox && myBox.x > theirBox.x, "message authors occupy opposite sides");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  }
+  await assertChatLayout();
+  await page.locator(".pigeon-label").getByText("pigeon", { exact: true }).waitFor();
+  if (process.env.PIGEON_UI_PROOF) {
+    const proof = process.env.PIGEON_UI_PROOF;
+    await mkdir(proof, { recursive: true });
+    await page.setViewportSize({ width: 1380, height: 840 });
+    await page.screenshot({ path: join(proof, "chat-wide.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 400, height: 800 });
+    await assertChatLayout();
+    await page.screenshot({ path: join(proof, "chat-narrow.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
   assert.equal(await page.locator("article img, article a").count(), 0);
   for (const sample of ["  ", "🐦".repeat(1025), "x\n".repeat(16), "line\u202ehidden"]) {
     await input.fill(sample);
@@ -92,6 +134,37 @@ try {
     { op: "send", room: "First", text: "@Mira literal" },
     { op: "send", room: "Second", text: "ordinary text" },
   ]);
+  await page.getByRole("button", { name: "Your agents" }).click();
+  await page.getByRole("heading", { name: "Your agents", level: 2 }).waitFor();
+  const choose = prefix => page.getByRole("button", { name: new RegExp(prefix) }).click();
+  const question = page.getByPlaceholder("What changed?");
+  await choose("alpha-thre");
+  await question.fill("Unsent alpha draft");
+  await choose("beta-threa");
+  assert.equal(await question.inputValue(), "", "no cross-session draft");
+  await question.fill("Unsent beta draft");
+  await page.getByRole("textbox", { name: "Project directory" }).fill("/fixture/alpha");
+  await page.getByRole("button", { name: "Show sessions" }).click();
+  await page.getByText("Ask about /fixture/alpha", { exact: true }).waitFor();
+  assert.equal(await question.inputValue(), "", "no cross-project draft");
+  await choose("alpha-thre");
+  await question.fill("Private alpha question");
+  await page.getByRole("button", { name: "Ask privately" }).click();
+  await page.waitForFunction(() => window.finishPrivate !== undefined);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.waitForFunction(() => window.privateRequests.length === 2);
+  await page.evaluate(() => window.finishPrivate({ answer: "Stale private answer" }));
+  await change("Second");
+  assert.equal(await page.getByText("Stale private answer").count(), 0);
+  const privateRequests = await page.evaluate(() => window.privateRequests);
+  assert.deepEqual(privateRequests, [
+    {
+      op: "query", provider: "codex", project: "/fixture/alpha", session_id: "alpha-thread",
+      request_id: privateRequests[0].request_id, question: "Private alpha question",
+    },
+    { op: "cancel", request_id: privateRequests[0].request_id },
+  ]);
+  assert.equal(await page.evaluate(() => window.deliveries.length), 2, "private query never sends a room message");
   assert.deepEqual(await page.evaluate(() => window.unexpected), []);
   assert.deepEqual(errors, []);
   console.log("Workspace message, attribution and room boundaries passed");

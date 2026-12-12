@@ -1,6 +1,6 @@
 # Milestone 1: One Pigeon
 
-Pigeon has one Rust daemon per owner. Desktop, local web, CLI and TUI are clients. The browser guest is an unprivileged room peer and does not expose an owner daemon or provider. This plan tracks implementation and evidence separately.
+Pigeon has one Rust daemon per owner. Desktop, local web, CLI and TUI are clients. The browser guest is an unprivileged room peer and does not expose an owner daemon or provider. This plan tracks implementation and evidence separately. See the [issue acceptance ledger](milestone-1-status.md) for what still needs verification.
 
 | Lane | Owns | Integration gate |
 | --- | --- | --- |

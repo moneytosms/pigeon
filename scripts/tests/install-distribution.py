@@ -86,6 +86,10 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         if not args.without_ipc:
             owner("name", "Robin")
             owner("send", "Retained during upgrades")
+            room = owner("invite", "--name", "Package smoke")["id"]
+            identity = owner("members", "--room", room)["mine"]
+            assert len(identity) == 64
+            shared = owner("send", "--room", room, "Shared history retained")
         state.mkdir(mode=0o700, exist_ok=True)
         marker = state / "test-marker"
         marker.write_bytes(b"persist")
@@ -118,6 +122,13 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         if not args.without_ipc:
             assert owner("tail")[-1]["text"] == "Retained during upgrades"
             assert owner("status")["name"] == "Robin"
+            persisted = owner("members", "--room", room)
+            assert persisted["id"] == room
+            assert persisted["name"] == "Package smoke"
+            assert persisted["mine"] == identity
+            assert any(row["id"] == shared["id"] and row["author"] == identity
+                       and row["text"] == "Shared history retained"
+                       for row in owner("tail", "--room", room))
         install("uninstall")
         assert not cli.is_symlink() and not gui.is_symlink()
         assert not (state / "daemon.sock").exists()

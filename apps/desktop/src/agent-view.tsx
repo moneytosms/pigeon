@@ -101,6 +101,7 @@ function ProjectInspector({ api, provider }: { api: API; provider: Provider }) {
     let alive = true;
     list(undefined);
     select(undefined);
+    type("");
     answer("");
     warn("");
     if (enabled)
@@ -206,6 +207,7 @@ function ProjectInspector({ api, provider }: { api: API; provider: Provider }) {
                 disabled={!!request}
                 onClick={() => {
                   select(session?.id === s.id ? undefined : s);
+                  type("");
                   answer("");
                   warn("");
                 }}

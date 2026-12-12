@@ -4,7 +4,7 @@ Start only after the exact installer candidates have passed CI. Use two devices 
 
 ## Install and talk
 
-1. Check the archive against `SHA256SUMS`, install desktop on machine A and lean on B. Record the commit, OS and archive SHA-256.
+1. Download the artifact folders from the exact successful GitHub Actions run and run the preflight below. Install desktop on machine A and lean on B.
 2. Set two unmistakably different display names. From desktop, create a room, copy the invite link, and open it from lean. Before approving, verify the pending guest sees no messages. Approve; both names must appear.
 3. Send a line each way, one using Shift+Enter and Unicode. Verify the desktop separates your messages from others'. Disconnect B, send another line from A, then reconnect B and verify there is one copy. Disconnect host and verify the documented behaviour. Test a declined invite and a used link.
 4. Invite a third user as a browser guest using another network. Verify host approval and attribution. In a separate synthetic test record that the static server received no invite fragment. Remove the browser guest, then check they receive no new events and cannot send.
@@ -35,9 +35,26 @@ For Claude Code, Codex, OpenCode and Antigravity, use a new fictional project co
 
 For any failure, report the scenario, expected vs observed result and sanitized versions. Do not infer that this field trial passed from CI or fixture results.
 
-For a machine-readable, redacted record, generate an empty form with
-`node scripts/milestone-field.mjs --template > field-report.json`. Enter only
-the fields defined in the form, then run
-`node scripts/milestone-field.mjs --check field-report.json "$(git rev-parse HEAD)"`.
-A complete form is an operator record, not automated proof; a reviewer still
-needs to check the field trial before tagging.
+### Check the exact builds before starting
+
+Extract the **outer** Actions downloads. Keep each inner ZIP, its matching
+`.sha256` file and `candidate-build.json` together. Pick the full build SHA
+independently from the trusted Actions checkout. A pull request run can build
+GitHub's merge commit rather than the draft branch's head. If both operators
+use different packages from the same artifact folder, pass that folder twice.
+
+```sh
+node scripts/milestone-field.mjs --prepare "$BUILD_SHA" "$DESKTOP_DIR" "$LEAN_DIR" > field-report.json
+node scripts/milestone-field.mjs --check field-report.json "$BUILD_SHA"
+```
+
+Preflight reads the archives without extracting or running them. It confirms
+they match the manifest and checksums, then records the two operating systems
+and archive hashes. It does not authenticate a publisher: download only from
+the intended Actions run. It does not detect a device's network or make any
+observations about the trial. Every test stays blank until an operator runs it.
+
+For older artifacts without build manifests, `--template` gives you a blank
+form. Enter only the fields defined there. A complete form is an operator
+record, not automated proof; a reviewer still needs to check the actual trial
+before tagging.

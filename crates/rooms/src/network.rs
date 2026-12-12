@@ -224,6 +224,56 @@ mod tests {
                     .len(),
                 2
             );
+
+            let host_id = host.state().unwrap().me.clone();
+            let ada_id = ada.state().unwrap().me.clone();
+            let decline = call(
+                &ada,
+                json!({ "op":"send", "room":room, "target":host_id, "text":"First question?" }),
+            );
+            ax.poll(&host, &ada, room).await;
+            let receipt = call(
+                &host,
+                json!({ "op":"send", "room":room, "kind":"ask_status", "reply_to":decline["id"], "text":"declined" }),
+            );
+            ax.poll(&host, &ada, room).await;
+            bx.poll(&host, &bob, room).await;
+            let count = |peer: &Service, id: &Value| {
+                call(peer, json!({"op":"tail","room":room}))
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|m| &m["id"] == id)
+                    .count()
+            };
+            assert_eq!(count(&ada, &receipt["id"]), 1);
+            assert_eq!(count(&bob, &receipt["id"]), 0);
+
+            let ask = call(
+                &ada,
+                json!({ "op":"send", "room":room, "target":host_id, "text":"Second question?" }),
+            );
+            ax.poll(&host, &ada, room).await;
+            ax.client.close(0u32.into(), b"test reconnect");
+            let reply = call(
+                &host,
+                json!({ "op":"send", "room":room, "kind":"pigeon", "reply_to":ask["id"], "text":"Approved fixture answer" }),
+            );
+            assert_eq!(count(&ada, &reply["id"]), 0);
+            let ax = Pair::connect(&h, &a).await;
+            ax.poll(&host, &ada, room).await;
+            ax.poll(&host, &ada, room).await;
+            assert_eq!(count(&ada, &reply["id"]), 1);
+
+            let queued = call(&ada, json!({ "op":"send", "room":room, "text":"Queued before removal" }));
+            call(&host, json!({ "op":"remove", "room":room, "member":ada_id }));
+            let later = call(&host, json!({ "op":"send", "room":room, "text":"After removal" }));
+            ax.poll(&host, &ada, room).await;
+            bx.poll(&host, &bob, room).await;
+            assert_eq!(call(&ada, json!({ "op":"rooms" }))[0]["state"], "removed");
+            assert_eq!(count(&host, &queued["id"]), 0);
+            assert_eq!(count(&ada, &later["id"]), 0);
+            assert_eq!(count(&bob, &later["id"]), 1);
         })
         .await
         .unwrap();
