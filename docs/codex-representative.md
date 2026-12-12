@@ -66,6 +66,22 @@ contract use `codex app-server --help`, then
 Check ThreadStartParams, ThreadStartResponse and TurnStartParams. A missing
 or null environment selection is not equivalent to an empty array.
 
+## Owner-only live check
+
+After the dedicated login above, explicitly opt in to **one real provider turn**.
+It can consume plan quota. Run this from a trusted Pigeon checkout:
+
+```sh
+node scripts/codex-owner-smoke.mjs --live "$CODEX"
+```
+
+The same isolated draft runner sends a fixed question and synthetic test counts.
+A pass requires the exact random count back. No room is joined and no draft or
+login data is printed. A mismatch can mean different formatting; do not share
+the raw reply. Exit 0 means passed, 1 unavailable or inconclusive, 2 usage error.
+This does not verify relay delivery, session discovery, or a teammate’s setup.
+The offline tests in `scripts/tests/codex-owner-smoke.test.mjs` never sign in.
+
 ## Verification and limits
 
 Run `node --test scripts/tests/pigeon-provider-run.test.mjs` with a C compiler.

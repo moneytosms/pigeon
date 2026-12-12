@@ -64,6 +64,8 @@ def main():
         archive.writestr(
             "README.txt",
             "Pigeon v0.9.0 unsigned candidate. Routes vary by OS.\n"
+            "This archive does not include the browser companion or provider hooks.\n"
+            "Set up teammate-agent features from the source checkout.\n"
             "Read the install guide before using a candidate build.\n"
             "https://moneytosms.github.io/pigeon/guide/\n",
         )

@@ -121,7 +121,7 @@ async function exercise(relayed) {
     );
   await page.goto("http://127.0.0.1:4218/");
   await page.getByText(relayed ? /Connect two devices/ : /One shared OS/).waitFor();
-  await page.getByText(/This window keeps chat in memory only/).waitFor();
+  await page.getByText(/Keep both clients connected to renew automatically\. Chat stays in memory\./).waitFor();
   await button("Create a room").click();
   if (relayed) await page.getByText(/Exchange full pins separately/).waitFor();
   assert.equal(await field("Invite code").count(), 0);
@@ -138,6 +138,7 @@ async function exercise(relayed) {
   await field("Guest pin").fill("b".repeat(64));
   await field("Guest pin").press("Enter");
   const chat = field("Message #general");
+  await page.getByText("Auto-renewing", { exact: true }).waitFor();
   await page.getByText(relayed ? /Encrypted via Iroh relay/ : /Encrypted on this computer/).waitFor();
   await chat.fill("keep this draft");
   await chat.press("Enter");

@@ -15,10 +15,13 @@ test('a draft is not an existing-worker catalog or session attachment', () => {
     source.matchAll(/\brpc\(\s*['"]([^'"]+)['"]/gu),
     (match) => match[1],
   )
-  assert.deepEqual(calls, [
-    'initialize',
+  // The provider may discover available models, but it may not list or
+  // attach to existing threads. Runtime ordering is tested separately.
+  assert.deepEqual([...new Set(calls)].sort(), [
     'config/read',
+    'initialize',
     'mcpServerStatus/list',
+    'model/list',
     'thread/start',
     'turn/start',
   ])
