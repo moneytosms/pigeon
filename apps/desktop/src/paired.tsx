@@ -63,6 +63,10 @@ function Welcome({
   const [code, setCode] = useState("");
   const [pin, setPin] = useState("");
   const review = state.phase === "review";
+  const [revealed, markRevealed] = useState(false);
+  useEffect(() => {
+    if (state.code) markRevealed(true);
+  }, [state.code]);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     panel.current?.querySelector<HTMLElement>("input,button")?.focus();
@@ -166,6 +170,8 @@ function Welcome({
                 </p>
                 {state.code ? (
                   <Field name="Invite code" value={state.code} />
+                ) : revealed ? (
+                  <small>Invite hidden. Cancel and create a new room if you need another code.</small>
                 ) : (
                   <button
                     className="primary"
@@ -423,12 +429,15 @@ export function Paired() {
   const [busy, setBusy] = useState(false);
   const [error, warn] = useState("");
   const [unavailable, offline] = useState(false);
+  const hideInvite = () =>
+    set((prev) => prev?.code ? { ...prev, code: null } : prev);
   const pending = useRef(false),
     version = useRef(0);
   const act: Act = async (action) => {
     if (pending.current) return false;
     pending.current = true;
     version.current++;
+    if (action.type === "leave") hideInvite();
     setBusy(true);
     warn("");
     try {
@@ -447,10 +456,19 @@ export function Paired() {
   useEffect(() => {
     document.title = "Pigeon · Local pair";
     let stop = false;
-    let timer: number;
+    let timer: number, watchdog: number;
     async function refresh() {
       const seq = version.current;
       if (!pending.current) {
+        // A stalled poll must not leave a revealed invitation on screen.
+        // Keep only one outstanding request, even if IPC never recovers.
+        const stale = () => {
+          if (!stop) {
+            offline(true);
+            hideInvite();
+          }
+        };
+        watchdog = window.setTimeout(stale, 5000);
         try {
           const next = await request({ type: "status" });
           if (!stop && seq === version.current) {
@@ -484,10 +502,9 @@ export function Paired() {
             });
           }
         } catch {
-          if (!stop && seq === version.current) {
-            offline(true);
-            set((prev) => prev?.code ? { ...prev, code: null } : prev);
-          }
+          stale();
+        } finally {
+          clearTimeout(watchdog);
         }
       }
       if (!stop) timer = window.setTimeout(refresh, 450);
@@ -496,6 +513,7 @@ export function Paired() {
     return () => {
       stop = true;
       clearTimeout(timer);
+      clearTimeout(watchdog);
     };
   }, []);
   return (

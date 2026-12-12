@@ -40,6 +40,8 @@ try {
       });
     window.review = () => Object.assign(s, { phase: "review", pin: null });
     window.allow = open;
+    let stalled = false;
+    window.stall = () => { stalled = true; };
     window.__TAURI_INTERNALS__ = {
       async invoke(command, { action: a }) {
         if (command !== "paired") throw Error();
@@ -89,6 +91,7 @@ try {
             };
             break;
           case "status":
+            if (stalled) return new Promise(() => {});
             break;
           default:
             throw Error();
@@ -150,6 +153,21 @@ try {
     await page.evaluate(() => localStorage.length + sessionStorage.length),
     0,
   );
+  // An unresponsive bridge must not keep the invite or room on screen.
+  await page.clock.install();
+  await page.evaluate(() => window.stall());
+  await page.clock.fastForward(1801_000);
+  await page.getByRole("heading", { name: "Room expired" }).waitFor();
+  assert.equal(await chat.count(), 0);
+  await page.reload();
+  await button("Create a room").click();
+  await button("Reveal invite").click();
+  await field("Invite code").waitFor();
+  await page.evaluate(() => window.stall());
+  await page.clock.runFor(6500);
+  assert.equal(await field("Invite code").count(), 0);
+  await page.getByText(/Room status unavailable/).waitFor();
+  assert.equal(await button("Reveal invite").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     "Paired UI: synthetic approval, retry, safe text, leave and join passed",
