@@ -29,6 +29,10 @@ jobs:
           npm install -g --ignore-scripts pnpm@11.25.0
           pnpm install --frozen-lockfile --ignore-scripts
       - run: sh scripts/check.sh
+      - name: Exercise installed entry point, private daemon and terminal
+        run: |
+          cargo build --locked -p pigeon-cli
+          python3 -B scripts/tests/lean-cli.py target/debug/pigeon
 
   loopback:
     # Keep the separate transport experiment out of the application binary.

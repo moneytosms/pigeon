@@ -1,0 +1,376 @@
+//! Owner-only newline-delimited JSON on a private Unix domain socket.
+//! No peer frame is ever passed into this dispatcher.
+mod client;
+use client::{MAX_REQUEST, MAX_RESPONSE, frame, home_path, read_frame, socket_path, verified_home};
+pub use client::{ensure, request, subscribe};
+use pigeon_store::{OwnerNote, Store};
+use serde_json::{Value, json};
+use std::{
+    fs::{self, DirBuilder, File, OpenOptions, Permissions},
+    io::{BufReader, ErrorKind, Write},
+    os::unix::{
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+type Out<T> = Result<T, String>;
+struct Server {
+    home: PathBuf,
+    db: Mutex<Store>,
+    stop: AtomicBool,
+    connections: AtomicUsize,
+}
+
+static NAME: Mutex<String> = Mutex::new(String::new());
+
+/// Called only with local owner actions or vetted, independently approved
+/// replies. Never accept a message kind or a reply-to from the client.
+pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
+    let name = NAME.lock().map_err(|_| "unavailable")?;
+    if name.is_empty() {
+        return if req["op"] == "rooms" {
+            Ok(json!([]))
+        } else {
+            Err("name_required".into())
+        };
+    }
+    let mut trusted = req.clone();
+    trusted["local_name"] = json!(&*name);
+    pigeon_rooms::request(home, &trusted).map_err(|_| {
+        match req["op"].as_str() {
+            Some("join") => "invalid_invite",
+            Some("send") => "send_refused",
+            _ => "room_unavailable",
+        }
+        .to_owned()
+    })
+}
+fn storage(e: pigeon_store::Error) -> String {
+    match e {
+        pigeon_store::Error::Invalid => "invalid",
+        _ => "storage",
+    }
+    .into()
+}
+fn local(note: OwnerNote) -> Value {
+    json!({"id":note.id.to_string(),"room":"local","author":"local","name":note.name,
+        "text":note.text,"at":note.at,"kind":"human","mine":true,"delivered":true})
+}
+fn op(req: &Value) -> Out<&str> {
+    req["op"].as_str().ok_or_else(|| "invalid".into())
+}
+fn room(req: &Value) -> Out<&str> {
+    match req.get("room") {
+        None => Ok("local"),
+        Some(Value::String(s)) if !s.is_empty() && s.len() <= 128 => Ok(s),
+        _ => Err("invalid_room".into()),
+    }
+}
+impl Server {
+    fn store(&self) -> Out<std::sync::MutexGuard<'_, Store>> {
+        self.db.lock().map_err(|_| "storage".into())
+    }
+    fn status(&self) -> Out<Value> {
+        Ok(json!({"pid":std::process::id(),"name":self.store()?.owner_name().map_err(storage)?}))
+    }
+    fn dispatch(&self, req: &Value) -> Out<Value> {
+        if [
+            "kind",
+            "reply_to",
+            "author",
+            "local_name",
+            "mine",
+            "delivered",
+        ]
+        .iter()
+        .any(|k| req.get(k).is_some())
+        {
+            return Err("invalid".into());
+        }
+        match op(req)? {
+            "status" => self.status(),
+            "stop" => {
+                self.stop.store(true, Ordering::SeqCst);
+                crate::provider::cancel_all();
+                Ok(json!({"stopping":true}))
+            }
+            "profile" => {
+                if let Some(value) = req.get("name") {
+                    let name = value
+                        .as_str()
+                        .filter(|s| pigeon_room_wire::valid_name(s))
+                        .ok_or("invalid")?;
+                    let mut stored = NAME.lock().map_err(|_| "unavailable")?;
+                    self.store()?.set_owner_name(name).map_err(storage)?;
+                    *stored = name.to_owned();
+                    drop(stored);
+                    let _ = rooms(&self.home, &json!({"op":"rooms"}));
+                }
+                self.status()
+            }
+            "send" if room(req)? == "local" => {
+                if req.get("kind").is_some() || req.get("target").is_some() {
+                    return Err("invalid".into());
+                }
+                let text = req["text"].as_str().ok_or("invalid")?;
+                let t = crate::now().map_err(|_| "clock")?;
+                Ok(local(
+                    self.store()?.save_owner_note(text, t).map_err(storage)?,
+                ))
+            }
+            "tail" if room(req)? == "local" => {
+                let limit = match req.get("limit") {
+                    None => 50,
+                    Some(n) => n
+                        .as_u64()
+                        .filter(|n| (1..=100).contains(n))
+                        .ok_or("invalid")?,
+                };
+                Ok(Value::Array(
+                    self.store()?
+                        .owner_notes(limit as usize, None)
+                        .map_err(storage)?
+                        .into_iter()
+                        .map(local)
+                        .collect(),
+                ))
+            }
+            "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
+            "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
+            | "ask_settings" => crate::asks::owner_request(&self.home, req),
+            "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
+            | "tail" => rooms(&self.home, req),
+            _ => Err("unsupported".into()),
+        }
+    }
+    fn stream(&self, s: &mut UnixStream, req: &Value) -> Out<()> {
+        if room(req)? != "local" {
+            return self.shared_stream(s, room(req)?);
+        }
+        let mut last = self
+            .store()?
+            .owner_notes(1, None)
+            .map_err(storage)?
+            .first()
+            .map_or(0, |x| x.id);
+        let mut status = Value::Null;
+        let mut heartbeat = Instant::now();
+        while !self.stop.load(Ordering::SeqCst) {
+            let current = self.status()?;
+            if status != current || heartbeat.elapsed() >= Duration::from_secs(10) {
+                reply(
+                    s,
+                    Ok(
+                        json!({"event":"status","state":"running","name":current["name"],"pid":current["pid"]}),
+                    ),
+                )?;
+                status = current;
+                heartbeat = Instant::now();
+            }
+            let notes = self
+                .store()?
+                .owner_notes(100, Some(last))
+                .map_err(storage)?;
+            for note in notes {
+                last = note.id;
+                reply(s, Ok(json!({"event":"message","message":local(note)})))?;
+            }
+            thread::sleep(Duration::from_millis(125));
+        }
+        reply(s, Ok(json!({"event":"status","state":"stopping"})))
+    }
+    fn shared_stream(&self, s: &mut UnixStream, id: &str) -> Out<()> {
+        let req = json!({"op":"tail","room":id,"limit":200});
+        let mut prior = Value::Null;
+        let mut state = Value::Null;
+        let mut heartbeat = Instant::now();
+        while !self.stop.load(Ordering::SeqCst) {
+            let membership = rooms(&self.home, &json!({"op":"members","room":id}))?;
+            let summary = json!({"event":"status","room":id,"state":membership["state"],"members":membership["members"],"pending":membership["pending"]});
+            let current = rooms(&self.home, &req)?;
+            let rows = current.as_array().ok_or("room_unavailable")?;
+            if summary != state || heartbeat.elapsed() >= Duration::from_secs(10) {
+                reply(s, Ok(summary.clone()))?;
+                state = summary;
+                heartbeat = Instant::now();
+            }
+            if let Some(previous) = prior.as_array() {
+                let last = previous.last();
+                let overlap = last.and_then(|end| rows.iter().position(|x| x["id"] == end["id"]));
+                if last.is_some() && overlap.is_none() {
+                    return Err("resync_required".into());
+                }
+                for row in rows.iter().skip(overlap.map_or(0, |i| i + 1)) {
+                    reply(s, Ok(json!({"event":"message","message":row})))?;
+                }
+                for row in previous
+                    .iter()
+                    .filter(|x| x["mine"] == true && x["delivered"] == false)
+                {
+                    if let Some(now) = rows
+                        .iter()
+                        .find(|x| x["id"] == row["id"] && x["delivered"] == true)
+                    {
+                        reply(s, Ok(json!({"event":"delivery","message":now})))?;
+                    }
+                }
+            }
+            prior = current;
+            thread::sleep(Duration::from_millis(300));
+        }
+        reply(s, Ok(json!({"event":"status","state":"stopping"})))
+    }
+    fn handle(&self, mut s: UnixStream) {
+        #[cfg(target_os = "linux")]
+        if rustix::net::sockopt::socket_peercred(&s).map(|peer| peer.uid)
+            != Ok(rustix::process::geteuid())
+        {
+            return;
+        }
+        if s.set_read_timeout(Some(Duration::from_secs(5))).is_err()
+            || s.set_write_timeout(Some(Duration::from_secs(5))).is_err()
+        {
+            return;
+        }
+        let result = match read_frame(&mut BufReader::new(&s), MAX_REQUEST) {
+            Ok(req) if req["op"] == "subscribe" => {
+                if let Err(e) = self.stream(&mut s, &req) {
+                    let _ = reply(&mut s, Err(e));
+                }
+                return;
+            }
+            Ok(req) => self.dispatch(&req),
+            Err(e) => Err(e),
+        };
+        let _ = reply(&mut s, result);
+    }
+}
+fn reply(s: &mut UnixStream, result: Out<Value>) -> Out<()> {
+    let value = match result {
+        Ok(data) => json!({"ok":true,"data":data}),
+        Err(e) => {
+            let code = if e.len() <= 64
+                && !e.is_empty()
+                && e.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            {
+                e.as_str()
+            } else {
+                "unavailable"
+            };
+            json!({"ok":false,"error":code})
+        }
+    };
+    let bytes = frame(&value, MAX_RESPONSE)
+        .unwrap_or_else(|_| b"{\"ok\":false,\"error\":\"too_large\"}\n".to_vec());
+    s.write_all(&bytes).map_err(|_| "disconnected".into())
+}
+fn bind(home: &Path) -> Out<UnixListener> {
+    let socket = home.join("daemon.sock");
+    match fs::symlink_metadata(&socket) {
+        Ok(_) => {
+            socket_path()?;
+            fs::remove_file(&socket).map_err(|_| "invalid_socket")?;
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => (),
+        Err(_) => return Err("invalid_socket".into()),
+    }
+    let listener = UnixListener::bind(&socket).map_err(|_| "bind_failed")?;
+    fs::set_permissions(&socket, Permissions::from_mode(0o600)).map_err(|_| "permissions")?;
+    listener.set_nonblocking(true).map_err(|_| "unavailable")?;
+    Ok(listener)
+}
+
+fn owner_lock(home: &Path) -> Out<Option<File>> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(home.join("daemon.lock"))
+        .map_err(|_| "permissions")?;
+    let meta = file.metadata().map_err(|_| "permissions")?;
+    if !meta.is_file()
+        || meta.nlink() != 1
+        || meta.mode() & 0o077 != 0
+        || meta.uid() != rustix::process::geteuid().as_raw()
+    {
+        return Err("permissions".into());
+    }
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(_) => Err("lock_failed".into()),
+    }
+}
+struct Connection(Arc<Server>);
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.0.connections.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+struct Cleanup(PathBuf);
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+pub fn serve() -> Out<()> {
+    match DirBuilder::new().mode(0o700).create(home_path()?) {
+        Ok(()) => (),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+        Err(_) => return Err("private_home_required".into()),
+    }
+    let home = verified_home()?
+        .canonicalize()
+        .map_err(|_| "private_home_required")?;
+    let Some(_lock) = owner_lock(&home)? else {
+        return Ok(());
+    };
+    let db = Store::owner_store(&home).map_err(storage)?;
+    *NAME.lock().map_err(|_| "unavailable")? = db.owner_name().map_err(storage)?;
+    let state = Arc::new(Server {
+        home: home.clone(),
+        db: Mutex::new(db),
+        stop: AtomicBool::new(false),
+        connections: AtomicUsize::new(0),
+    });
+    let listener = bind(&home)?;
+    let _cleanup = Cleanup(home.join("daemon.sock"));
+    rooms(&home, &json!({"op":"rooms"}))?;
+    crate::asks::start(home.clone());
+    while !state.stop.load(Ordering::SeqCst) {
+        match listener.accept() {
+            Ok((socket, _)) => {
+                if state.connections.load(Ordering::SeqCst) >= 64 {
+                    drop(socket);
+                    continue;
+                }
+                state.connections.fetch_add(1, Ordering::SeqCst);
+                let connection = Connection(state.clone());
+                let _ = thread::Builder::new().spawn(move || {
+                    connection.0.handle(socket);
+                    drop(connection);
+                });
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(10)),
+            Err(e) if e.kind() == ErrorKind::Interrupted => (),
+            Err(_) => return Err("accept_failed".into()),
+        }
+    }
+    drop(listener);
+    let until = Instant::now() + Duration::from_secs(5);
+    while state.connections.load(Ordering::SeqCst) != 0 && Instant::now() < until {
+        thread::sleep(Duration::from_millis(20))
+    }
+    Ok(())
+}

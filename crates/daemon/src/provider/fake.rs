@@ -1,0 +1,47 @@
+use super::{Provider, Readiness, Session};
+use std::{
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+pub struct Adapter;
+impl Provider for Adapter {
+    fn detect(&self) -> Readiness {
+        Readiness {
+            id: "fake".into(),
+            installed: true,
+            version: Some("1".into()),
+            signed_in: Some(true),
+            sign_in: String::new(),
+            approval_only: false,
+        }
+    }
+    fn sessions(&self, project: &Path) -> Result<Vec<Session>, String> {
+        Ok(vec![Session {
+            id: "fixture".into(),
+            project: project.to_string_lossy().into_owned(),
+            state: "recent".into(),
+            at: crate::now().map_err(|_| "clock")?,
+        }])
+    }
+    fn ask(
+        &self,
+        _: &Path,
+        question: &str,
+        session: Option<&str>,
+        cancelled: &AtomicBool,
+    ) -> Result<String, String> {
+        if session.is_some() && session != Some("fixture") {
+            return Err("not_found".into());
+        }
+        if question == "wait" {
+            for _ in 0..100 {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                if cancelled.load(Ordering::SeqCst) {
+                    return Err("cancelled".into());
+                }
+            }
+        }
+        Ok(format!("[fake] {question}"))
+    }
+}
