@@ -10,6 +10,7 @@ type Phase = "starting" | "waiting" | "verify" | "open" | "closed" | "blocked";
 export type Address = { origin?: "human" | "pigeon"; targetId?: string; replyTo?: string };
 type Message = Address & { id?: string; authorId?: string; createdAt?: number; mine: boolean; body: string; delivered: boolean; sender: string };
 export type HostedState = {
+  humanOnly?: boolean;
   selfId?: string;
   members?: { id: string; name: string }[];
   phase: Phase;

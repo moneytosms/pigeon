@@ -40,8 +40,8 @@ if (ready && invitation !== null) {
         invitation = "";
         return value;
       }}
-      startSession={() => (role, code, notify, name) =>
-        startRelay(role, code, notify, endpoint, name)
+      startSession={() => (role, code, notify, name, humanOnly) =>
+        startRelay(role, code, notify, endpoint, name, humanOnly)
       }
     />,
   );

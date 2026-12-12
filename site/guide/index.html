@@ -46,7 +46,7 @@ py -3 -m http.server 4317 --bind 127.0.0.1 --directory apps/desktop/dist-relay</
 <p>Wait for a successful build before serving files. Keep both terminals running. Don’t expose these ports or serve the repository root.</p>
 <h3>3. Check identities</h3>
 <ol><li>Open <code>http://127.0.0.1:4317/</code> in two separate browser profiles. Use that exact address, not <code>localhost</code>.</li>
-<li>In the first profile choose <strong>Create a room</strong>, then <strong>Reveal invite</strong>. Pass the code privately to the second profile. It expires in two minutes.</li>
+<li>In the first profile enter a display name, select <strong>Human-only room</strong>, choose <strong>Create a room</strong>, then <strong>Reveal invite</strong>. Pass the code privately to the second profile. It expires in two minutes.</li>
 <li>Choose <strong>Join a room</strong>, paste the code and select <strong>Request to join</strong>. The invitation alone doesn’t grant access.</li>
 <li>Check the complete pins between the two windows. With another person, use a separate trusted call. The guest chooses <strong>Verify host</strong>, then the host chooses <strong>Approve guest</strong>. Decline if anything differs.</li></ol>
 <h3>4. Chat and close</h3>
@@ -78,7 +78,7 @@ cargo run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml</code></pre
 <ul><li><strong>Browser:</strong> use a trusted static app build configured for a separate HTTPS relay. The host’s tab must stay online. See the <a href="https://github.com/moneytosms/pigeon/blob/build/foundation/docs/browser-relay.md">browser guide</a>.</li><li><strong>Native:</strong> participants must independently agree on the same approved HTTPS Iroh v3 relay. Follow the <a href="https://github.com/moneytosms/pigeon/blob/build/foundation/docs/human-chat.md#opt-in-two-devices-via-an-approved-iroh-relay">native guide</a> for the invite file and code rules.</li></ul>
 <p>These are different protocols. Don’t use an endpoint proposed by an untrusted invite, post codes publicly or include them in logs.</p></section>
 <section id="agents"><h2>Talk to a teammate’s pigeon</h2>
-<p>In agent mode, a mention is routed to the teammate’s device, not to a shared bot. Their provider and permissions are theirs to configure. See the <a href="https://github.com/moneytosms/pigeon/blob/build/foundation/docs/teammate-flow.md">teammate acceptance flow</a> for what is tested and what is still required.</p>
+<p>In an agent-enabled room, type @ and choose the teammate. The question goes to their device, not to a shared bot. In the current Codex path they approve drafting and sharing separately. Their provider and permissions are theirs to configure. See the <a href="https://github.com/moneytosms/pigeon/blob/build/foundation/docs/teammate-flow.md">teammate acceptance flow</a> for what is tested and what is still required.</p>
 <h3>Standalone private review</h3>
 <p>In the sample workspace, open <strong>Settings → My pigeon → Try a private review</strong>. Choose the example or enter test totals. Check the timestamp, then approve once, decline or cancel. The result comes from a local rule, not a coding agent.</p>
 <pre><code>node scripts/consult-preview.mjs --counts 8 1 1</code></pre>

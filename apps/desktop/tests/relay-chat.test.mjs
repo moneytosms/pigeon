@@ -47,3 +47,19 @@ test("host and peers verify room-bound signatures, author, target, message body,
     assert.equal(await c.read(text, members, []), undefined);
   } finally { Date.now = now; }
 });
+
+test("people-only receivers reject validly signed tags and pigeon messages even from a modified sender", async () => {
+  const local = await identity();
+  const { fingerprint: id, sign } = await peerKeys(local.key);
+  const self = { key: local.key, name: "Guest", id, sign };
+  const host = await participant("Host");
+  const restricted = chatProtocol((...xs) => JSON.stringify(["one", ...xs]), self, local.sign, true);
+  const members = [host.contact, self];
+  const text = await host.create("@Guest hello", {});
+  assert.equal((await restricted.read(text, members, [])).body, "@Guest hello");
+  for (const address of [{ targetId: id }, { origin: "pigeon", replyTo: id }]) {
+    await assert.rejects(restricted.create("no", address));
+    const signed = await host.create("no", address);
+    await assert.rejects(restricted.read(signed, members, []));
+  }
+});

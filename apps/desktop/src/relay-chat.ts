@@ -37,13 +37,15 @@ export async function roster(text: string, self: Contact, root: string, previous
 
 const utf8 = new TextEncoder();
 const identifier = (s: unknown) => typeof s === "string" && /^[\w-]{42}[AEIMQUYcgkosw048]$/.test(s);
-export function chatProtocol(context: (...xs: string[]) => string, self: Contact, privateKey: CryptoKey) {
+export function chatProtocol(context: (...xs: string[]) => string, self: Contact, privateKey: CryptoKey, humanOnly = false) {
   let sequence = 0;
   const highest = new Map<string, number>();
   function canonical(row: unknown[]) {
     return utf8.encode(context("chat", JSON.stringify(row)));
   }
   async function create(body: string, options: Address) {
+    check(!humanOnly || ((options.origin ?? "human") === "human" &&
+      options.targetId === undefined && options.replyTo === undefined));
     const row = [self.id, ++sequence, Date.now(), body, options.origin ?? "human",
       options.targetId ?? null, options.replyTo ?? null];
     const sig = await crypto.subtle.sign(signature, privateKey, canonical(row));
@@ -53,6 +55,7 @@ export function chatProtocol(context: (...xs: string[]) => string, self: Contact
     const row = unpack(text);
     check(Array.isArray(row) && row.length === 8);
     const [authorId, n, createdAt, body, origin, target, reply, sig] = row;
+    check(!humanOnly || (origin === "human" && target === null && reply === null));
     const author = members.find(m => m.id === authorId);
     check(author && (expected ? authorId === expected : authorId !== self.id));
     check(Number.isSafeInteger(n) && n > 0 && Number.isSafeInteger(createdAt) && createdAt > 0);

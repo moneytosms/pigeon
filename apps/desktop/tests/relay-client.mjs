@@ -14,7 +14,7 @@ async function until(f) {
   assert.fail("Room transition timed out");
 }
 
-async function fixture(t) {
+async function fixture(t, humanOnly = false) {
   const appOrigin = "http://127.0.0.1:4321";
   const server = createRelayServer({ appOrigin });
   await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
@@ -42,7 +42,7 @@ async function fixture(t) {
   });
   async function enter(code = "", displayName) {
     const view = {};
-    const session = await startRelay(code ? "guest" : "host", code, s => Object.assign(view, s), relay, displayName);
+    const session = await startRelay(code ? "guest" : "host", code, s => Object.assign(view, s), relay, displayName, !code && humanOnly);
     sessions.push(session);
     return { view, session };
   }
@@ -223,4 +223,32 @@ test("an explicit tag reaches the selected key, with one attributed response and
   await host.session.send("Still here", { targetId: a.view.selfId });
   await until(() => a.view.messages.length === 4);
   assert.equal(a.view.messages.at(-1).authorId, host.view.selfId);
+});
+
+test("people-only policy survives invite rotation and cannot be flipped by editing the invite", { timeout: 30_000 }, async t => {
+  const { host, approve, enter } = await fixture(t, true);
+  assert.match(host.view.code, /^human02\./);
+  const guest = await approve("Arjun");
+  assert.equal(guest.view.humanOnly, true);
+  assert.equal(host.view.humanOnly, true);
+  assert.match(host.view.code, /^human02\./);
+  for (const [sender, other] of [[guest, host], [host, guest]]) {
+    await assert.rejects(sender.session.send("Status?", { targetId: other.view.selfId }));
+    await assert.rejects(sender.session.send("Done", { origin: "pigeon", replyTo: other.view.selfId }));
+  }
+  await guest.session.send("@Host just text");
+  await until(() => host.view.messages.length === 1);
+  assert.equal(host.view.messages[0].sender, "Arjun");
+  assert.equal(host.view.messages[0].targetId, undefined);
+  const mismatch = await enter(host.view.code.replace("human02", "relay02"), "Wrong mode");
+  await until(() => host.view.phase === "verify");
+  mismatch.session.verify(host.view.pin);
+  host.session.verify(mismatch.view.pin);
+  await until(() => mismatch.view.phase === "blocked");
+  assert.deepEqual(mismatch.view.members, []);
+  assert.equal(mismatch.view.selfId, undefined);
+  await until(() => host.view.phase === "open");
+  await host.session.send("Still here");
+  await until(() => guest.view.messages.length === 2);
+  assert.equal(guest.view.messages.at(-1).body, "Still here");
 });

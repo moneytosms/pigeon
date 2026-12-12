@@ -11,7 +11,12 @@ their separation. No public endpoint ships with Pigeon.
 
 ## Chat without an agent
 
-For a separate, strictly human-only local room run `pnpm room:live`.
+You can select **Human-only room** before creating a named relay room. The
+room’s signed policy prevents all Pigeon requests and replies, including
+from guests with a companion. Plain text that happens to contain an
+`@mention` remains plain text. The policy cannot change once created.
+
+For a separate, strictly human-only local service run `pnpm room:human`.
 Choose **Tab room** for a two-person direct channel that ends when the
 host disconnects, or **Server room** for a group that can stay after the
 owner leaves. In the latter, the service must be running and at least one

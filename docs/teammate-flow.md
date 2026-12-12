@@ -8,7 +8,7 @@ resuming, or interrupting any of his current coding sessions.
 
 That journey has two modes, not two mandatory installations:
 
-- **Human room:** host or join, choose a display name, compare pins, and
+- **Human room:** the host selects **Human-only room** before creating a named relay room, or starts the separate local human-only service. Choose names, compare pins, and
   chat normally. Participants don't need providers, a Pigeon account, API
   keys, or a local companion. No model call happens in this mode.
 - **Team with pigeons:** the same kind of room, plus a companion on each

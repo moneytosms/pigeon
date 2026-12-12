@@ -26,10 +26,17 @@ const blank = (phase: HostedState["phase"]): HostedState => ({
 
 export async function startRelay(
   role: "host" | "guest", code: string, notify: (s: HostedState) => void, relayOrigin: string, displayName?: string,
+  hostHumanOnly = false,
 ): Promise<HostedSession> {
   const request = relayRequest(relayOrigin);
   const host = role === "host";
-  check(host ? code === "" : /^relay02(?:\.[\w-]{43}){4}$/.test(code));
+  check(typeof hostHumanOnly === "boolean");
+  check(host ? code === "" : /^(?:relay02|human02)(?:\.[\w-]{43}){4}$/.test(code));
+  // The invite selects a protocol, not a mutable guest preference. Distinct
+  // domains bind the signed host grant, pair keys, packets and event signatures.
+  // Rewriting just the prefix cannot upgrade a room or admit a mixed client.
+  const humanOnly = host ? hostHumanOnly : code.startsWith("human02.");
+  const domain = humanOnly ? "pigeon/relay/human/2" : "pigeon/relay/2";
   const [, target, invitation, expected, salt] = code.split(".");
   if (!host) for (const s of [target, invitation, expected, salt]) check(from64(s).length === 32);
   const local = await identity();
@@ -58,14 +65,14 @@ export async function startRelay(
   })();
   let hostCheckIn = started;
   const context = (...xs: string[]) =>
-    JSON.stringify(["pigeon/relay/2", relayOrigin, room, owner, expires, ...xs]);
-  const chat = chatProtocol(context, me, local.sign);
+    JSON.stringify([domain, relayOrigin, room, owner, expires, ...xs]);
+  const chat = chatProtocol(context, me, local.sign, humanOnly);
   let directory: Contact[] = [me];
   const proof = (id: string, key: string) => utf8.encode(context("grant", id, key));
   let secret = host ? randomKey() : salt;
-  const encode = (invite: string) => ["relay02", room, invite, root.fingerprint, secret].join(".");
+  const encode = (invite: string) => [humanOnly ? "human02" : "relay02", room, invite, root.fingerprint, secret].join(".");
   const state: HostedState = {
-    ...blank("waiting"), pin: self.pin, code: "invite" in creds ? encode(creds.invite) : "",
+    ...blank("waiting"), humanOnly, pin: self.pin, code: "invite" in creds ? encode(creds.invite) : "",
     expires: null,
   };
   const controller = new AbortController();
@@ -107,7 +114,8 @@ export async function startRelay(
     pending = undefined;
     peers.clear();
     secret = "";
-    Object.assign(state, blank(phase));
+    directory = [];
+    Object.assign(state, blank(phase), { members: [], selfId: undefined });
     notify({ ...state });
     await release();
   }
@@ -371,6 +379,7 @@ export async function startRelay(
       live();
       check(!busy && state.phase === "open" && bodyOk(body));
       const { origin = "human", targetId, replyTo } = options;
+      check(!humanOnly || (origin === "human" && targetId === undefined && replyTo === undefined));
       check(origin === "human" ? replyTo === undefined && (targetId === undefined || (targetId !== me.id &&
         current().some(c => c.id === targetId))) : origin === "pigeon" && targetId === undefined &&
         typeof replyTo === "string" && state.messages.some(m => m.id === replyTo && m.targetId === me.id));

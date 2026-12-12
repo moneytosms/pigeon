@@ -29,6 +29,7 @@ type State = {
   expires: number | null;
   count?: number;
   review?: string | null;
+  humanOnly?: boolean;
   selfId?: string;
   members?: Member[];
   messages: (Address & {
@@ -79,7 +80,8 @@ function Secret({
 }
 
 export function inviteMode(value: string): Mode | null {
-  if (/^relay02(?:\.[\w-]{43}){4}$/.test(value)) return "Relay room";
+  if (/^(?:relay02|human02)(?:\.[\w-]{43}){4}$/.test(value))
+    return "Relay room";
   if (/^[\w-]{43}(?:\.[\w-]{43}){2}$/.test(value)) return "Tab room";
   if (/^pigeon1(?:\.[\w-]{43}){4}$/.test(value)) return "Server room";
   return null;
@@ -399,6 +401,7 @@ function Messages({
               )}
               <div dir="auto">{m.body}</div>
               {relay &&
+                state.humanOnly === false &&
                 m.id &&
                 m.authorId &&
                 m.createdAt &&
@@ -453,6 +456,7 @@ type Start = (
   code: string,
   notify: (next: State) => void,
   name?: string,
+  humanOnly?: boolean,
 ) => Promise<Session>;
 
 // Entrypoints inject only their own transports. A link cannot enable another
@@ -480,6 +484,8 @@ export function Live({
     () => initialMode ?? inviteMode(code),
   );
   const [joining, join] = useState(!!code);
+  const [humans, setHumans] = useState(false);
+  const humanSetup = joining ? code.startsWith("human02.") : humans;
   const [owner, host] = useState(false);
   const [state, show] = useState<State | null>(null);
   const [error, warn] = useState("");
@@ -515,6 +521,7 @@ export function Live({
   function reset(end = false) {
     stop(end);
     pause(false);
+    setHumans(false);
     ask(null);
     edit("");
     join(false);
@@ -568,6 +575,7 @@ export function Live({
             show({ ...next, messages: [...next.messages] });
         },
         relay && display ? display : undefined,
+        relay && role === "host" ? humans : undefined,
       );
       if (seq !== version.current) {
         await active.close();
@@ -688,7 +696,14 @@ export function Live({
                 : "Ends when the host leaves"
               : "Local experiment"}
           </div>
-          {relay && companion && (
+          {relay && state.humanOnly && (
+            <div className="pigeon-mode">
+              <small>
+                Human-only room · Agent requests disabled for everyone
+              </small>
+            </div>
+          )}
+          {relay && state.humanOnly === false && companion && (
             <div className="pigeon-mode">
               <small>
                 {paused ? "Human chat only" : "Pigeon · Ask before each draft"}
@@ -726,7 +741,7 @@ export function Live({
             disabled={state.sending || review}
             send={send}
             members={
-              relay
+              relay && state.humanOnly === false
                 ? state.members?.filter((m) => m.id !== state.selfId)
                 : undefined
             }
@@ -841,11 +856,22 @@ export function Live({
                         number.
                       </small>
                     )}
+                    {!joining && (
+                      <label className="pigeon-switch">
+                        <input
+                          type="checkbox"
+                          checked={humans}
+                          onChange={(e) => setHumans(e.target.checked)}
+                        />
+                        Human-only room
+                      </label>
+                    )}
                     <p>
-                      Chat without AI or select a teammate to ask their pigeon.
-                      Only the owner can approve a reply.
+                      {humanSetup
+                        ? "Agent requests are disabled for everyone for the entire room."
+                        : "Chat without AI or select a teammate to ask their pigeon. Only the owner can approve a reply."}
                     </p>
-                    {companion && (
+                    {!humanSetup && companion && (
                       <label className="pigeon-switch">
                         <input
                           type="checkbox"

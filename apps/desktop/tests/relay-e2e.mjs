@@ -140,12 +140,13 @@ async function ended(page) {
   await ephemeral(page);
 }
 
-async function create() {
+async function create(humanOnly = false) {
   stage = "create";
   const owner = await visit();
   await field(owner, "Display name").fill("/not-a-name");
   assert(await button(owner, "Create a room").isDisabled());
   await field(owner, "Display name").fill("Arjun");
+  if (humanOnly) await field(owner, "Human-only room").check();
   await button(owner, "Create a room").click();
   await button(owner, "Reveal invite").waitFor();
   return owner;
@@ -157,7 +158,7 @@ async function request(owner, linked) {
   if (await summary.isVisible()) await summary.click();
   await button(owner, "Reveal invite").click();
   const code = await invite(owner).inputValue();
-  assert.match(code, /^relay02(?:\.[\w-]{43}){4}$/);
+  assert.match(code, /^(?:relay02|human02)(?:\.[\w-]{43}){4}$/);
   secrets.add(code.split(".").at(-1));
   const ownerPin = await field(owner, "Your pin").inputValue();
   const before = count("join");
@@ -336,8 +337,22 @@ async function conversation() {
 }
 
 async function closeTab() {
-  const owner = await create();
-  const { guest } = await admit(owner, false);
+  const owner = await create(true);
+  const { guest, code } = await admit(owner, true);
+  stage = "immutable human-only room";
+  assert(code.startsWith("human02."));
+  for (const page of [owner, guest]) {
+    await page.getByText(/Human-only room · Agent requests disabled/).waitFor();
+    assert.equal(await field(page, "Ask a pigeon").count(), 0);
+    assert.equal(await button(page, "Resume pigeon").count(), 0);
+    assert.equal(await button(page, "Pause pigeon").count(), 0);
+    assert.equal(await field(page, "Human-only room").count(), 0);
+  }
+  await draft(guest).pressSequentially("@Arjun");
+  assert.equal(await guest.getByRole("listbox", {name:"Teammates"}).count(), 0);
+  await draft(guest).press("Enter");
+  await log(owner).getByText("@Arjun", {exact:true}).waitFor();
+  assert.equal(await log(owner).getByText("Your pigeon was asked").count(), 0);
   stage = "host tab closes";
   console.log("Relay: host tab closes");
   await owner.close();

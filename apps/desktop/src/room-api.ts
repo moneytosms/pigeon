@@ -1,6 +1,8 @@
 // Shared only by the opt-in live page. No endpoints or authority are taken
 // from invitations; no cookies, redirects, persistent storage or telemetry.
 import { validRelayOrigin } from "./relay-origin.ts";
+const localCompanion =
+  typeof __PIGEON_COMPANION__ !== "undefined" && __PIGEON_COMPANION__;
 export type Mode = "host" | "server" | "relay";
 type Status = "pending" | "approved";
 export type Member = { member: string; key: string; status: Status };
@@ -158,7 +160,7 @@ export class RelayRefusal extends Error {
 export const request = makeRequest();
 
 export function relayRequest(origin: string) {
-  check(validRelayOrigin(origin, location.origin));
+  check(validRelayOrigin(origin, location.origin, localCompanion));
   return makeRequest(origin);
 }
 
@@ -172,7 +174,7 @@ function makeRequest(origin?: string) {
     signal?.addEventListener("abort", stop, { once: true });
     try {
       check(!signal?.aborted);
-      if (origin !== undefined) check(validRelayOrigin(origin, location.origin));
+      if (origin !== undefined) check(validRelayOrigin(origin, location.origin, localCompanion));
       else check(/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(location.origin));
       check(["create","join","poll","approve","remove","send","invite","leave","close"].includes(name));
       const headers: Record<string, string> = { "Content-Type": "application/json" };

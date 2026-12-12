@@ -2,8 +2,12 @@
 // companion transport. Only the last provider hop is an injected fixture.
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { execFileSync } from "node:child_process";
+import { createHash, X509Certificate } from "node:crypto";
+import { createServer as createHttpsServer } from "node:https";
+import { request as requestHttp } from "node:http";
 import { createServer } from "node:net";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +22,7 @@ const answer = "One check is still failing. Hold the merge.";
 const declined = "Can we try the empty-email case?";
 const calls = [];
 const networkErrors = new Set();
-let browser, relay, bridge, reservation, appOrigin, relayOrigin;
+let browser, relay, tlsEdge, bridge, reservation, appOrigin, relayOrigin;
 const b = (p, name) => p.getByRole("button", { name, exact: true });
 const field = (p, name) => p.getByLabel(name, { exact: true });
 const draft = p => field(p, "Message #general");
@@ -85,7 +89,41 @@ try {
   });
   relay.listen(0, "127.0.0.1");
   await once(relay, "listening");
-  relayOrigin = `http://127.0.0.1:${relay.address().port}`;
+  const backendHost = `127.0.0.1:${relay.address().port}`;
+  relayOrigin = `http://${backendHost}`;
+  let pin;
+  if (process.env.PIGEON_TEST_TLS === "1") {
+    const scratch = await mkdtemp(join(tmpdir(), "pigeon-test-cert-"));
+    try {
+      execFileSync("openssl", [
+        "req", "-new", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
+        "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+        "-keyout", join(scratch, "key.pem"), "-out", join(scratch, "cert.pem"),
+      ], { stdio: "ignore" });
+      const [key, cert] = await Promise.all(["key.pem", "cert.pem"].map(path => readFile(join(scratch, path))));
+      pin = createHash("sha256").update(
+        new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" }),
+      ).digest("base64");
+      const relayOriginBackend = `http://${backendHost}`;
+      tlsEdge = createHttpsServer({ key, cert }, (req, res) => {
+        const upstream = requestHttp(relayOriginBackend, {
+          method: req.method,
+          path: req.url,
+          headers: { ...req.headers, host: backendHost },
+        }, incoming => {
+          res.writeHead(incoming.statusCode, incoming.headers);
+          incoming.pipe(res);
+        });
+        upstream.on("error", () => res.writeHead(502).end());
+        req.pipe(upstream);
+      });
+      tlsEdge.listen(0, "127.0.0.1");
+      await once(tlsEdge, "listening");
+      relayOrigin = `https://127.0.0.1:${tlsEdge.address().port}`;
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  }
   process.env.VITE_PIGEON_RELAY_ORIGIN = relayOrigin;
   process.env.VITE_PIGEON_COMPANION = "1";
   await build({
@@ -103,7 +141,11 @@ try {
     },
   });
   assert.equal(bridge.origin, appOrigin);
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM,
+    // Trust only the generated disposable test key, never bypass all TLS errors.
+    args: pin ? ["--ignore-certificate-errors-spki-list=" + pin] : [],
+  });
   const host = await visit("Nidhi"), arjun = await visit("Arjun"), maya = await visit("Maya");
   await b(host, "Create a room").click();
   await admit(host, arjun);
@@ -156,10 +198,11 @@ try {
   await b(arjun, "Start over").waitFor({ timeout: 40000 });
   await b(maya, "Start over").waitFor({ timeout: 40000 });
   assert.deepEqual([...networkErrors], []);
-  console.log("Three-browser teammate mention, consent, private draft, labeled reply and room closure passed with the fixture provider.");
+  console.log(`Three-browser teammate mention, consent, private draft, labeled reply and room closure passed with fixture provider via ${pin ? "test HTTPS relay" : "loopback HTTP relay"}.`);
 } finally {
   await browser?.close();
   if (reservation?.listening) reservation.close();
+  if (tlsEdge) { tlsEdge.close(); tlsEdge.closeAllConnections(); }
   if (relay) {
     relay.close();
     relay.closeAllConnections();
