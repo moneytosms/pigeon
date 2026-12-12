@@ -68,6 +68,7 @@ impl State {
         CREATE TABLE IF NOT EXISTS members(room TEXT,device TEXT,name TEXT NOT NULL,guest INTEGER NOT NULL,seen INTEGER NOT NULL,state TEXT NOT NULL,first_seq INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(room,device));
         CREATE TABLE IF NOT EXISTS invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id),UNIQUE(room,reply_to));
+        CREATE TABLE IF NOT EXISTS private_receipts(seq INTEGER PRIMARY KEY,recipient TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS by_room ON events(room,seq);
         ")?;
         let mut seed = zeroize::Zeroizing::new([0u8; 32]);
@@ -113,13 +114,18 @@ impl State {
                 |r| r.get(0),
             )
             .optional()?;
+        // A renamed member may still have an unacknowledged message. Retry
+        // the exact signed bytes with their original label until the host
+        // acknowledges them. The next empty poll publishes the new label.
+        let post: Option<Signed> = raw.map(|raw| serde_json::from_str(&raw)).transpose()?;
+        let name = post.as_ref().map_or(&self.name, |p| &p.message.name);
         Ok(Request {
             room: room.into(),
-            name: self.name.clone(),
+            name: name.clone(),
             guest: false,
             nonce,
             after,
-            post: raw.map(|raw| serde_json::from_str(&raw)).transpose()?,
+            post,
         })
     }
     pub fn sync_apply(&mut self, host: &str, req: &Request, reply: Response) -> Fallible<()> {
@@ -185,6 +191,11 @@ impl State {
                     )?;
                 }
                 for (n, event) in events {
+                    if event.message.kind == "ask_status"
+                        && Self::recipient(&tx, &event.message)? != self.me
+                    {
+                        return Err("receipt addressed to someone else".into());
+                    }
                     Self::insert(&tx, &event, true)?;
                     tx.execute("UPDATE rooms SET cursor=? WHERE id=?", params![n, room])?;
                 }
@@ -192,6 +203,23 @@ impl State {
         }
         tx.commit()?;
         Ok(())
+    }
+    // Never trust a recipient named by the sender. Recover it from the
+    // signed human question and require its intended responder's signature.
+    fn recipient(tx: &Transaction<'_>, response: &Message) -> Fallible<String> {
+        let prev: String = tx.query_row(
+            "SELECT packet FROM events WHERE room=? AND id=?",
+            params![response.room, response.reply_to],
+            |r| r.get(0),
+        )?;
+        let parent: Signed = serde_json::from_str(&prev)?;
+        if !parent.verify(&response.room)
+            || parent.message.kind != "human"
+            || parent.message.target.as_deref() != Some(&response.author)
+        {
+            return Err("not addressed".into());
+        }
+        Ok(parent.message.author)
     }
     fn insert(tx: &Transaction<'_>, signed: &Signed, delivered: bool) -> Fallible<()> {
         let m = &signed.message;
@@ -218,6 +246,13 @@ impl State {
                 "INSERT INTO events(room,id,author,packet,delivered,reply_to) VALUES(?,?,?,?,?,?)",
                 params![m.room, m.id, m.author, raw, delivered, m.reply_to],
             )?;
+            if m.kind == "ask_status" {
+                let recipient = Self::recipient(tx, m)?;
+                tx.execute(
+                    "INSERT INTO private_receipts(seq,recipient) VALUES(?,?)",
+                    params![tx.last_insert_rowid(), recipient],
+                )?;
+            }
         }
         Ok(())
     }
@@ -233,28 +268,17 @@ impl State {
         }
         if let Some(t) = &m.target {
             tx.query_row(
-                "SELECT 1 FROM members WHERE room=? AND device=? AND state='open'",
+                "SELECT 1 FROM members WHERE room=? AND device=? AND state='open' AND guest=0",
                 params![room, t],
                 |_| Ok(()),
             )?;
         }
-        if let Some(id) = &m.reply_to {
-            let prev: String = tx.query_row(
-                "SELECT packet FROM events WHERE room=? AND id=?",
-                params![room, id],
-                |r| r.get(0),
-            )?;
-            let parent: Signed = serde_json::from_str(&prev)?;
-            if !parent.verify(room)
-                || parent.message.kind != "human"
-                || parent.message.target.as_deref() != Some(peer)
-            {
-                return Err("not addressed".into());
-            }
+        if m.reply_to.is_some() {
+            let recipient = Self::recipient(tx, m)?;
             // Membership is authority, not the historical existence of a question.
             tx.query_row(
                 "SELECT 1 FROM members WHERE room=? AND device=? AND state='open'",
-                params![room, parent.message.author],
+                params![room, recipient],
                 |_| Ok(()),
             )?;
         }
@@ -348,10 +372,22 @@ impl State {
             params![r.name, now(), room, peer],
         )?;
         let accepted = if let Some(event) = r.post {
-            if event.message.name != r.name || guest && event.message.kind == "pigeon" {
+            if event.message.name != r.name || guest && event.message.kind != "human" {
                 return Err("identity mismatch".into());
             }
             if Self::validate_post(&tx, &event, room, peer).is_err() {
+                return Ok(Response::Rejected {
+                    id: event.message.id,
+                });
+            }
+            // A terminal response may be retried by ID but cannot be replaced.
+            if event.message.reply_to.is_some()
+                && tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM events WHERE room=? AND reply_to=? AND id!=?)",
+                    params![room, event.message.reply_to, event.message.id],
+                    |row| row.get::<_, bool>(0),
+                )?
+            {
                 return Ok(Response::Rejected {
                     id: event.message.id,
                 });
@@ -364,9 +400,11 @@ impl State {
         let members = Self::roster(&tx, room, &self.me, "open")?;
         let events = {
             let mut stmt = tx.prepare(
-                "SELECT seq,packet FROM events WHERE room=? AND seq>? ORDER BY seq LIMIT ?",
+                "SELECT seq,packet FROM events WHERE room=? AND seq>?
+                 AND NOT EXISTS(SELECT 1 FROM private_receipts WHERE seq=events.seq AND recipient!=?)
+                 ORDER BY seq LIMIT ?",
             )?;
-            let rows = stmt.query_map(params![room, r.after.max(first), PAGE], |row| {
+            let rows = stmt.query_map(params![room, r.after.max(first), peer, PAGE], |row| {
                 Ok((row.get::<_, u64>(0)?, row.get::<_, String>(1)?))
             })?;
             let mut events = Vec::new();
@@ -520,6 +558,26 @@ impl State {
                 };
                 let signed = msg.sign(&self.key).ok_or("invalid message")?;
                 Self::validate_post(&tx, &signed, room, &self.me)?;
+                if signed.message.kind == "ask_status" {
+                    // A restart between durable enqueue and updating the local
+                    // request record must not duplicate a terminal receipt.
+                    let previous: Option<String> = tx
+                        .query_row(
+                            "SELECT packet FROM events WHERE room=? AND reply_to=? AND author=?",
+                            params![room, signed.message.reply_to, self.me],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    if let Some(raw) = previous {
+                        let event: Signed = serde_json::from_str(&raw)?;
+                        if event.message.kind != "ask_status"
+                            || event.message.text != signed.message.text
+                        {
+                            return Err("conflicting receipt".into());
+                        }
+                        return wire_value(&event, &self.me, delivered);
+                    }
+                }
                 Self::insert(&tx, &signed, delivered)?;
                 tx.commit()?;
                 wire_value(&signed, &self.me, delivered)
@@ -527,10 +585,12 @@ impl State {
             "tail" => {
                 let limit = req["limit"].as_u64().unwrap_or(50).clamp(1, 200);
                 let mut stmt = self.db.prepare(
-                    "SELECT packet,delivered FROM events WHERE room=? ORDER BY seq DESC LIMIT ?",
+                    "SELECT packet,delivered FROM events WHERE room=?
+                     AND NOT EXISTS(SELECT 1 FROM private_receipts WHERE seq=events.seq AND recipient!=?)
+                     ORDER BY seq DESC LIMIT ?",
                 )?;
                 let mut values = Vec::new();
-                for row in stmt.query_map(params![room, limit], |r| {
+                for row in stmt.query_map(params![room, self.me, limit], |r| {
                     Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
                 })? {
                     let (raw, delivered) = row?;

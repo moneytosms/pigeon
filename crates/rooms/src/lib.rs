@@ -91,4 +91,6 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
     Ok(data)
 }
 #[cfg(test)]
+mod guest_tests;
+#[cfg(test)]
 mod tests;

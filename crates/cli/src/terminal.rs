@@ -14,7 +14,7 @@ use pigeon_daemon::ipc::request;
 use serde_json::{Value, json};
 use std::{
     io::{self, IsTerminal, Write},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -67,6 +67,27 @@ fn slot(width: usize, text: &str, mine: bool) -> String {
     }
 }
 
+fn request_state(row: &Value, rows: &[Value], now: u64) -> &'static str {
+    if row["kind"] != "human" || row["mine"] != true || !row["target"].is_string() {
+        return "";
+    }
+    if rows.iter().any(|r| {
+        r["room"] == row["room"]
+            && r["author"] == row["target"]
+            && r["reply_to"] == row["id"]
+            && (r["kind"] == "pigeon" || r["kind"] == "ask_status")
+    }) {
+        return "";
+    }
+    if now.saturating_sub(row["at"].as_u64().unwrap_or(now)) >= 900 {
+        " · expired"
+    } else if row["delivered"] == false {
+        ""
+    } else {
+        " · checking"
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Chat,
@@ -105,10 +126,12 @@ struct View {
     room: String,
     mode: Mode,
     rows: Vec<Value>,
+    roster: Value,
     choices: Vec<Value>,
     selected: usize,
     scroll: usize,
     draft: String,
+    now: u64,
     edit: String,
     notice: String,
     target: Option<(String, String)>,
@@ -120,10 +143,12 @@ impl View {
             room,
             mode: Mode::Chat,
             rows: Vec::new(),
+            roster: Value::Null,
             choices: Vec::new(),
             selected: 0,
             scroll: 0,
             draft: String::new(),
+            now: 0,
             edit: String::new(),
             notice: String::new(),
             target: None,
@@ -144,11 +169,55 @@ impl View {
         self.room = room;
         self.draft.clear();
         self.rows.clear();
+        self.roster = Value::Null;
         self.target = None;
     }
+    fn header(&self) -> String {
+        let name = plain(&self.roster, "name");
+        let room = if name.is_empty() {
+            clean(&self.room)
+        } else {
+            name
+        };
+        let mut title = format!("Pigeon · {room}");
+        let state = plain(&self.roster, "state");
+        if !state.is_empty() && state != "open" {
+            title.push_str(&format!(" · {state}"));
+        }
+        let n = self.roster["pending"].as_array().map_or(0, Vec::len);
+        if n > 0 {
+            title.push_str(&format!(" · F7 Join requests: {n}"));
+        }
+        title
+    }
+    fn recipient(&self, row: &Value) -> String {
+        let Some(target) = row["target"].as_str() else {
+            return String::new();
+        };
+        let name = if self.roster["mine"] == target {
+            "you"
+        } else {
+            self.roster["members"]
+                .as_array()
+                .and_then(|ms| ms.iter().find(|m| m["id"] == target))
+                .and_then(|m| m["name"].as_str())
+                .unwrap_or("former member")
+        };
+        format!(" · @{}", clean(name))
+    }
     fn refresh(&mut self) -> Result<(), String> {
+        if self.room != "local" {
+            self.roster = request(&json!({"op":"members","room":self.room}))?;
+            if self.notice == "Waiting for host approval" && self.roster["state"] != "pending" {
+                self.notice.clear();
+            }
+        }
         let data = request(&json!({"op":"tail","room":self.room,"limit":100}))?;
         self.rows = data.as_array().ok_or("unexpected timeline")?.clone();
+        self.now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
         Ok(())
     }
     fn open(&mut self, mode: Mode) -> Result<(), String> {
@@ -162,13 +231,34 @@ impl View {
                 } else {
                     "members"
                 };
+                let settings = if mode == Mode::Trust {
+                    request(&json!({"op":"ask_settings","room":self.room}))?
+                } else {
+                    Value::Null
+                };
+                if mode == Mode::Trust && settings["configured"] != true {
+                    self.notice = "Use pigeon bind to select a project first".into();
+                    return Ok(());
+                }
                 Value::Array(
                     room[key]
                         .as_array()
                         .ok_or("unavailable roster")?
                         .iter()
-                        .filter(|m| m["id"] != room["mine"])
+                        .filter(|m| {
+                            m["id"] != room["mine"] && (mode == Mode::Pending || m["guest"] != true)
+                        })
                         .cloned()
+                        .map(|mut m| {
+                            if mode == Mode::Trust {
+                                let trusted = settings["trusted"]
+                                    .as_array()
+                                    .is_some_and(|v| v.contains(&m["id"]));
+                                m["state"] =
+                                    json!(if trusted { "Trusted" } else { "Review first" });
+                            }
+                            m
+                        })
                         .collect(),
                 )
             }
@@ -230,6 +320,9 @@ impl View {
             Mode::Chat => {
                 if self.draft.trim().is_empty() {
                     return Ok(());
+                }
+                if self.target.is_some() && self.draft.len() > 1000 {
+                    return Err("Shorten your question to 1,000 bytes".into());
                 }
                 let mut req = json!({"op":"send","room":self.room,"text":self.draft});
                 if let Some((id, _)) = &self.target {
@@ -299,7 +392,13 @@ impl View {
     fn event(&mut self, event: Event) -> Result<bool, String> {
         let key = match event {
             Event::Paste(s) => {
-                self.append(&s.replace("\r\n", "\n"));
+                if self.mode == Mode::Join {
+                    // A terminal selection may include hard wraps. The daemon
+                    // still validates the complete canonical invitation.
+                    self.append(&s.split_ascii_whitespace().collect::<String>());
+                } else {
+                    self.append(&s.replace("\r\n", "\n"));
+                }
                 return Ok(true);
             }
             Event::Key(k) if k.kind == KeyEventKind::Press => k,
@@ -399,11 +498,7 @@ impl View {
             MoveTo(0, 0),
             Clear(ClearType::All),
             SetAttribute(Attribute::Bold),
-            Print(clip(
-                &format!("Pigeon · {}", clean(&self.room)),
-                width,
-                false
-            )),
+            Print(clip(&self.header(), width, false)),
             SetAttribute(Attribute::Reset)
         )?;
         let mut lines = Vec::new();
@@ -422,7 +517,12 @@ impl View {
         match self.mode {
             Mode::Chat => {
                 for row in &self.rows {
-                    wrap(&mut lines, &message(row), row["mine"] == true);
+                    let state = request_state(row, &self.rows, self.now);
+                    wrap(
+                        &mut lines,
+                        &format!("{}{}{state}", message(row), self.recipient(row)),
+                        row["mine"] == true,
+                    );
                 }
                 if let Some((_, label)) = &self.target {
                     input = format!("@{label} ");
@@ -542,8 +642,17 @@ pub fn run(room: String) -> Result<(), String> {
         if Instant::now() >= timer {
             if view.mode == Mode::Chat {
                 let before = view.rows.clone();
+                let old_roster = view.roster.clone();
+                let now = view.now;
                 match view.refresh() {
-                    Ok(()) => dirty |= view.rows != before,
+                    Ok(()) => {
+                        dirty |= view.roster != old_roster
+                            || view.rows != before
+                            || view.rows.iter().any(|row| {
+                                request_state(row, &view.rows, now)
+                                    != request_state(row, &view.rows, view.now)
+                            })
+                    }
                     Err(e) => {
                         view.notice = e;
                         dirty = true;
@@ -578,6 +687,35 @@ pub fn run(room: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_recipient_can_complete_an_ask() {
+        let q = json!({"id":"q","room":"r","mine":true,"at":10,"kind":"human","target":"a"});
+        let mut r =
+            json!({"reply_to":"q","room":"r","author":"b","kind":"ask_status","text":"declined"});
+        assert_eq!(
+            request_state(&q, std::slice::from_ref(&r), 909),
+            " · checking"
+        );
+        assert_eq!(request_state(&q, &[], 910), " · expired");
+        r["author"] = json!("a");
+        assert_eq!(request_state(&q, std::slice::from_ref(&r), 910), "");
+        assert!(message(&r).contains("request status: declined"));
+        r["kind"] = json!("pigeon");
+        assert_eq!(request_state(&q, &[r], 910), "");
+    }
+    #[test]
+    fn distinguish_asks_from_plain_messages_and_unwrap_invites() {
+        let mut view = View::new("room".into());
+        view.roster = json!({"name":"Sprint","state":"open","mine":"x","members":[{"id":"y","name":"Ash"}],"pending":[{}]});
+        assert_eq!(view.header(), "Pigeon · Sprint · F7 Join requests: 1");
+        assert_eq!(view.recipient(&json!({"target":"x"})), " · @you");
+        assert_eq!(view.recipient(&json!({"target":"y"})), " · @Ash");
+        assert_eq!(view.recipient(&json!({"text":"@Ash"})), "");
+        view.reset(Mode::Join);
+        view.event(Event::Paste("https://exam\r\nple.test/#token\n".into()))
+            .unwrap();
+        assert_eq!(view.edit, "https://example.test/#token");
+    }
     #[test]
     fn sides_and_controls() {
         assert_eq!(slot(9, "Hi", true), "       Hi");

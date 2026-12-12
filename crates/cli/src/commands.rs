@@ -11,6 +11,7 @@ const HELP: &str = r#"pigeon [--json] COMMAND
 
   daemon start | status | stop       Manage your local daemon
   tui [--room ID]                    Terminal chat (F1 for keyboard help)
+  web                                Open the local browser UI (desktop package)
   name NAME                          Set your public display name
   send [--room ID] TEXT              Default: local room
   tail [--room ID] [--limit N] [--follow]
@@ -25,6 +26,7 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   approve | decline | remove --room ID MEMBER_ID
   send --room ID --target MEMBER_ID QUESTION
   bind --room ID --provider ID --project PATH
+  settings --room ID                 Show binding, trust and pause state
   inbox | log [--room ID]            Private requests or sent log
   review REQUEST_ID prepare|decline | review REQUEST_ID approve [EDITED_TEXT]
   trust --room ID MEMBER_ID on|off
@@ -47,7 +49,9 @@ pub fn message(m: &Value) -> String {
     } else {
         m["name"].as_str().unwrap_or("?")
     };
-    let label = if m["kind"] == "pigeon" {
+    let label = if m["kind"] == "ask_status" {
+        " · request status"
+    } else if m["kind"] == "pigeon" {
         " · pigeon"
     } else {
         ""
@@ -80,7 +84,10 @@ fn print_data(data: &Value, machine: bool) -> io::Result<()> {
     out.flush()
 }
 fn print_item(out: &mut impl Write, item: &Value) -> io::Result<()> {
-    if let Some(text) = item["answer"].as_str() {
+    if let Some(text) = item["answer"]
+        .as_str()
+        .filter(|_| item["question"].is_null())
+    {
         writeln!(out, "{}", clean(text))
     } else if item["event"] == "message" {
         writeln!(out, "{}", message(&item["message"]))
@@ -96,6 +103,7 @@ enum Action {
     Help,
     Start,
     Serve,
+    Web,
     Tui(String),
     Request(Value, bool),
 }
@@ -151,6 +159,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
                     .to_owned(),
             ));
         }
+        ["web"] if opts.is_empty() => return Ok(Action::Web),
         ["daemon", "run"] if opts.is_empty() => return Ok(Action::Serve),
         ["daemon", "start"] if opts.is_empty() => return Ok(Action::Start),
         ["daemon", op @ ("status" | "stop")]
@@ -165,6 +174,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         ["join", link] => json!({"op":"join","link":link}),
         [op @ ("approve" | "decline" | "remove"), member] => json!({"op":op,"member":member}),
         ["bind"] => json!({"op":"ask_binding"}),
+        ["settings"] => json!({"op":"ask_settings"}),
         ["inbox"] => json!({"op":"ask_inbox"}),
         ["log"] => json!({"op":"ask_log"}),
         ["review", id, d @ ("prepare" | "approve" | "decline")] => {
@@ -184,7 +194,9 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         "send" => (&[], &["room", "target"]),
         "tail" => (&[], &["room", "limit"]),
         "invite" => (&[], &["room", "name"]),
-        "members" | "approve" | "decline" | "remove" | "ask_trust" => (&["room"], &[]),
+        "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" => {
+            (&["room"], &[])
+        }
         "ask_inbox" | "ask_log" => (&[], &["room"]),
         "ask_binding" => (&["room", "provider", "project"], &[]),
         "ask" => (&["provider", "project"], &["request_id"]),
@@ -239,6 +251,10 @@ fn run(action: Action, machine: bool) -> Result<(), String> {
             }
         }
         Action::Tui(room) => super::terminal::run(room),
+        Action::Web => {
+            ensure()?;
+            pigeon_daemon::web::serve()
+        }
         Action::Serve => ipc::serve(),
         Action::Start => {
             ensure()?;
@@ -290,7 +306,7 @@ pub fn main(mut args: Vec<String>) -> ExitCode {
     }
     let machine = machine.is_some();
     let outcome = match parse(&args) {
-        Ok(Action::Tui(_) | Action::Serve) if machine => {
+        Ok(Action::Tui(_) | Action::Serve | Action::Web) if machine => {
             Err((2, "this command is interactive".to_string()))
         }
         Ok(action) => run(action, machine).map_err(|reason| (1, reason)),
@@ -336,6 +352,15 @@ mod tests {
         assert!(req(&["tail", "--limit", "10000"]).is_err());
         assert!(req(&["review", "id", "decline", "message"]).is_err());
         assert!(req(&["bind", "--room", "abc"]).is_err());
+        assert_eq!(req(&["web"]), Ok(Action::Web));
+        assert!(req(&["settings"]).is_err());
+        assert_eq!(
+            req(&["settings", "--room", "abc"]),
+            Ok(Action::Request(
+                json!({"op":"ask_settings","room":"abc"}),
+                false
+            ))
+        );
     }
     #[test]
     fn render_inert() {

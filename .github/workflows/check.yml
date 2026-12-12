@@ -51,7 +51,7 @@ jobs:
 
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -68,13 +68,21 @@ jobs:
           CHROMIUM="$(command -v google-chrome)"
           test -x "$CHROMIUM"
           "$CHROMIUM" --version
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/preview.mjs
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/guide-smoke.mjs
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/brand-smoke.mjs
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/paired.mjs
+          export CHROMIUM
           pnpm build:web
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/web.mjs
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/provider-guide-smoke.mjs
+          cargo build --locked -p pigeon-cli
+          node apps/desktop/tests/workspace-e2e.mjs
+          node apps/desktop/tests/web.mjs
+          node apps/desktop/tests/owner-boundaries.mjs
+          node apps/desktop/tests/brand-smoke.mjs
+          # Retain paired and snapshot security checks while those explicit modes exist.
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/paired.mjs
+          node --input-type=module -e '
+            process.stdout.write(JSON.stringify({
+              version: 1, channel: "general", expires: Math.floor(Date.now()/1000) + 120,
+              messages: ["A 🕊", "<img src=https://example.invalid/>", "z".repeat(3000)]
+            }))' | node apps/desktop/tests/snapshot-smoke.cjs
+          # Legacy guest protocol pending the independent-network migration gate.
           node --test scripts/live-server.test.mjs apps/desktop/tests/hosted-live.mjs
           pnpm build:live
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/live-ui.mjs

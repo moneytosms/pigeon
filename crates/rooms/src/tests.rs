@@ -186,3 +186,68 @@ fn late_replies_to_a_removed_asker_are_held_without_blocking_chat() {
     assert_eq!(tail(&mut h, &room)[1]["text"], "still here");
     assert_eq!(tail(&mut h, &room).as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn ask_13_terminal_receipts_are_signed_bounded_and_asker_only() {
+    let (mut host, mut asker, mut responder, mut observer) =
+        (peer("Mina"), peer("Sam"), peer("Jo"), peer("Jo"));
+    let room = local(&mut host, json!({"op":"invite"}))["room"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    invite(&mut host, &mut asker, &room);
+    invite(&mut host, &mut responder, &room);
+    invite(&mut host, &mut observer, &room);
+    exchange(&mut host, &mut asker, &room);
+    let q = local(
+        &mut asker,
+        json!({"op":"send","room":room,"target":responder.me,"text":"Which test?"}),
+    );
+    for c in [&mut asker, &mut responder, &mut observer] {
+        exchange(&mut host, c, &room);
+    }
+    let mut receipt =
+        json!({"op":"send","room":room,"kind":"ask_status","text":"declined","reply_to":q["id"]});
+    assert!(observer.local(&receipt, 0).is_err());
+    receipt["text"] = json!("arbitrary provider detail");
+    assert!(responder.local(&receipt, 0).is_err());
+    receipt["text"] = json!("failed");
+    let original = local(&mut responder, receipt.clone());
+    assert_eq!(local(&mut responder, receipt.clone())["id"], original["id"]);
+    receipt["text"] = json!("declined");
+    assert!(responder.local(&receipt, 0).is_err());
+    // A guest cannot elevate a human account into a provider.
+    let mut guest_req = responder.sync_request(&room).unwrap();
+    guest_req.guest = true;
+    host.db
+        .execute("UPDATE members SET guest=1 WHERE device=?", [&responder.me])
+        .unwrap();
+    assert!(host.accept(&responder.me, guest_req).is_err());
+    host.db
+        .execute("UPDATE members SET guest=0 WHERE device=?", [&responder.me])
+        .unwrap();
+    let _lost_ack = host
+        .accept(&responder.me, responder.sync_request(&room).unwrap())
+        .unwrap();
+    exchange(&mut host, &mut responder, &room);
+    local(&mut host, json!({"op":"send","room":room,"text":"public"}));
+    for c in [&mut asker, &mut responder, &mut observer] {
+        exchange(&mut host, c, &room);
+    }
+    let answers = tail(&mut asker, &room);
+    assert_eq!(answers[1]["kind"], "ask_status");
+    assert_eq!(answers[1]["author"], responder.me);
+    assert_eq!(answers[1]["reply_to"], q["id"]);
+    assert_eq!(answers[1]["text"], "failed");
+    assert_eq!(answers[2]["text"], "public");
+    for c in [&mut host, &mut responder, &mut observer] {
+        let public = tail(c, &room);
+        assert_eq!(public.as_array().unwrap().len(), 2);
+        assert_eq!(public[1]["text"], "public");
+    }
+    let leaked: u64 = observer
+        .db
+        .query_row("SELECT COUNT(*) FROM private_receipts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(leaked, 0);
+}

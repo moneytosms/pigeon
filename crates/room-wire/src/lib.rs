@@ -121,6 +121,11 @@ impl Message {
                             .as_ref()
                             .is_none_or(|t| t != &self.author && key(t).is_some())
                 }
+                "ask_status" => {
+                    matches!(self.text.as_str(), "declined" | "failed")
+                        && self.target.is_none()
+                        && self.reply_to.as_ref().is_some_and(|id| valid_id(id, 32))
+                }
                 "pigeon" => {
                     self.target.is_none()
                         && self.reply_to.as_ref().is_some_and(|id| valid_id(id, 32))

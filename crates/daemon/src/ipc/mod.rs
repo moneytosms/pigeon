@@ -1,6 +1,8 @@
 //! Owner-only newline-delimited JSON on a private Unix domain socket.
 //! No peer frame is ever passed into this dispatcher.
 mod client;
+#[cfg(test)]
+mod tests;
 use client::{MAX_REQUEST, MAX_RESPONSE, frame, home_path, read_frame, socket_path, verified_home};
 pub use client::{ensure, request, subscribe};
 use pigeon_store::{OwnerNote, Store};
@@ -22,6 +24,9 @@ use std::{
 };
 
 type Out<T> = Result<T, String>;
+pub(crate) fn web_socket() -> Out<PathBuf> {
+    socket_path()
+}
 struct Server {
     home: PathBuf,
     db: Mutex<Store>,
@@ -82,6 +87,9 @@ impl Server {
         Ok(json!({"pid":std::process::id(),"name":self.store()?.owner_name().map_err(storage)?}))
     }
     fn dispatch(&self, req: &Value) -> Out<Value> {
+        if self.stop.load(Ordering::SeqCst) {
+            return Err("stopping".into());
+        }
         if [
             "kind",
             "reply_to",
@@ -241,6 +249,14 @@ impl Server {
             return;
         }
         let result = match read_frame(&mut BufReader::new(&s), MAX_REQUEST) {
+            Ok(req)
+                if req["op"] == "web_start" && req.as_object().is_some_and(|v| v.len() == 1) =>
+            {
+                if let Err(e) = crate::web::owner(&mut s, &self.stop) {
+                    let _ = reply(&mut s, Err(e));
+                }
+                return;
+            }
             Ok(req) if req["op"] == "subscribe" => {
                 if let Err(e) = self.stream(&mut s, &req) {
                     let _ = reply(&mut s, Err(e));

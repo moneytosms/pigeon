@@ -53,6 +53,8 @@ struct Entry {
     answer: Option<String>,
     automatic: bool,
     owner_prepared: bool,
+    #[serde(default)]
+    receipt_queued: bool,
     auto_epoch: u64,
 }
 #[derive(Default, Deserialize, Serialize)]
@@ -259,6 +261,7 @@ pub fn enqueue_verified(
                 answer: None,
                 automatic: false,
                 owner_prepared: false,
+                receipt_queued: false,
                 auto_epoch: s.auto_epoch,
             },
         );
@@ -614,6 +617,43 @@ fn send_reply(home: &Path, reply: Reply<'_>) -> Result<(), String> {
     Ok(())
 }
 
+/// The only negative response to an asker is a signed closed-enum receipt.
+/// Do not serialize a queue entry, project, prompt or provider error into chat.
+/// Enqueue in the durable outbox before marking it here. The outbox deduplicates
+/// by question across a crash in between. Skip expired and revoked requests.
+fn flush_receipts(
+    home: &Path,
+    mut enqueue: impl FnMut(&Value) -> Result<(), String>,
+) -> Result<(), String> {
+    let pending = transaction(home, |s| {
+        let mut pending = Vec::new();
+        for (id, entry) in &s.queue {
+            if entry.receipt_queued || !fresh(entry.time, clock()) {
+                continue;
+            }
+            let status = match entry.phase {
+                Phase::Declined => "declined",
+                Phase::Failed => "failed",
+                _ => continue,
+            };
+            pending.push(json!({"op":"send","room":entry.room,"reply_to":id,
+                "kind":"ask_status","text":status}));
+        }
+        Ok(pending)
+    })?;
+    for req in pending {
+        if enqueue(&req).is_ok() {
+            transaction(home, |s| {
+                if let Some(entry) = s.queue.get_mut(raw(&req, "reply_to")?) {
+                    entry.receipt_queued = true;
+                }
+                Ok(())
+            })?;
+        }
+    }
+    Ok(())
+}
+
 /// Run room observation and provider work outside the IPC request threads.
 pub(crate) fn start(home: PathBuf) {
     // Never automatically replay a provider invocation after a daemon restart.
@@ -633,6 +673,7 @@ pub(crate) fn start(home: PathBuf) {
             let rooms = transaction(&home, |s| Ok(s.rooms.keys().cloned().collect::<Vec<_>>()))
                 .unwrap_or_default();
             if !rooms.is_empty() {
+                let _ = flush_receipts(&home, |req| crate::ipc::rooms(&home, req).map(|_| ()));
                 if probed.is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(20)) {
                     automatic = known
                         .iter()
@@ -860,6 +901,51 @@ mod tests {
             );
         }
         assert!(!enqueue_verified(&home, ID, ROOM, PEER, "One more?", clock()).unwrap());
+    }
+
+    #[test]
+    fn ask_13_receipts_retry_without_disclosing_drafts_or_error_details() {
+        for status in ["declined", "failed"] {
+            let temp = tempfile::tempdir().unwrap();
+            let home = temp.path().canonicalize().unwrap();
+            bind(&home, ROOM);
+            if status == "declined" {
+                queue(&home, "Draft with confidential content", false);
+                flush_receipts(&home, |_| panic!("review is not terminal")).unwrap();
+                request(
+                    &home,
+                    &json!({"op":"ask_review","request_id":ID,"decision":"decline"}),
+                )
+                .unwrap();
+            } else {
+                assert!(enqueue_verified(&home, ID, ROOM, PEER, "Which test?", clock()).unwrap());
+                request(
+                    &home,
+                    &json!({"op":"ask_review","request_id":ID,"decision":"prepare"}),
+                )
+                .unwrap();
+                assert!(next(&home, &[]).unwrap().is_some());
+                finish(&home, ID, Err(()), false).unwrap();
+            }
+            let mut calls = 0;
+            for attempt in 1..=3 {
+                flush_receipts(&home, |req| {
+                    calls += 1;
+                    assert_eq!(
+                        *req,
+                        json!({"op":"send","room":ROOM,"reply_to":ID,
+                        "kind":"ask_status","text":status})
+                    );
+                    if attempt == 1 {
+                        Err("offline".into())
+                    } else {
+                        Ok(())
+                    }
+                })
+                .unwrap();
+            }
+            assert_eq!(calls, 2);
+        }
     }
 
     #[test]

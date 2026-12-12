@@ -1,4 +1,4 @@
-// Exercise the same static output at both a domain root and project subpath.
+// A static copy with no owner capability must not show data or contact the API.
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -52,7 +52,7 @@ try {
         return route.abort();
       });
       await page.addInitScript(() => {
-        // A static host cannot switch the sample UI into a native session.
+        // A static host cannot switch the owner UI into a native session.
         Object.defineProperty(window, "__TAURI_INTERNALS__", {
           get() {
             throw Error("Browser touched native API");
@@ -61,8 +61,9 @@ try {
         window.__PIGEON_PAIRED__ = true;
         window.__PIGEON_SNAPSHOT__ = "not a snapshot";
       });
-      await page.goto(url);
-      await page.getByText(/Browser demo · No peers/).waitFor();
+      await page.goto(url + "#malformed");
+      await page.getByText("Pigeon is offline").waitFor();
+      assert.equal(page.url(), url, "remove fragments before rendering");
       assert.equal(
         await page.locator('link[rel="icon"]').evaluate((el) => el.href),
         url + "pigeon.svg",
@@ -70,28 +71,21 @@ try {
       if (base !== "/")
         await page.setViewportSize({ width: 1280, height: 600 });
       await page.waitForFunction(() => {
-        const parts = document.querySelectorAll(".rail .carrier use");
+        const parts = document.querySelectorAll(".entry-screen .carrier use");
         return (
           parts.length === 5 &&
           [...parts].every((part) => part.getBBox().width > 0)
         );
       });
-      const draft = page.locator("#draft");
-      await draft.pressSequentially("static sample :wave:");
-      await draft.press("Shift+Enter");
-      await draft.pressSequentially("line two");
-      assert.equal(await draft.inputValue(), "static sample 👋\nline two");
-      await draft.press("Enter");
-      await page.getByText("static sample 👋", { exact: false }).waitFor();
+      assert.equal(await page.locator("article, textarea, input").count(), 0);
+      await page.getByRole("button", { name: "Retry" }).click();
       await page.reload();
-      await draft.waitFor();
-      assert.equal(
-        await page.getByText("static sample 👋", { exact: false }).count(),
-        0,
-      );
+      await page.getByText("Pigeon is offline").waitFor();
+      assert.equal(await page.locator("article, textarea, input").count(), 0);
+      assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
       assert.deepEqual(errors, []);
       await page.close();
-      console.log("Static browser demo passed:", base);
+      console.log("Owner web without authorization stays offline:", base);
     } finally {
       await server.close();
     }

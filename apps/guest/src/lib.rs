@@ -1,0 +1,188 @@
+//! Relay-only, non-hosting participant. No account, daemon, or provider access.
+#![forbid(unsafe_code)]
+use iroh::{
+    Endpoint, EndpointAddr, EndpointId, RelayMode, SecretKey, TransportAddr,
+    endpoint::{Connection, presets},
+};
+use n0_future::time::timeout;
+use pigeon_room_wire::*;
+use std::time::Duration;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct Guest {
+    invite: Invite,
+    name: String,
+    signer: SigningKey,
+    me: String,
+    peer: EndpointId,
+    ep: Option<Endpoint>,
+    conn: Option<Connection>,
+    relay: usize,
+    after: u64,
+    open: bool,
+    pending: Option<Signed>,
+}
+
+#[wasm_bindgen]
+impl Guest {
+    #[wasm_bindgen(constructor)]
+    pub fn new(link: &str, name: String, seed: &[u8]) -> Result<Guest, JsValue> {
+        let invite = Invite::parse(link).ok_or("Invalid or incomplete invitation.")?;
+        let peer = EndpointId::from_bytes(&key(&invite.host).ok_or("Invalid host.")?)
+            .map_err(|_| "Invalid host.")?;
+        let relay = usize::from(invite.relay);
+        if !valid_name(&name) {
+            return Err("Choose a name with 1 to 40 visible characters.".into());
+        }
+        let signer =
+            SigningKey::from_bytes(seed.try_into().map_err(|_| "Invalid browser identity.")?);
+        let me = hex(&signer.verifying_key().to_bytes());
+        Ok(Self {
+            invite,
+            name,
+            signer,
+            me,
+            peer,
+            ep: None,
+            conn: None,
+            relay,
+            after: 0,
+            open: false,
+            pending: None,
+        })
+    }
+    pub fn id(&self) -> String {
+        self.me.clone()
+    }
+    /// Quiescent callers may queue a single human message. Never accept an
+    /// author, event type or reply grant from JavaScript.
+    pub fn enqueue(&mut self, text: String, target: Option<String>) -> Result<(), JsValue> {
+        if !self.open || self.pending.is_some() {
+            return Err("Wait for the room to reconnect.".into());
+        }
+        let mut id = [0; 16];
+        getrandom::fill(&mut id).map_err(|_| "Cannot create a message ID.")?;
+        let message = Message {
+            room: self.invite.room.clone(),
+            id: hex(&id),
+            author: self.me.clone(),
+            name: self.name.clone(),
+            kind: "human".into(),
+            at: (js_sys::Date::now() / 1000.) as u64,
+            text,
+            target,
+            reply_to: None,
+        };
+        self.pending = Some(
+            message
+                .sign(&self.signer)
+                .ok_or("Check the recipient, line count and message length.")?,
+        );
+        Ok(())
+    }
+    /// A retry sends exactly the same signed event and cursor. Neither a
+    /// timeout nor a partial read is a delivery receipt.
+    pub async fn poll(&mut self) -> Result<String, JsValue> {
+        let response = match timeout(Duration::from_secs(15), self.exchange()).await {
+            Ok(Ok(r)) => r,
+            _ => {
+                self.conn = None;
+                self.relay = (self.relay + 1) % RELAYS.len();
+                return Err("Unable to reach the host.".into());
+            }
+        };
+        match &response {
+            Response::Open {
+                members,
+                events,
+                accepted,
+                ..
+            } => {
+                if !members.iter().any(|m| m.id == self.me && m.guest)
+                    || accepted.as_ref() != self.pending.as_ref().map(|p| &p.message.id)
+                {
+                    return Err("Unexpected host receipt.".into());
+                }
+                self.open = true;
+                self.pending = None;
+                if let Some((last, _)) = events.last() {
+                    self.after = *last;
+                }
+            }
+            Response::Rejected { id } => {
+                if self.pending.as_ref().is_none_or(|p| p.message.id != *id) {
+                    return Err("Unexpected host receipt.".into());
+                }
+                self.pending = None;
+            }
+            Response::Declined | Response::Removed => {
+                self.open = false;
+                self.pending = None;
+                self.conn = None;
+                self.ep = None;
+            }
+            Response::Pending => {
+                self.open = false;
+            }
+        }
+        serde_json::to_string(&response).map_err(|_| "Invalid response.".into())
+    }
+}
+
+impl Guest {
+    async fn exchange(&mut self) -> Result<Response, ()> {
+        if self.ep.is_none() {
+            // The browser has no UDP listener. Do not rely on DNS discovery,
+            // direct addresses or a relay URL supplied by the invitation.
+            self.ep = Some(
+                Endpoint::builder(presets::Minimal)
+                    .clear_address_lookup()
+                    .relay_mode(RelayMode::Default)
+                    .min_relay_protocol_version(iroh::RelayProtocolVersion::V3)
+                    .secret_key(SecretKey::from_bytes(&self.signer.to_bytes()))
+                    .alpns(vec![ALPN.to_vec()])
+                    .bind()
+                    .await
+                    .map_err(|_| ())?,
+            );
+        }
+        if self.conn.is_none() {
+            let relay = RELAYS[self.relay].parse().map_err(|_| ())?;
+            let dest = EndpointAddr::from_parts(self.peer, [TransportAddr::Relay(relay)]);
+            self.conn = Some(
+                self.ep
+                    .as_ref()
+                    .ok_or(())?
+                    .connect(dest, ALPN)
+                    .await
+                    .map_err(|_| ())?,
+            );
+        }
+        let conn = self.conn.as_ref().ok_or(())?;
+        if conn.remote_id() != self.peer || conn.alpn() != ALPN {
+            return Err(());
+        }
+        let request = Request {
+            room: self.invite.room.clone(),
+            name: self.name.clone(),
+            guest: true,
+            nonce: (!self.open).then(|| self.invite.nonce.clone()),
+            after: self.after,
+            post: self.pending.clone(),
+        };
+        let packet = serde_json::to_vec(&request).map_err(|_| ())?;
+        if packet.len() > MAX_REQUEST {
+            return Err(());
+        }
+        let (mut tx, mut rx) = conn.open_bi().await.map_err(|_| ())?;
+        tx.write_all(&packet).await.map_err(|_| ())?;
+        tx.finish().map_err(|_| ())?;
+        let bytes = rx.read_to_end(MAX_RESPONSE).await.map_err(|_| ())?;
+        let reply: Response = serde_json::from_slice(&bytes).map_err(|_| ())?;
+        if !reply.verify(&self.invite.room, &self.invite.host, &self.me, self.after) {
+            return Err(());
+        }
+        Ok(reply)
+    }
+}

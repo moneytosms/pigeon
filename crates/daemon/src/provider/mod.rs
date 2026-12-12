@@ -11,7 +11,12 @@ use std::{
     },
 };
 
+mod agy;
+mod claude;
+mod codex;
 mod fake;
+mod guard;
+mod opencode;
 #[derive(Debug, Serialize, Clone)]
 pub struct Readiness {
     pub id: String,
@@ -43,7 +48,12 @@ pub trait Provider: Send + Sync {
 }
 
 fn adapters() -> Vec<(&'static str, &'static dyn Provider)> {
-    let mut all = Vec::<(&str, &dyn Provider)>::new();
+    let mut all: Vec<(&str, &dyn Provider)> = vec![
+        ("claude", &claude::Adapter),
+        ("codex", &codex::Adapter),
+        ("opencode", &opencode::Adapter),
+        ("agy", &agy::Adapter),
+    ];
     if std::env::var_os("PIGEON_TEST_PROVIDER").as_deref() == Some(std::ffi::OsStr::new("1")) {
         all.push(("fake", &fake::Adapter));
     }

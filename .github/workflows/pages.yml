@@ -1,10 +1,10 @@
 name: Pigeon launch site
 on:
   pull_request:
-    paths: ['site/**', 'launch-film/**', 'scripts/check-launch-site.py', 'scripts/build-launch-site.sh', '.github/workflows/pages.yml']
+    paths: ['site/**', 'apps/guest/**', 'crates/core/**', 'crates/room-wire/**', 'scripts/build-guest.sh', 'apps/desktop/tests/guest-boundaries.mjs', 'launch-film/**', 'scripts/check-launch-site.py', 'scripts/build-launch-site.sh', '.github/workflows/pages.yml']
   push:
     branches: [main]
-    paths: ['site/**', 'launch-film/**', 'scripts/check-launch-site.py', 'scripts/build-launch-site.sh', '.github/workflows/pages.yml']
+    paths: ['site/**', 'apps/guest/**', 'crates/core/**', 'crates/room-wire/**', 'scripts/build-guest.sh', 'apps/desktop/tests/guest-boundaries.mjs', 'launch-film/**', 'scripts/check-launch-site.py', 'scripts/build-launch-site.sh', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -13,11 +13,25 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Build relay-only browser guest
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install --locked --version 0.2.130 --bin wasm-bindgen wasm-bindgen-cli
+          sh scripts/build-guest.sh
+      - name: Check guest initialization and private invitation handling
+        run: |
+          npm install -g --ignore-scripts pnpm@11.25.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          CHROMIUM="$(command -v google-chrome)" node apps/desktop/tests/guest-boundaries.mjs
       - name: Install launch film renderer
         run: |
           sudo apt-get update

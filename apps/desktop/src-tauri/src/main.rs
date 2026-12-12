@@ -7,6 +7,8 @@ mod paired;
 mod paired_grant;
 #[cfg(unix)]
 mod snapshot;
+#[cfg(unix)]
+mod workspace;
 
 use tauri::webview::{NewWindowResponse, PermissionResponse};
 use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
@@ -71,6 +73,16 @@ fn main() {
         }
     };
     let app = tauri::Builder::default();
+    #[cfg(unix)]
+    let use_workspace = !pair_mode && display.is_none();
+    #[cfg(not(unix))]
+    let use_workspace = false;
+    #[cfg(unix)]
+    let app = if use_workspace {
+        app.invoke_handler(tauri::generate_handler![workspace::workspace])
+    } else {
+        app
+    };
     #[cfg(all(any(unix, windows), feature = "paired"))]
     let relayed = paired.as_ref().is_some_and(paired::Bridge::relayed);
     #[cfg(all(any(unix, windows), feature = "paired"))]
@@ -82,10 +94,16 @@ fn main() {
     };
     app
         .setup(move |app| {
-            let label = if pair_mode { "paired" } else { "main" };
+            let label = if pair_mode { "paired" } else if use_workspace { "workspace" } else { "main" };
+            #[cfg(unix)]
+            if use_workspace {
+                use tauri::Manager;
+                app.add_capability(tauri::ipc::CapabilityBuilder::new("workspace-local")
+                    .webview("workspace").permission("allow-workspace"))?;
+            }
             let builder =
                 WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
-                    .title("Pigeon · Local preview")
+                    .title("Pigeon")
                     .inner_size(1300.0, 820.0)
                     .min_inner_size(680.0, 480.0)
                     .use_https_scheme(cfg!(windows))

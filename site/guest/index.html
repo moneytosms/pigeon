@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://*.relay.n0.iroh.link. wss://*.relay.n0.iroh.link https://*.relay.n0.iroh.link. https://*.relay.n0.iroh.link; object-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Join as a guest · Pigeon</title>
+  <link rel="stylesheet" href="../assets/paper.css">
+  <link rel="stylesheet" href="guest.css">
+  <script type="module" src="guest.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand"><img alt="" width="45" height="45" src="../assets/pigeon.svg"> Pigeon</span>
+      <button id="leave" type="button" hidden>Disconnect</button>
+    </header>
+    <section id="welcome">
+      <span class="edition">Browser guest</span>
+      <h1>Join the <em>room.</em></h1>
+      <p>Chat with the team or ask a teammate’s Pigeon. You won’t run an agent here.</p>
+      <form id="join" hidden>
+        <label for="name">Your display name</label>
+        <div class="row"><input id="name" maxlength="40" autocomplete="off" required>
+          <button class="button">Ask to join</button></div>
+      </form>
+      <p class="privacy">Traffic is encrypted between your browser and the room host through an Iroh relay. The host and approved members can read messages. Your identity lasts only while this tab’s session storage is kept.</p>
+    </section>
+    <section id="conversation" hidden>
+      <h2 id="room"></h2>
+      <p id="people"></p>
+      <ol id="messages" role="log" aria-label="Room messages"></ol>
+      <form id="compose">
+        <label for="recipient">Send to the room</label>
+        <select id="recipient" aria-label="Optionally ask a teammate’s Pigeon"></select>
+        <div class="row"><textarea id="text" rows="2" maxlength="4096" required placeholder="Message the room" aria-label="Message"></textarea>
+          <button id="send" class="button">Send</button></div>
+      </form>
+    </section>
+    <p id="status" role="status">Open the full invite from your host.</p>
+    <noscript>JavaScript and WebAssembly are required to join.</noscript>
+  </main>
+</body>
+</html>

@@ -103,7 +103,26 @@ fn receive(input: &mut impl BufRead) -> Result<Value, String> {
 }
 
 pub fn request(req: &Value) -> Result<Value, String> {
-    receive(&mut open(req)?)
+    if req["op"] != "stop" {
+        return receive(&mut open(req)?);
+    }
+    // The stop acknowledgement arrives before other clients have drained.
+    // Wait for this socket to be retired so an immediate restart never
+    // accidentally reuses the previous process. A successor is not ours to stop.
+    let path = socket_path()?;
+    let before = fs::symlink_metadata(&path).map_err(|_| "unavailable")?;
+    let response = receive(&mut open(req)?)?;
+    let until = Instant::now() + Duration::from_secs(6);
+    loop {
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(response),
+            Ok(now) if (now.dev(), now.ino()) != (before.dev(), before.ino()) => {
+                return Ok(response);
+            }
+            _ if Instant::now() >= until => return Err("stop_timeout".into()),
+            _ => thread::sleep(Duration::from_millis(25)),
+        }
+    }
 }
 
 pub fn subscribe(room: &str) -> Result<impl Iterator<Item = Result<Value, String>>, String> {

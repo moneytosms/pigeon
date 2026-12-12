@@ -3785,6 +3785,7 @@ dependencies = [
  "ico",
  "pigeon-iroh-proof",
  "pigeon-snapshot",
+ "rustix",
  "serde",
  "serde_json",
  "tauri",

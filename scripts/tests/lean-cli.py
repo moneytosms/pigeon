@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import socket
 import stat
 import struct
 import subprocess
@@ -22,6 +23,30 @@ def invoke(*args, expected=0):
     message = json.loads(p.stderr if expected else p.stdout)
     assert message["ok"] == (not expected)
     return message.get("data")
+
+
+def check_subscription():
+    """Attach before sending; make sure follow-up frames are live, not snapshots."""
+    path = str(Path(env["PIGEON_HOME"]) / "daemon.sock")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(5)
+        sock.connect(path)
+        sock.sendall(b'{"op":"subscribe","room":"local"}\n')
+        with sock.makefile("rb") as reader:
+            def event():
+                frame = json.loads(reader.readline(8192))
+                assert frame["ok"], frame
+                return frame["data"]
+
+            ready = event()
+            assert ready["event"] == "status" and ready["state"] == "running"
+            assert ready["name"] == "Mira"
+            invoke("name", "Jo")
+            changed = event()
+            assert changed["event"] == "status" and changed["name"] == "Jo"
+            sent = invoke("send", "one line\nand another")
+            assert event() == {"event": "message", "message": sent}
+    invoke("name", "Mira")
 
 
 def connect_tui():
@@ -64,6 +89,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as temp_home:
         assert invoke("daemon", "start")["pid"] == start["pid"]
         assert stat.S_IMODE(Path(env["PIGEON_HOME"]).stat().st_mode) == 0o700
         assert stat.S_IMODE((Path(env["PIGEON_HOME"]) / "daemon.sock").stat().st_mode) == 0o600
+        check_subscription()
         invoke("send", "from CLI")
         assert invoke("tail", "--limit", "1")[0]["text"] == "from CLI"
         assert invoke("ask", "--provider", "fake", "test")["answer"] == "[fake] test"

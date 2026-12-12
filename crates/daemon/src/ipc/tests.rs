@@ -1,0 +1,146 @@
+use super::*;
+use std::{io::Cursor, os::unix::fs::symlink, process::Command};
+
+fn open(home: &Path) -> Server {
+    Server {
+        home: home.to_owned(),
+        db: Mutex::new(Store::owner_store(home).unwrap()),
+        stop: false.into(),
+        connections: 0.into(),
+    }
+}
+
+#[test]
+fn framing_needs_a_newline_and_an_exact_bound() {
+    let payload = json!({"op":"send","text":"one\ntwo"});
+    let bytes = frame(&payload, MAX_REQUEST).unwrap();
+    let n = bytes.len();
+    assert!(frame(&payload, n - 1).is_err());
+    assert_eq!(read_frame(&mut Cursor::new(&bytes), n).unwrap(), payload);
+    assert!(read_frame(&mut Cursor::new(&bytes), n - 1).is_err());
+    assert!(read_frame(&mut Cursor::new(&bytes[..n - 1]), n).is_err());
+    assert!(read_frame(&mut Cursor::new(b"broken\n"), n).is_err());
+}
+
+#[test]
+fn single_owner_lock_rejects_links_and_public_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let locked = owner_lock(dir).unwrap().unwrap();
+    assert!(owner_lock(dir).unwrap().is_none());
+    drop(locked);
+    // A parallel subprocess can briefly inherit the CLOEXEC descriptor between
+    // fork and exec. Wait for that handoff; a persistent lock still fails.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if owner_lock(dir).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "owner lock did not release");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let lock = dir.join("daemon.lock");
+    let alias = dir.join("link");
+    fs::hard_link(&lock, &alias).unwrap();
+    assert!(owner_lock(dir).is_err());
+    fs::remove_file(&lock).unwrap();
+    symlink(&alias, &lock).unwrap();
+    assert!(owner_lock(dir).is_err());
+    fs::remove_file(&lock).unwrap();
+    fs::rename(alias, &lock).unwrap();
+    fs::set_permissions(&lock, Permissions::from_mode(0o644)).unwrap();
+    assert!(owner_lock(dir).is_err());
+}
+
+#[test]
+fn scratch_room_persists_but_cannot_impersonate_a_reply() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("state");
+    let s = open(&home);
+    for key in [
+        "author",
+        "kind",
+        "mine",
+        "reply_to",
+        "local_name",
+        "delivered",
+        "target",
+    ] {
+        let mut forged = json!({"op":"send","text":"ignored"});
+        forged[key] = json!("x");
+        assert_eq!(s.dispatch(&forged).unwrap_err(), "invalid");
+    }
+    assert!(s.dispatch(&json!({"op":"exec"})).is_err());
+    assert!(s.dispatch(&json!({"op":"profile","name":"\n"})).is_err());
+    s.store().unwrap().set_owner_name("Mina").unwrap();
+    let sent = s.dispatch(&json!({"op":"send","text":"one\ntwo"})).unwrap();
+    assert_eq!(sent["kind"], "human");
+    assert_eq!(sent["name"], "Mina");
+    drop(s);
+    let s = open(&home);
+    assert_eq!(s.dispatch(&json!({"op":"status"})).unwrap()["name"], "Mina");
+    assert_eq!(
+        s.dispatch(&json!({"op":"tail","room":"local","limit":1}))
+            .unwrap(),
+        json!([sent])
+    );
+    for limit in [json!(0), json!(101), json!(-1), json!("1")] {
+        assert!(s.dispatch(&json!({"op":"tail","limit":limit})).is_err());
+    }
+}
+
+#[test]
+fn fake_jobs_are_opt_in_and_individually_cancellable() {
+    // Isolate environment and process-wide job registry from concurrent tests.
+    if std::env::var_os("PIGEON_FIXTURE_SUBPROCESS").is_none() {
+        for enabled in ["0", "1"] {
+            let result = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "ipc::tests::fake_jobs_are_opt_in_and_individually_cancellable",
+                ])
+                .env("PIGEON_FIXTURE_SUBPROCESS", "1")
+                .env("PIGEON_TEST_PROVIDER", enabled)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{} {}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+        }
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let s = open(&tmp.path().join("state"));
+    let ask = json!({"op":"ask","provider":"fake","question":"test"});
+    if std::env::var("PIGEON_TEST_PROVIDER").unwrap() == "0" {
+        assert_eq!(s.dispatch(&ask).unwrap_err(), "provider_unavailable");
+        return;
+    }
+    assert_eq!(s.dispatch(&ask).unwrap()["answer"], "[fake] test");
+    let list = s
+        .dispatch(&json!({"op":"sessions","provider":"fake"}))
+        .unwrap();
+    let query =
+        json!({"op":"query","provider":"fake","session_id":list[0]["id"],"question":"read"});
+    assert_eq!(s.dispatch(&query).unwrap()["answer"], "[fake] read");
+    let cancel = json!({"op":"cancel","request_id":"slow"});
+    thread::scope(|scope| {
+        let slow = scope.spawn(|| {
+            s.dispatch(&json!({"op":"ask","provider":"fake","request_id":"slow","question":"wait"}))
+        });
+        let until = Instant::now() + Duration::from_secs(1);
+        while s.dispatch(&cancel).is_err() {
+            assert!(Instant::now() < until);
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(slow.join().unwrap().unwrap_err(), "cancelled");
+    });
+    assert_eq!(s.dispatch(&cancel).unwrap_err(), "not_found");
+    assert_eq!(s.dispatch(&ask).unwrap()["answer"], "[fake] test");
+    s.dispatch(&json!({"op":"stop"})).unwrap();
+    assert_eq!(s.dispatch(&ask).unwrap_err(), "stopping");
+}

@@ -34,3 +34,10 @@ For Claude Code, Codex, OpenCode and Antigravity, use a new fictional project co
 | Trust and pause with contained adapter | | | | Not run |
 
 For any failure, report the scenario, expected vs observed result and sanitized versions. Do not infer that this field trial passed from CI or fixture results.
+
+For a machine-readable, redacted record, generate an empty form with
+`node scripts/milestone-field.mjs --template > field-report.json`. Enter only
+the fields defined in the form, then run
+`node scripts/milestone-field.mjs --check field-report.json "$(git rev-parse HEAD)"`.
+A complete form is an operator record, not automated proof; a reviewer still
+needs to check the field trial before tagging.
