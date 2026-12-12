@@ -59,3 +59,13 @@ cargo audit --file Cargo.lock
 cargo audit --file apps/desktop/src-tauri/Cargo.lock
 cargo audit --file spikes/iroh/Cargo.lock
 ```
+
+## Optional large-room diagnostic
+
+Run after the locked install, with a disposable browser:
+
+```sh
+CHROMIUM=/absolute/path/to/chromium node apps/desktop/tests/large-room.mjs
+```
+
+The diagnostic builds the demo in memory with its real in-tab adapter seeded to 9,970 synthetic messages, adds 30 from the keyboard, checks virtualized row count, runs 30 distinct searches and jumps to an old result. It never writes to the normal production bundle, opens a server, or uses a real room. After dropping the first five samples per operation it reports nearest-rank p50/p95, measured from the page's Enter keydown or search input to the first animation frame where the matched row intersects the scroll viewport. Compare under the same browser version, viewport and host load. This is a DOM observation, not a GPU, database, network or real-user benchmark.
