@@ -5,6 +5,13 @@ unset PIGEON_FIXTURE_GUEST
 cd "$(dirname "$0")/.."
 manifest=spikes/iroh/Cargo.toml
 cargo run --locked --manifest-path "$manifest" --bin pigeon-iroh-proof
+cases=$(cargo test --locked --manifest-path "$manifest" --bin pigeon-iroh-proof -- --ignored --list)
+printf '%s\n' "$cases" | grep -Fxq 'stalled_relay_fails_closed: test' || {
+  echo "Missing stalled relay test" >&2
+  exit 1
+}
+cargo test --locked --manifest-path "$manifest" --bin pigeon-iroh-proof \
+  stalled_relay_fails_closed -- --ignored --exact
 # libtest considers zero matches successful. Explicitly require the cases before
 # running the ignored suite. The manual stdin review lives in another target.
 run_cases() {
