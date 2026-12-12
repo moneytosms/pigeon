@@ -251,3 +251,6 @@ pub fn disclose(
         Audience::LocalOwner => Ok(receipt),
     }
 }
+
+/// Local diagnostics only. This module never unlocks provider execution.
+pub mod readiness;
