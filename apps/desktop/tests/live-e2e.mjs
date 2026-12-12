@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { createLiveServer } from "../../../scripts/live-server.mjs";
 
-const origin = "http://127.0.0.1:4317";
+let origin;
 const marker = "PigeonVisibleOnlyInChat";
 let offset = 0;
 const service = createLiveServer({ now: () => Date.now() + offset });
@@ -178,8 +178,9 @@ async function server() {
 }
 
 try {
-  service.listen(4317, "127.0.0.1");
+  service.listen(0, "127.0.0.1");
   await once(service, "listening");
+  origin = "http://127.0.0.1:" + service.address().port;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
   if (!process.argv.includes("--server-only")) await tab();
   await server();
