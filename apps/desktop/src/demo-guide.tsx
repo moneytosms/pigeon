@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Hash, AtSign, Search, SendHorizontal, ArrowRight, X } from "lucide-react";
+import { Carrier } from "./carrier.tsx";
 import "./demo-guide.css";
 
 // Illustrations are fixed examples. Never read or modify chat, drafts or snapshots.
@@ -82,7 +83,7 @@ export function DemoGuide({
       }}
     >
       <header>
-        <h2 id="guide-title">Demo guide</h2>
+        <h2 id="guide-title"><Carrier />Demo guide</h2>
         <button aria-label="Close guide" onClick={close}><X aria-hidden /></button>
       </header>
       <small id="guide-scope">Sample chat. No network or providers. Reload to reset.</small>

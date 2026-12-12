@@ -74,6 +74,10 @@ mod tests {
         assert!(!config.app.with_global_tauri);
         assert!(context.assets().get(&"index.html".into()).is_some());
 
+        let icon = context.default_window_icon().expect("native carrier icon");
+        assert_eq!((icon.width(), icon.height()), (256, 256));
+        assert_eq!(icon.rgba()[3], 0, "tile corners must be transparent");
+        assert_eq!(icon.rgba()[(128 * 256 + 128) * 4 + 3], 255);
         let security = &config.app.security;
         let [CapabilityEntry::Inlined(grant)] = security.capabilities.as_slice() else {
             panic!("expected one inline preview capability");

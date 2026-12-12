@@ -17,7 +17,7 @@ const { chromium } = require("playwright-core");
     p.on("pageerror", (e) => errors.push(e.message));
     await p.route("**/*", (route) => {
       const url = new URL(route.request().url());
-      if (url.origin === "https://fixture.invalid" && /^\/(?:index\.html|assets\/[\w-]+\.(?:js|css))$/.test(url.pathname))
+      if (url.origin === "https://fixture.invalid" && /^\/(?:index\.html|pigeon\.svg|assets\/[\w-]+\.(?:js|css))$/.test(url.pathname))
         return route.fulfill({ path: path.join(__dirname, "../dist", url.pathname) });
       errors.push(url.href);
       return route.abort();

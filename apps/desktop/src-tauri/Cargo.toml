@@ -8,7 +8,6 @@ edition = "2024"
 publish = false
 
 [build-dependencies]
-png = "=0.18.1"
 tauri-build = "=2.8.0"
 
 [dependencies]

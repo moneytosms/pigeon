@@ -4,7 +4,6 @@ import {
   CircleHelp,
   Hash,
   Users,
-  Menu,
   Pin,
   Plus,
   Search,
@@ -25,6 +24,7 @@ import {
   type ChatAdapter,
 } from "./model.ts";
 import { Avatar, Timeline } from "./timeline.tsx";
+import { Carrier } from "./carrier.tsx";
 import { DemoGuide } from "./demo-guide.tsx";
 import { Composer } from "./composer.tsx";
 import "./style.css";
@@ -189,14 +189,7 @@ function App({ api }: { api: ChatAdapter }) {
   const nav = (
     <>
       <nav aria-label="Rooms" className="rail">
-        <svg viewBox="0 0 40 40" role="img" aria-label="pigeon">
-          <path
-            fill="currentColor"
-            d="M2 9 20 15Q20 5 29 5Q35 5 36 11L40 14L35 15Q31 34 10 30L3 33L9 23Z"
-          />
-          <path fill="var(--rail)" d="M8 14 24 20Q20 28 8 14" />
-          <circle fill="var(--rail)" cx="30" cy="11" r="1.7" />
-        </svg>
+        <Carrier labelled />
         {rooms.map(roomButton)}
         {launch("New room", <Plus />)}
       </nav>
@@ -277,7 +270,7 @@ function App({ api }: { api: ChatAdapter }) {
           {notice}
         </span>
         <header className="bar">
-          <div className="mobile">{launch("Channels", <Menu />)}</div>
+          <div className="mobile">{launch("Channels", <><Carrier /><ChevronDown aria-hidden /></>)}</div>
           <button
             className="topic"
             aria-label="Channel details"

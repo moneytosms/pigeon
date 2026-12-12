@@ -26,8 +26,11 @@ cargo run --locked
 
 Build the frontend again after UI changes. Cargo embeds the contents of
 `apps/desktop/dist`, so use a fresh production build, not a dev server.
-The build script generates the small envelope icon locally. No Tauri CLI
-or daemon is needed.
+The native preview embeds the static 256 px PNG exported from the same
+[carrier artwork](../public/pigeon.svg) as the browser. To regenerate after
+an artwork change, run `CHROMIUM=/path/to/chromium node scripts/render-icon.mjs`
+at the repository root. The export uses reduced motion and an offline page.
+Normal builds do not require Chromium, the Tauri CLI or a daemon.
 
 ## Open one channel from a local preview
 

@@ -153,12 +153,6 @@ main,
   gap: 12px;
   overflow: auto;
 }
-.rail > svg {
-  width: 38px;
-  height: 38px;
-  color: var(--accent);
-  margin-bottom: 8px;
-}
 .rail button {
   background: var(--raised);
   border-radius: 50%;

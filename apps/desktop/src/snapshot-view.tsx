@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Hash, Search, Clock3, X } from "lucide-react";
+import { Search, Clock3, X } from "lucide-react";
 import type { Snapshot } from "./snapshot.ts";
+import { Carrier } from "./carrier.tsx";
 import "./snapshot.css";
 
 export function SnapshotView({ data }: { data: Snapshot | null }) {
@@ -43,8 +44,8 @@ export function SnapshotView({ data }: { data: Snapshot | null }) {
     <div className="app snapshot">
       <main>
         <header>
-          <Hash aria-hidden />
-          <h1>{data.channel}</h1>
+          <Carrier labelled />
+          <h1>#{data.channel}</h1>
           <span>Read-only snapshot</span>
         </header>
         <div className="snapshot-tools">
