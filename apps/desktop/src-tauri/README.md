@@ -1,7 +1,7 @@
 # Optional native preview
 
 By default, a single Tauri 2 window runs the disposable React fixture.
-Optionally, open **one read-only snapshot** of a local CLI channel. This is
+On Linux and macOS you can also open **one read-only snapshot** of a local CLI channel. This is
 not live chat, an authenticated IPC service, or an installer. Neither mode
 gives the webview a path, filesystem access, native commands, or a provider.
 Use synthetic messages only.
@@ -11,7 +11,9 @@ Use synthetic messages only.
 Use the repository Rust and pnpm versions and the
 [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
 Linux needs GTK 3 and WebKitGTK 4.1 development packages, and a graphical
-session to launch. macOS needs Xcode command line tools. This nested Cargo
+session to launch. macOS needs Xcode command line tools. On Windows,
+use the MSVC Rust toolchain, Visual Studio C++ Build Tools with a Windows
+SDK, and the WebView2 Runtime. This nested Cargo
 workspace has its own lockfile so the main workspace can run without WebKit.
 
 ```sh
@@ -23,6 +25,19 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo run --locked
 ```
+
+The no-argument sample uses the platform webview: WebKitGTK on Linux,
+WKWebView on macOS and WebView2 on Windows. **Windows is sample-only**:
+`--paired`, `--snapshot` and `--check-snapshot` exit with status 2 before a
+window opens. Build from source; these instructions do not install a signed
+application. For browser-only setup see [the demo](../../../README.md#explore-the-browser-demo).
+
+WebView2 loads packaged assets through Tauri’s
+[virtual HTTPS origin](https://docs.rs/tauri/2.13.0/tauri/webview/struct.WebviewWindowBuilder.html#method.use_https_scheme)
+`https://tauri.localhost/`. Linux and macOS use `tauri://localhost/`.
+Neither starts an HTTP server. Only the current platform’s root or
+`index.html` may navigate. The Windows build generates its ICO resource in
+Cargo’s output directory from the same PNG used on Unix.
 
 Build the frontend again after UI changes. Cargo embeds the contents of
 `apps/desktop/dist`, so use a fresh production build, not a dev server.
@@ -131,7 +146,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features
   the webview sandbox to make a headless test pass.
 - Release requires authenticated local IPC and reviewed typed permissions,
   OS key storage, platform security review, signing and packaging checks.
-  Bundling is disabled. Windows is not a target for this preview.
+  Bundling is disabled. Test the sample on WebView2 separately before release.
 
 ### Optional browser smoke test
 

@@ -8,11 +8,10 @@ edition = "2024"
 publish = false
 
 [build-dependencies]
+ico = "=0.6.0"
 tauri-build = "=2.8.0"
 
 [dependencies]
-base64 = "=0.23.1"
-pigeon-snapshot = { path = "../../../crates/snapshot" }
 tauri = { version = "=2.13.0", default-features = false, features = ["wry", "x11", "custom-protocol"] }
 
 [profile.release]
@@ -21,25 +20,29 @@ overflow-checks = true
 [features]
 paired = ["dep:pigeon-iroh-proof", "dep:tokio", "dep:serde", "dep:serde_json", "dep:zeroize", "tauri/dynamic-acl"]
 
-[dependencies.pigeon-iroh-proof]
+[target.'cfg(unix)'.dependencies]
+base64 = "=0.23.1"
+pigeon-snapshot = { path = "../../../crates/snapshot" }
+
+[target.'cfg(unix)'.dependencies.pigeon-iroh-proof]
 path = "../../../spikes/iroh"
 optional = true
 
-[dependencies.tokio]
+[target.'cfg(unix)'.dependencies.tokio]
 version = "=1.54.2"
 features = ["rt", "macros", "sync", "time"]
 optional = true
 
-[dependencies.serde]
+[target.'cfg(unix)'.dependencies.serde]
 version = "=1.0.230"
 features = ["derive"]
 optional = true
 
-[dependencies.zeroize]
+[target.'cfg(unix)'.dependencies.zeroize]
 version = "=1.9.2"
 features = ["serde"]
 optional = true
 
-[dependencies.serde_json]
+[target.'cfg(unix)'.dependencies.serde_json]
 version = "=1.0.157"
 optional = true

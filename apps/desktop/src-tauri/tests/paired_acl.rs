@@ -1,5 +1,5 @@
 //! Resolve the actual compiled permissions without opening a window or a socket.
-#![cfg(feature = "paired")]
+#![cfg(all(unix, feature = "paired"))]
 #![forbid(unsafe_code)]
 
 #[path = "../src/paired_grant.rs"]

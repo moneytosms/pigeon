@@ -1,27 +1,47 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-#[cfg(feature = "paired")]
+#[cfg(all(unix, feature = "paired"))]
 mod paired;
-#[cfg(feature = "paired")]
+#[cfg(all(unix, feature = "paired"))]
 mod paired_grant;
+#[cfg(unix)]
 mod snapshot;
 
 use tauri::webview::{NewWindowResponse, PermissionResponse};
 use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 
-// macOS and Linux use Tauri's custom protocol, never a localhost server.
+// Tauri 2.13 maps the custom protocol to an intercepted virtual HTTPS
+// origin on WebView2 only. No server, fallback HTTP or loopback wildcard.
 // Only the entry document may navigate. Asset requests are governed by CSP.
 fn preview_document(url: &Url) -> bool {
-    matches!(
-        url.as_str(),
-        "tauri://localhost/" | "tauri://localhost/index.html"
-    )
+    embedded_entry(url, cfg!(windows))
+}
+
+fn embedded_entry(url: &Url, webview2: bool) -> bool {
+    if webview2 {
+        matches!(
+            url.as_str(),
+            "https://tauri.localhost/" | "https://tauri.localhost/index.html"
+        )
+    } else {
+        matches!(
+            url.as_str(),
+            "tauri://localhost/" | "tauri://localhost/index.html"
+        )
+    }
 }
 
 fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
-    let pair_mode =
-        cfg!(feature = "paired") && matches!(args.as_slice(), [flag] if flag == "--paired");
+    let pair_mode = cfg!(all(unix, feature = "paired"))
+        && matches!(args.as_slice(), [flag] if flag == "--paired");
+    #[cfg(not(unix))]
+    if !args.is_empty() {
+        eprintln!("This build only supports the local sample. Start without arguments.");
+        std::process::exit(2);
+    }
+    #[cfg(unix)]
     let display = match args.as_slice() {
         _ if pair_mode => None,
         [] => None,
@@ -41,7 +61,7 @@ fn main() {
         }
     };
     let app = tauri::Builder::default();
-    #[cfg(feature = "paired")]
+    #[cfg(all(unix, feature = "paired"))]
     let app = if pair_mode {
         app.manage(paired::Bridge::default())
             .invoke_handler(tauri::generate_handler![paired::paired])
@@ -51,31 +71,40 @@ fn main() {
     app
         .setup(move |app| {
             let label = if pair_mode { "paired" } else { "main" };
-            let mut builder =
+            let builder =
                 WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
                     .title("Pigeon · Local preview")
                     .inner_size(1300.0, 820.0)
                     .min_inner_size(680.0, 480.0)
+                    .use_https_scheme(cfg!(windows))
+                    .general_autofill_enabled(false)
+                    .browser_accelerator_keys(false)
                     .devtools(false)
                     .incognito(true)
                     .on_navigation(preview_document)
                     .on_new_window(|_, _| NewWindowResponse::Deny)
                     .on_permission_request(|_, _| PermissionResponse::Deny)
                     .on_download(|_, _| false);
-            #[cfg(feature = "paired")]
-            if pair_mode {
+            #[cfg(all(unix, feature = "paired"))]
+            let builder = if pair_mode {
                 use tauri::Manager;
                 app.add_capability(paired_grant::grant())?;
-                builder = builder
+                builder
                     .title("Pigeon · Paired chat")
-                    .initialization_script("if (window === window.top) Object.defineProperty(window,'__PIGEON_PAIRED__',{value:true});");
-            }
-            if let Some(display) = display {
-                builder = builder
+                    .initialization_script("if (window === window.top) Object.defineProperty(window,'__PIGEON_PAIRED__',{value:true});")
+            } else {
+                builder
+            };
+            #[cfg(unix)]
+            let builder = if let Some(display) = display {
+                let ready = builder
                     .title("Pigeon · Read-only snapshot")
                     .initialization_script(display.script.clone());
                 display.expire(app.handle().clone());
-            }
+                ready
+            } else {
+                builder
+            };
             builder.build()?;
             Ok(())
         })
@@ -99,9 +128,16 @@ mod tests {
         assert!(context.assets().get(&"index.html".into()).is_some());
 
         let icon = context.default_window_icon().expect("native carrier icon");
+        // Windows selects its title bar icon according to display DPI.
+        #[cfg(not(windows))]
         assert_eq!((icon.width(), icon.height()), (256, 256));
+        assert!(icon.width() > 0 && icon.width() == icon.height());
         assert_eq!(icon.rgba()[3], 0, "tile corners must be transparent");
-        assert_eq!(icon.rgba()[(128 * 256 + 128) * 4 + 3], 255);
+        let mid = icon.width() as usize / 2;
+        assert_eq!(
+            icon.rgba()[(mid * icon.width() as usize + mid) * 4 + 3],
+            255
+        );
         let security = &config.app.security;
         let [CapabilityEntry::Inlined(grant)] = security.capabilities.as_slice() else {
             panic!("expected one inline preview capability");
@@ -124,8 +160,13 @@ mod tests {
 
     #[test]
     fn only_embedded_entry_can_navigate() {
-        for url in ["tauri://localhost/", "tauri://localhost/index.html"] {
-            assert!(preview_document(&url.parse().unwrap()));
+        for suffix in ["/", "/index.html"] {
+            let unix = Url::parse(&format!("tauri://localhost{suffix}")).unwrap();
+            let windows = Url::parse(&format!("https://tauri.localhost{suffix}")).unwrap();
+            assert!(embedded_entry(&windows, true) && !embedded_entry(&windows, false));
+            assert!(embedded_entry(&unix, false) && !embedded_entry(&unix, true));
+            assert_eq!(preview_document(&windows), cfg!(windows));
+            assert_eq!(preview_document(&unix), !cfg!(windows));
         }
         for url in [
             "tauri://localhost:123/index.html",
@@ -136,10 +177,19 @@ mod tests {
             "file:///index.html",
             "data:text/plain,hello",
             "https://localhost/",
+            "http://tauri.localhost/",
+            "https://tauri.localhost:444/",
+            "https://tauri.localhost.example/",
+            "https://guest@tauri.localhost/",
+            "https://tauri.localhost/assets/",
+            "https://tauri.localhost/index.html#other",
+            "https://tauri.localhost/?room=other",
             "http://127.0.0.1/",
             "about:blank",
         ] {
-            assert!(!preview_document(&url.parse().unwrap()), "{url}");
+            for webview2 in [true, false] {
+                assert!(!embedded_entry(&url.parse().unwrap(), webview2), "{url}");
+            }
         }
     }
 }
