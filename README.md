@@ -67,7 +67,7 @@ After installing both toolchains and the locked UI dependencies, run `sh scripts
 
 - [Security boundaries and open risks](docs/security.md) describe what these tests do and do not establish.
 - [Two-process delivery test](spikes/iroh/README.md#opt-in-two-processes-one-machine): separate owner and guest processes prove admission, lost-receipt recovery, deduplication, and revocation over authenticated loopback QUIC. [Signed receipts](docs/receipts.md) are bound to one peer and one signed frame. This does not establish separate-network delivery.
-- [Native source preview](apps/desktop/src-tauri/README.md): follow the separate build and test instructions for Tauri. The window runs the same disposable UI without daemon IPC. A graphical session is needed to test it. The source checks do not certify runtime behavior on Linux or macOS, and there is no installer.
+- [Native source preview](apps/desktop/src-tauri/README.md): follow the separate build and test instructions for Tauri. The native window opens the disposable UI by default. You can also pipe one expiring, read-only snapshot from a new local preview room into it. The viewer gets no database path, signing keys or IPC permissions. A graphical session is needed to test it. The source checks do not certify runtime behavior on Linux or macOS, and there is no installer.
 
 To run the optional browser smoke test, use an external installation of `playwright-core` and a compatible Chromium executable. No change to the workspace dependencies is needed. In one terminal:
 
