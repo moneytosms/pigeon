@@ -3,6 +3,8 @@
 //! Never obtain the session context or clock from the wire.
 #![forbid(unsafe_code)]
 
+pub mod ingress;
+
 pub use pigeon_core::MAX_FRAME;
 use pigeon_core::{Id, Key, Lease, Room, VerifiedEvent};
 pub const ALPN: &[u8] = b"pigeon/human/1";

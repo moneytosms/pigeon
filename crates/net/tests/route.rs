@@ -74,6 +74,31 @@ fn reauthorize_each_direction_against_live_state() {
     let frame = room.seal(&first, &owner, event, 2).unwrap().encode();
     let outgoing = sender.outbound(&frame, 2, ab).unwrap();
 
+    // Share ingress across sessions. A permit closes on drop, but reconnecting
+    // does not grant an independent burst or a reusable admission snapshot.
+    let gate = pigeon_net::ingress::Ingress::default();
+    let begin = || {
+        gate.begin(receiver.remote)
+            .unwrap()
+            .admit(&receiver, 2, ba)
+            .unwrap()
+    };
+    let first_read = begin();
+    let second_read = begin();
+    assert!(gate.clone().begin(receiver.remote).is_err());
+    assert!(gate.begin(sender.remote).is_ok());
+    drop(second_read);
+    let read = begin();
+    assert_eq!(first_read.receive(&frame, 3, ba).unwrap().encode(), frame);
+    assert!(read.receive(&frame, 3, |_| None).is_err());
+    assert!(begin().receive(&frame, 100, ba).is_err());
+    assert!(begin().accept_with(&[], |_| panic!()).is_err());
+    assert!(begin()
+        .accept_with(&vec![0; MAX_FRAME + 1], |_| panic!())
+        .is_err());
+    let result = begin().accept_with(&frame, |link| link.receive(&frame, 3, ba));
+    assert_eq!(result.unwrap().unwrap().encode(), frame);
+
     assert_eq!(outgoing.encode(), frame);
     assert_eq!(
         receiver.receive(&frame, 3, ba).unwrap().event().body,
