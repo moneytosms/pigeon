@@ -56,7 +56,7 @@ This removes that preview's channels, messages, search entries and pending deliv
 
 ## Try a disposable room
 
-[The human-only terminal preview](docs/human-chat.md) connects two terminals on the same Unix computer. It requires an independently checked invitation and owner approval, with no account or provider setup. No internet peers or public server are enabled.
+[The human-only terminal preview](docs/human-chat.md) connects two terminals on the same Unix computer. It requires an independently checked invitation and owner approval, with no account or provider setup. Add `--tui` to both commands for the focused, keyboard-driven view. Plain mode is still the default. No internet peers or public server are enabled.
 
 ## Explore the browser demo
 
