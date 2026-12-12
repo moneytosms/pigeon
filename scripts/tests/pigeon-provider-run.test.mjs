@@ -57,9 +57,28 @@ int main(int argc,char **argv){
       if(!strstr(line,"\"environments\":[]"))return 3;
       printf("{\"id\":4,\"result\":{\"thread\":{\"id\":\"t\",\"ephemeral\":true,\"cliVersion\":\"0.170.0\",\"cwd\":\"%s\",\"environments\":%s,\"turns\":[]},\"cwd\":\"%s\",\"runtimeWorkspaceRoots\":[],\"instructionSources\":[],\"approvalPolicy\":\"never\",\"sandbox\":{\"type\":\"readOnly\",\"networkAccess\":false},\"modelProvider\":\"openai\"}}\n",cwd,MODE==1?"[{}]":"[]",cwd);
     }
-    if(n==5){
+    if(n==5 && MODE>=5 && MODE<=6){
+      if(!strstr(line,"model/list")||strstr(line,"Owner reviewed?"))return 4;
+      puts("{\"id\":5,\"result\":{\"data\":[],\"nextCursor\":\"second\"}}");continue;
+    }
+    if(n==6 && MODE>=5 && MODE<=6){
+      if(!strstr(line,"second")||strstr(line,"Owner reviewed?"))return 4;
+      if(MODE==5)puts("{\"id\":6,\"result\":{\"data\":[{\"model\":\"fixture-astra-model\",\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"high\"}]}]}}");
+      else puts("{\"id\":6,\"result\":{\"data\":[]}}");
+      continue;
+    }
+    if(n==6 && MODE==7){
+      if(!strstr(line,"inputText")||!strstr(line,"opaque evidence"))return 5;
+      puts("{\"method\":\"item/completed\",\"params\":{\"threadId\":\"t\",\"turnId\":\"r\",\"item\":{\"type\":\"agentMessage\",\"text\":\"Tool fixture reply\"}}}");
+      puts("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"t\",\"turn\":{\"id\":\"r\",\"status\":\"completed\"}}}");continue;
+    }
+    if((n==5 && (MODE<5||MODE>=7))||(n==7 && MODE==5)){
+      if(MODE==5 && (!strstr(line,"fixture-astra-model")||!strstr(line,"high")))return 4;
       if(!strstr(line,"\"environments\":[]")||!strstr(line,"Owner reviewed?")||!strstr(line,"passed\\\":7"))return 3;
-      puts("{\"id\":5,\"result\":{\"turn\":{\"id\":\"r\"}}}");
+      printf("{\"id\":%d,\"result\":{\"turn\":{\"id\":\"r\"}}}\n",n);
+      if(MODE>=7){
+        printf("{\"id\":99,\"method\":\"item/tool/call\",\"params\":{\"threadId\":\"t\",\"turnId\":\"r\",\"callId\":\"call-1\",\"tool\":\"%s\",\"arguments\":{}}}\n", MODE==7?"pigeon_find":"shell");continue;
+      }
       if(MODE==2)puts("{\"id\":9,\"method\":\"item/commandExecution/requestApproval\"}");
       if(MODE==3)puts("{\"method\":\"item/started\",\"params\":{\"threadId\":\"t\",\"turnId\":\"r\",\"item\":{\"type\":\"fileChange\"}}}");
       if(MODE==4)sleep(5);
@@ -69,16 +88,29 @@ int main(int argc,char **argv){
   }
   return 0;
 }`
-    for (let mode = 0; mode < 5; mode++) {
+    for (let mode = 0; mode < 9; mode++) {
       execFileSync('cc', ['-x', 'c', '-', '-o', executable, '-DMODE=' + mode], {
         input: mock,
       })
-      if (!mode)
-        assert.deepEqual(await runPigeonProvider(request), {
+      const profile = mode === 5 || mode === 6 ? { model: 'fixture-astra-model', effort: 'high' } : undefined
+      let reads = 0
+      const readTools = mode >= 7 ? {
+        tools: [{ name: 'pigeon_find', description: 'inspect scoped status', inputSchema: {type:'object',additionalProperties:false} }],
+        async call(name, args) {
+          assert.equal(name, 'pigeon_find')
+          assert.deepEqual(args, {})
+          ++reads
+          return { ok: true, session: 'opaque evidence' }
+        },
+      } : undefined
+      const inputs = { ...request, profile, readTools }
+      if (!mode || mode === 5 || mode === 7)
+        assert.deepEqual(await runPigeonProvider(inputs), {
           provider: 'codex',
-          text: 'Fixture reply',
+          text: mode === 7 ? 'Tool fixture reply' : 'Fixture reply',
         })
-      else await refuse({ ...request, signal: AbortSignal.timeout(900) })
+      else await refuse({ ...inputs, signal: AbortSignal.timeout(900) })
+      assert.equal(reads, mode === 7 ? 1 : 0)
     }
     for (const question of ['', '\u202e', 'x'.repeat(1001)])
       await refuse({ ...request, question })

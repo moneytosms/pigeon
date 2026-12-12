@@ -28,6 +28,7 @@ export function PigeonRequest({
   const controller = useRef<AbortController | null>(null);
   const [reuse, allowReuse] = useState(false);
   const [includeCounts, consent] = useState(false);
+  const [includeSessions, authorizeSessions] = useState(false);
   const [counts, update] = useState({ passed: "", failed: "", skipped: "" });
   const credential = activation || code;
   const eligible =
@@ -87,6 +88,7 @@ export function PigeonRequest({
         body: JSON.stringify({
           question,
           approved: true,
+          ...(includeSessions ? { sessionApproved: true } : {}),
           ...(includeCounts
             ? {
                 evidenceApproved: true,
@@ -211,6 +213,10 @@ export function PigeonRequest({
               </small>
             </div>
           )}
+          <label className="pigeon-switch">
+            <input type="checkbox" checked={includeSessions} disabled={busy}
+              onChange={e => authorizeSessions(e.target.checked)} /> Allow this draft to read scoped session status
+          </label>
           {notice && <p role="alert">{notice}</p>}
           <button
             className="primary"

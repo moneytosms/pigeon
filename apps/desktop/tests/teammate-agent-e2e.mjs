@@ -7,7 +7,7 @@ import { createHash, X509Certificate } from "node:crypto";
 import { createServer as createHttpsServer } from "node:https";
 import { request as requestHttp } from "node:http";
 import { createServer } from "node:net";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,9 @@ import { chromium } from "playwright-core";
 import { build } from "vite";
 import { createRelayServer } from "../../../scripts/relay-server.mjs";
 import { startBridge } from "../../../scripts/pigeon-bridge.mjs";
+import { createBackgroundPolicy } from "../../../scripts/pigeon-background.mjs";
+import { createReadTools } from "../../../scripts/pigeon-read-tools.mjs";
+import { recordSession, selectSession } from "../../../scripts/pigeon-session-catalog.mjs";
 
 const dist = await mkdtemp(join(tmpdir(), "pigeon-agent-e2e-"));
 const question = "Can we merge the login fix now?";
@@ -23,6 +26,8 @@ const declined = "Can we try the empty-email case?";
 const calls = [];
 const networkErrors = new Set();
 let browser, relay, tlsEdge, bridge, reservation, appOrigin, relayOrigin;
+const originalHome = process.env.HOME;
+let ownerHome;
 const b = (p, name) => p.getByRole("button", { name, exact: true });
 const field = (p, name) => p.getByLabel(name, { exact: true });
 const draft = p => field(p, "Message #general");
@@ -132,11 +137,25 @@ try {
     logLevel: "warn",
   });
   await new Promise((resolve, reject) => reservation.close(error => error ? reject(error) : resolve()));
+  ownerHome = await realpath(await mkdtemp(join(tmpdir(), "pigeon-test-home-")));
+  await chmod(ownerHome, 0o700);
+  process.env.HOME = ownerHome;
+  const project = await realpath(dist);
+  await recordSession({ project, provider: "codex", sessionId: "fixture-session", event: "active" });
+  const background = createBackgroundPolicy({
+    workspace: project, lookup: () => selectSession({ project, provider: "codex" }),
+  });
   bridge = await startBridge({
+    background,
+    makeReadTools: () => createReadTools({ project, provider: "codex" }),
     webRoot: dist, port, executable: "/fixture/codex",
-    runProvider: async ({ question: input, evidence }) => {
+    runProvider: async ({ question: input, evidence, readTools }) => {
       calls.push({ input, evidence });
       assert.deepEqual(evidence, { passed: 42, failed: 1, skipped: 0 });
+      const scoped = await readTools.call("pigeon_find", {});
+      assert.equal(scoped.ok, true);
+      assert.equal(scoped.session.provider, "codex");
+      assert.equal((await readTools.call("shell", {})).ok, false);
       return { text: answer, provider: "codex" };
     },
   });
@@ -173,6 +192,7 @@ try {
   assert.equal(calls.length, 0);
   await field(arjun, "Activation code").fill(bridge.capability);
   await arjun.getByRole("checkbox", { name: "Include my test counts for this question" }).check();
+  await arjun.getByRole("checkbox", { name: "Allow this draft to read scoped session status" }).check();
   assert(await b(arjun, "Prepare draft").isDisabled());
   for (const [label, value] of Object.entries({ passed: "42", failed: "1", skipped: "0" }))
     await field(arjun, label).fill(value);
@@ -193,12 +213,28 @@ try {
   assert.equal(calls.length, 1);
   assert.equal(await b(host, "Prepare draft").count(), 0);
   assert.equal(await b(maya, "Prepare draft").count(), 0);
+  await arjun.getByText("Background session status", { exact: true }).click();
+  await arjun.getByRole("checkbox", { name: /Nidhi/ }).check();
+  await field(arjun, "Background activation code").fill(bridge.capability);
+  await b(arjun, "Enable background status").click();
+  await b(arjun, "Pause background status").waitFor();
+  await ask(host, "Arjun", "status?");
+  const activeAnswer = host.getByRole("log").locator("article").filter({
+    hasText: "Codex session: active at last check.",
+  });
+  await activeAnswer.waitFor();
+  assert.match(await activeAnswer.textContent(), /Arjun\s*·\s*pigeon/i);
+  assert.equal(await activeAnswer.count(), 1);
+  assert.equal(calls.length, 1, "background status never calls the provider");
+  await b(arjun, "Pause background status").click();
+  await arjun.getByText("Background session status", { exact: true }).click();
+  await b(arjun, "Enable background status").waitFor();
   await b(host, "End room").click();
   await b(host, "End room for everyone").click();
   await b(arjun, "Start over").waitFor({ timeout: 40000 });
   await b(maya, "Start over").waitFor({ timeout: 40000 });
   assert.deepEqual([...networkErrors], []);
-  console.log(`Three-browser teammate mention, consent, private draft, labeled reply and room closure passed with fixture provider via ${pin ? "test HTTPS relay" : "loopback HTTP relay"}.`);
+  console.log(`Three-browser teammate mention, consent, private draft, scoped background status, labeled reply and room closure passed with fixture provider via ${pin ? "test HTTPS relay" : "loopback HTTP relay"}.`);
 } finally {
   await browser?.close();
   if (reservation?.listening) reservation.close();
@@ -208,5 +244,8 @@ try {
     relay.closeAllConnections();
   }
   await bridge?.close();
+  if (originalHome === undefined) delete process.env.HOME;
+  else process.env.HOME = originalHome;
+  if (ownerHome) await rm(ownerHome, { recursive: true, force: true });
   await rm(dist, { recursive: true, force: true });
 }

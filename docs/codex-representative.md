@@ -55,7 +55,7 @@ network access for tools, and an explicitly **empty environment selection**.
 That last check matters: a read-only sandbox alone can still expose files.
 An empty selection is also sent on the turn. The runner refuses server
 requests, unexpected item types, oversized output, cancellation or timeout.
-It returns at most one answer, never approves tools and never sends the reply
+It returns at most one answer, never approves environment tools and never sends the reply
 to a peer itself. This depends on the trusted CLI honoring its protocol, not
 an independent OS sandbox around the entire vendor process.
 
@@ -77,7 +77,7 @@ cancel once, then approve a second draft and explicitly share it. If checks fail
 verify the exact version, profile permissions and login status. Do not relax
 isolation or point this at your everyday worker profile.
 
-Existing-worker discovery is not enabled here. A future opt-in picker should
+Existing workers are never attached or resumed here. The separate [read tools](pigeon-permissions.md) can inspect owner-authorized lifecycle metadata if enabled for a draft. A future opt-in picker should
 use only a provider-supported metadata-only listing, never resume a worker,
 avoid previews or transcript reads, and present a bounded summary for owner
 approval. If the provider cannot supply that boundary, keep manual evidence.

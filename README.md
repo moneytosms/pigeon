@@ -6,7 +6,7 @@
 
 **Tag a teammate. Reach their pigeon.** When your frontend needs the login API, ask the person working on it in your shared room. The purpose of Pigeon is to get an answer from their permitted work context without interrupting their coding sessions. Every person can choose a provider and what to share, or just chat.
 
-**v0.9 is a source preview.** Try both journeys: [ask a teammate’s pigeon](docs/local-companion.md) or [start a provider-free human room](#send-a-message-between-two-browser-profiles). The checked-in film shows an earlier room preview, not the final agent story. There is no configured public Pigeon relay and no verified cross-network trial. GitHub Pages is for the guide and film only; it never hosts your chat. See the [teammate flow](docs/teammate-flow.md) and [release gates](docs/release-0.9.md).
+**v0.9 is a source preview.** Try both journeys: [ask a teammate’s pigeon](docs/local-companion.md), configure [background status and session tools](docs/pigeon-permissions.md), or [start a provider-free human room](#send-a-message-between-two-browser-profiles). The checked-in film shows an earlier room preview, not the final agent story. There is no configured public Pigeon relay and no verified cross-network trial. GitHub Pages is for the guide and film only; it never hosts your chat. See the [teammate flow](docs/teammate-flow.md) and [release gates](docs/release-0.9.md).
 
 ## Send a message between two browser profiles
 

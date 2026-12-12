@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
+import { codexTurnOptions, validateProfile } from './pigeon-profiles.mjs'
 import { trustedFile } from './provider-status.mjs'
 
 const disabled =
@@ -66,20 +67,66 @@ function requestText(question, evidence) {
 
 // One stdio connection, one fresh thread, one turn. Reject server requests
 // (including approvals) and never give remote text to a shell or the argv.
-function protocol(send, cwd, home, version, text) {
+function protocol(send, cwd, home, version, text, profile, readTools, signal) {
   let pending = 0,
     thread,
     turn,
     draft
+  let listing = false, awaitingTurn = false
+  const models = [], cursors = new Set()
+  const allowed = new Set((readTools?.tools ?? []).map(tool => tool.name))
+  const called = new Set()
+  let working = 0
   const rpc = (method, params) => send({ id: ++pending, method, params })
+  function startTurn(options = {}) {
+    awaitingTurn = true
+    return rpc('turn/start', { threadId: thread, environments: [], input: [{ type: 'text', text }], ...options })
+  }
   rpc('initialize', {
     clientInfo: { name: 'pigeon', version: '0.9.0' },
     capabilities: { experimentalApi: true },
   })
   return (msg) => {
+    if (Object.hasOwn(msg, 'id') && msg.method === 'item/tool/call') {
+      const c = msg.params
+      check(readTools && !signal?.aborted && thread && turn && c?.threadId === thread && c.turnId === turn &&
+        (typeof msg.id === 'string' || Number.isSafeInteger(msg.id)) && String(msg.id).length <= 128 &&
+        typeof c.callId === 'string' && c.callId.length > 0 && c.callId.length <= 128 &&
+        c.namespace == null && allowed.has(c.tool) && !called.has(c.callId) && called.size < 5 && working === 0)
+      called.add(c.callId)
+      working++
+      // Tool schemas and dispatch stay local. Never expose executable,
+      // arbitrary file access, a worker attach operation, or room sending.
+      void Promise.resolve().then(() => readTools.call(c.tool, c.arguments))
+        .then(result => {
+          const output = JSON.stringify(result)
+          if (!signal?.aborted && output && Buffer.byteLength(output) <= 16384) {
+            send({ id: msg.id, result: {success: result.ok === true, contentItems: [{type: 'inputText', text: output}]} })
+          }
+        }).catch(() => {}).finally(() => { working-- })
+      return
+    }
     if (Object.hasOwn(msg, 'id')) {
       check(!msg.method && !msg.error && msg.id === pending && msg.result)
       const r = msg.result
+      if (listing) {
+        check(Array.isArray(r.data) && r.data.length <= 100 && models.length + r.data.length <= 1000)
+        models.push(...r.data)
+        if (r.nextCursor) {
+          check(typeof r.nextCursor === 'string' && r.nextCursor.length <= 4096 &&
+            cursors.size < 10 && !cursors.has(r.nextCursor))
+          cursors.add(r.nextCursor)
+          return rpc('model/list', { limit: 100, cursor: r.nextCursor })
+        }
+        listing = false
+        return startTurn(codexTurnOptions(profile, models))
+      }
+      if (awaitingTurn) {
+        check(r.turn.id && !turn)
+        turn = r.turn.id
+        awaitingTurn = false
+        return
+      }
       switch (pending) {
         case 1:
           check(
@@ -116,7 +163,7 @@ function protocol(send, cwd, home, version, text) {
             cwd,
             ephemeral: true,
             environments: [],
-            dynamicTools: [],
+            dynamicTools: readTools?.tools ?? [],
             approvalPolicy: 'never',
             sandbox: 'read-only',
             modelProvider: 'openai',
@@ -140,16 +187,12 @@ function protocol(send, cwd, home, version, text) {
               r.modelProvider === 'openai',
           )
           thread = t.id
-          return rpc('turn/start', {
-            threadId: thread,
-            environments: [],
-            input: [{ type: 'text', text }],
-          })
+          if (profile.model) {
+            listing = true
+            return rpc('model/list', { limit: 100 })
+          }
+          return startTurn()
         }
-        case 5:
-          check(r.turn.id && !turn)
-          turn = r.turn.id
-          return
         default:
           throw Error()
       }
@@ -161,7 +204,8 @@ function protocol(send, cwd, home, version, text) {
         thread &&
           p.threadId === thread &&
           (!turn || p.turnId === turn) &&
-          ['userMessage', 'reasoning', 'agentMessage'].includes(p.item.type),
+          (['userMessage', 'reasoning', 'agentMessage'].includes(p.item.type) ||
+            (p.item.type === 'dynamicToolCall' && p.item.namespace == null && allowed.has(p.item.tool))),
       )
       if (
         msg.method === 'item/completed' &&
@@ -182,7 +226,7 @@ function protocol(send, cwd, home, version, text) {
         turn &&
           p.threadId === thread &&
           p.turn.id === turn &&
-          p.turn.status === 'completed' &&
+          working === 0 && p.turn.status === 'completed' &&
           !p.turn.error &&
           draft,
       )
@@ -264,10 +308,13 @@ export async function runPigeonProvider({
   question,
   evidence,
   signal,
+  profile,
+  readTools,
 }) {
   let work
   try {
     const text = requestText(question, evidence)
+    const selected = validateProfile("codex", profile ?? {})
     check(['linux', 'darwin'].includes(process.platform))
     const id = trustedFile(executable, 'codex')
     check(id)
@@ -326,7 +373,7 @@ export async function runPigeonProvider({
       !status.stdout && /^Logged in using ChatGPT\r?\n?$/u.test(status.stderr),
     )
     const answer = await run(argv, (send) =>
-      protocol(send, work, home, version, text),
+      protocol(send, work, home, version, text, selected, readTools, signal),
     )
     return { provider: 'codex', text: answer }
   } catch {

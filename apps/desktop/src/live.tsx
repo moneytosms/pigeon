@@ -15,6 +15,7 @@ import { bodyOk } from "./message.ts";
 import "./style.css";
 import "./paired.css";
 import "./live.css";
+import { BackgroundPigeon } from "./pigeon-background.tsx";
 import { PigeonRequest, companion } from "./pigeon-request.tsx";
 import type { Address } from "./hosted.ts";
 type Member = { id: string; name: string };
@@ -728,6 +729,9 @@ export function Live({
                 </details>
               )}
             </section>
+          )}
+          {relay && companion && !state.humanOnly && (
+            <BackgroundPigeon state={state} paused={paused} send={send} />
           )}
           <Messages
             state={state}

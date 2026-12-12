@@ -101,6 +101,7 @@ export async function startRelay(
     state.review = host ? pending?.member ?? null : checked ? null : owner;
     if (host) directory = [me, ...active().map(p => p.contact)];
     state.selfId = me.id;
+    state.roomId = room;
     state.members = directory.map(({ id, name }) => ({ id, name }));
     state.count = directory.length;
     state.phase = state.review ? "verify" : active().length ? "open" : "waiting";

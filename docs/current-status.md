@@ -14,6 +14,7 @@ This is a **source preview**, not a production release. Start with the [teammate
 | Native window | [Tauri build and pairing](../apps/desktop/src-tauri/README.md) | Default launch is a sample. Paired builds need `--paired` and use in-memory sessions. [Windows](windows-pairing.md) has no file-based chat or snapshot support. |
 | Native device relay | [`--relay HTTPS_ORIGIN`](human-chat.md#opt-in-two-devices-via-an-approved-iroh-relay) | Two participants use the same approved Iroh relay. It does not accept browser invites. |
 | Teammate questions | [Local companion](local-companion.md) | Named peers, consent before inference, private draft and attributed reply; three-browser test uses a provider stand-in. |
+| Background status | [Permissions and session tools](pigeon-permissions.md) | Opt-in scoped activity and recorded check counts, separate authorization for fixed follow-up. |
 | Provider readiness | [Setup matrix](providers.md) | Known CLI files can be checked. Only selected versions have optional login checks. No verified live model or tool access. |
 | Private review | [Review check counts](consultation-preview.md) | Manual example or local test totals, one approval, private result. Not a live worker consultation. |
 

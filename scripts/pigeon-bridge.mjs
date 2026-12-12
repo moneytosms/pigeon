@@ -95,16 +95,18 @@ function shape(value, fields) {
 function consent(input) {
   if (input?.approved !== true || !validText(input.question, 1000))
     return false;
-  const base = ["question", "approved"];
-  if (shape(input, base)) return true;
-  return (
-    shape(input, [...base, "evidence", "evidenceApproved"]) &&
-    input.evidenceApproved === true &&
-    shape(input.evidence, ["passed", "failed", "skipped"]) &&
-    Object.values(input.evidence).every(
-      (n) => Number.isInteger(n) && n >= 0 && n <= 999999,
-    )
-  );
+  const keys = ["question", "approved"];
+  if (Object.hasOwn(input, "sessionApproved")) {
+    if (input.sessionApproved !== true) return false;
+    keys.push("sessionApproved");
+  }
+  if (Object.hasOwn(input, "evidence") || Object.hasOwn(input, "evidenceApproved")) {
+    if (input.evidenceApproved !== true ||
+        !shape(input.evidence, ["passed", "failed", "skipped"]) ||
+        !Object.values(input.evidence).every(n => Number.isInteger(n) && n >= 0 && n <= 999999)) return false;
+    keys.push("evidence", "evidenceApproved");
+  }
+  return shape(input, keys);
 }
 
 async function readInput(req) {
@@ -126,25 +128,32 @@ export async function startBridge({
   webRoot = defaultRoot,
   runProvider,
   timeoutMs = 90000,
+  background,
+  presenceOnly = false,
+  makeReadTools,
+  profile,
+  provider = "codex",
 }) {
   if (
-    !isAbsolute(executable) ||
+    (!presenceOnly && !isAbsolute(executable ?? "")) ||
     !Number.isInteger(port) ||
     port < 0 ||
     port > 65535
   ) {
     throw Error("Expected absolute executable and valid port");
   }
-  if (!runProvider) {
+  if (!presenceOnly && !runProvider) {
     const binary = await lstat(executable);
     if (!binary.isFile())
       throw Error("Use the real path to the Codex executable");
+    if (provider !== "codex") throw Error("Provider draft route unavailable");
     runProvider = (await import("./pigeon-provider-run.mjs")).runPigeonProvider;
   }
   const files = await assets(webRoot);
   const capability = randomBytes(32).toString("base64url");
   let authority, origin, active;
   const recent = [];
+  const backgroundRoutes = new Set(["/api/pigeon/arm", "/api/pigeon/disarm", "/api/pigeon/background"]);
 
   async function serve(req, res) {
     res.setHeader("Cache-Control", "no-store");
@@ -177,7 +186,7 @@ export async function startBridge({
       res.writeHead(200, { "Content-Type": mime });
       return res.end(bytes);
     }
-    if (req.method !== "POST" || req.url !== "/api/pigeon/draft")
+    if (req.method !== "POST" || (req.url !== "/api/pigeon/draft" && !backgroundRoutes.has(req.url)))
       return reply(404, "Not found");
     const token = h["x-pigeon-capability"] ?? "";
     if (
@@ -196,6 +205,40 @@ export async function startBridge({
     )
       return reply(400, "Expected a small JSON request.");
     const input = await readInput(req).catch(() => null);
+    if (res.destroyed) return;
+    if (backgroundRoutes.has(req.url)) {
+      if (!background) return reply(404, "Background status has not been enabled in your local companion.");
+      try {
+        if (req.url === "/api/pigeon/arm") {
+          const keys = ["roomId", "ownerId", "memberIds", "approved"];
+          if (input && Object.hasOwn(input, "clarify")) keys.push("clarify");
+          if (!shape(input, keys) || input.approved !== true)
+            return reply(400, "Approve the room and members first.");
+          const result = background.enable({
+            roomId: input.roomId, ownerId: input.ownerId, memberIds: input.memberIds,
+            clarify: input.clarify,
+          });
+          return reply(200, { expiresAt: result.expiresAt });
+        }
+        if (req.url === "/api/pigeon/disarm") {
+          if (!shape(input, [])) return reply(400, "Invalid pause");
+          background.pause();
+          return reply(200, { ok: true });
+        }
+        // Eligibility is supplied only by the trusted local relay UI after it
+        // verifies the signed event and room. No remote endpoint owns this token.
+        if (!shape(input, ["roomId", "authorId", "targetId", "id", "createdAt", "origin", "text"]))
+          return reply(400, "Invalid status request");
+        const text = await background.answer({ ...input, verified: true });
+        return reply(200, { text: validText(text, 1024) ? text : null });
+      } catch {
+        return reply(400, "Background request refused.");
+      }
+    }
+    if (presenceOnly) return reply(404, "Provider drafts are disabled.");
+    if (input?.sessionApproved && !makeReadTools)
+      return reply(403, "Session reads were not enabled on this local companion.");
+
     if (!consent(input))
       return reply(400, "Review the question and approve before generating.");
     if (res.destroyed) return;
@@ -220,19 +263,21 @@ export async function startBridge({
           executable,
           question: input.question,
           evidence: input.evidence,
+          profile,
+          readTools: input.sessionApproved ? makeReadTools() : undefined,
           signal,
         }),
       ]);
       if (
         signal.aborted ||
-        result.provider !== "codex" ||
+        result.provider !== provider ||
         !validText(result.text, 4096)
       )
         throw Error();
       reply(200, { draft: result.text });
     } catch {
       if (signal.aborted) reply(504, "Draft timed out. Try again.");
-      else reply(502, "No usable draft. Check the local Codex setup.");
+      else reply(502, "No usable draft. Check the local provider setup.");
     } finally {
       clearTimeout(timer);
       res.off("close", cancel);
@@ -265,6 +310,7 @@ export async function startBridge({
     capability,
     close: async () => {
       active?.abort();
+      background?.pause();
       await new Promise((done) => {
         server.close(done);
         server.closeAllConnections();
@@ -275,16 +321,50 @@ export async function startBridge({
 
 if (import.meta.main) {
   try {
-    const [p, port, c, executable, ...rest] = process.argv.slice(2);
-    if (
-      !process.stdout.isTTY ||
-      p !== "--port" ||
-      c !== "--codex" ||
-      rest.length ||
-      !/^\d{1,5}$/.test(port)
-    )
-      throw Error();
-    const bridge = await startBridge({ port: Number(port), executable });
+    if (!process.stdout.isTTY) throw Error();
+    const args = process.argv.slice(2), settings = new Map();
+    const supported = new Set(["--port", "--codex", "--project", "--observe", "--model", "--effort", "--share-check-counts", "--allow-draft-reads"]);
+    if (args.length % 2) throw Error();
+    for (let i = 0; i < args.length; i += 2) {
+      const [flag, value] = [args[i], args[i+1]];
+      if (!supported.has(flag) || settings.has(flag) || !value || value.startsWith("--")) throw Error();
+      settings.set(flag, value);
+    }
+    const port = settings.get("--port"), executable = settings.get("--codex");
+    const project = settings.get("--project"), observed = settings.get("--observe");
+    const model = settings.get("--model"), effort = settings.get("--effort");
+    const shareChecks = settings.get("--share-check-counts");
+    const allowDraftReads = settings.get("--allow-draft-reads");
+    if (!/^\d{1,5}$/.test(port ?? "") || (!executable && !project) ||
+        (!!project !== !!observed) || (observed && !["codex","claude","agy"].includes(observed)) ||
+        ((model || effort) && !executable) || (shareChecks && (shareChecks !== "yes" || !project)) ||
+        (allowDraftReads && (allowDraftReads !== "yes" || !project || !executable))) throw Error();
+    let background, profile, makeReadTools;
+    if (project) {
+      if (!isAbsolute(project) || await realpath(project) !== project ||
+          !(await lstat(project)).isDirectory()) throw Error();
+      const { createBackgroundPolicy } = await import("./pigeon-background.mjs");
+      const { selectSession } = await import("./pigeon-session-catalog.mjs");
+      background = createBackgroundPolicy({
+        workspace: project,
+        lookup: async ({intent}) => {
+          if (intent !== "tests") return selectSession({project, provider: observed});
+          if (!shareChecks || await realpath(project) !== project) return null;
+          const { readRecord } = await import("./consult-record.mjs");
+          const { observedAt, passed, failed, pending } = readRecord(project);
+          return { authorized: true, workspace: project, observedAt, passed, failed, pending };
+        },
+      });
+    }
+    if (allowDraftReads) {
+      const { createReadTools } = await import("./pigeon-read-tools.mjs");
+      makeReadTools = () => createReadTools({project, provider: observed});
+    }
+    if (model || effort) {
+      const { validateProfile } = await import("./pigeon-profiles.mjs");
+      profile = validateProfile("codex", { ...(model && {model}), ...(effort && {effort}) });
+    }
+    const bridge = await startBridge({ port: Number(port), executable, background, presenceOnly: !executable, profile, makeReadTools });
     console.log(
       "Open",
       bridge.origin,
@@ -295,7 +375,7 @@ if (import.meta.main) {
       process.once(sig, () => void bridge.close());
   } catch {
     console.error(
-      "Build the relay UI, then in a private terminal: node scripts/pigeon-bridge.mjs --port 4317 --codex /absolute/path/to/codex",
+      "Use --port 4317 and either --codex /absolute/path/to/codex or --project /absolute/project --observe codex|claude|agy (or both).",
     );
     process.exitCode = 1;
   }

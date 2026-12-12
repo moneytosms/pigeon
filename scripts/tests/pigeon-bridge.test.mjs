@@ -200,3 +200,37 @@ test(
     await stopped.promise;
   },
 );
+
+test("background status needs local approval, a matching room, and one fresh addressed request", async t => {
+  const { createBackgroundPolicy } = await import("../pigeon-background.mjs");
+  const roomId = "r".repeat(43), ownerId = "o".repeat(43), authorId = "a".repeat(43);
+  let reads = 0;
+  const background = createBackgroundPolicy({
+    workspace: "/fixture",
+    lookup: async () => {
+      ++reads;
+      return { provider: "agy", sessionKey: "c".repeat(64), state: "active", observedAt: Date.now() };
+    },
+  });
+  const send = await fixture(t, { background, presenceOnly: true });
+  const arm = "/api/pigeon/arm", poll = "/api/pigeon/background";
+  const grant = { roomId, ownerId, memberIds: [authorId], approved: true };
+  const event = { roomId, authorId, targetId: ownerId, id: "e".repeat(43), origin: "human",
+    createdAt: Date.now(), text: "status?" };
+  assert.equal((await send())[0], 404);
+  assert.equal((await send({ path: arm, data: { ...grant, approved: false } }))[0], 400);
+  assert.deepEqual(await send({ path: poll, data: event }), [200, '{"text":null}']);
+  assert.equal((await send({ path: arm, data: grant, headers: { origin: "https://bad.example" } }))[0], 403);
+  assert.equal((await send({ path: arm, data: grant }))[0], 200);
+  event.createdAt = Date.now();
+  for (const data of [{ ...event, roomId: "b".repeat(43) }, { ...event, origin: "pigeon" },
+    { ...event, text: "run tests" }, { ...event, authorId: "p".repeat(43) }]) {
+    assert.deepEqual(await send({ path: poll, data }), [200, '{"text":null}']);
+  }
+  assert.equal(reads, 0);
+  assert.deepEqual(await send({ path: poll, data: event }), [200, '{"text":"Antigravity session: active at last check."}']);
+  assert.deepEqual(await send({ path: poll, data: event }), [200, '{"text":null}']);
+  assert.equal(reads, 1);
+  assert.equal((await send({ path: "/api/pigeon/disarm", data: {} }))[0], 200);
+  assert.deepEqual(await send({ path: poll, data: { ...event, id: "f".repeat(43) } }), [200, '{"text":null}']);
+});

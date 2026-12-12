@@ -11,6 +11,7 @@ export type Address = { origin?: "human" | "pigeon"; targetId?: string; replyTo?
 type Message = Address & { id?: string; authorId?: string; createdAt?: number; mine: boolean; body: string; delivered: boolean; sender: string };
 export type HostedState = {
   humanOnly?: boolean;
+  roomId?: string;
   selfId?: string;
   members?: { id: string; name: string }[];
   phase: Phase;

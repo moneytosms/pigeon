@@ -67,6 +67,11 @@ bundle at that private loopback origin with a local static server, and select
 activation code, and makes no inference request. For a separate no-agent
 room, run `pnpm room:human` instead.
 
+### Permissions and background replies
+
+See [Pigeon permissions](pigeon-permissions.md) for scoped session discovery,
+background status, editable grants and the optional Codex read tools.
+
 ### Scope and checks
 
 The bridge accepts one draft at a time, at most ten starts per minute. Its
