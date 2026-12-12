@@ -313,6 +313,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-identity"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "pigeon-core",
+ "zeroize",
+]
+
+[[package]]
 name = "pigeon-net"
 version = "0.1.0"
 dependencies = [

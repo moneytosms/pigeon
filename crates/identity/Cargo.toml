@@ -1,0 +1,10 @@
+[package]
+name = "pigeon-identity"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+pigeon-core = { path = "../core" }
+getrandom = "0.4"
+zeroize = "1"
