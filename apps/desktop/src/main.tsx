@@ -298,6 +298,7 @@ function App({ api }: { api: ChatAdapter }) {
             onClick={() => modal("Demo guide")}
           >
             <CircleHelp aria-hidden />
+            <span><span className="guide-prefix">Demo </span>guide</span>
           </button>
         </header>
         <Timeline

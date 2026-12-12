@@ -16,10 +16,10 @@ export function DemoGuide({
   const [index, setIndex] = useState(0);
   const steps = [
     {
-      title: "Find your channel",
+      title: "Welcome to Pigeon",
       icon: Hash,
       sample: "BeachHack / #backend",
-      text: "Press Ctrl or ⌘ + K. Type backend, then Enter to open the sample channel.",
+      text: "Try #backend in BeachHack. Press Ctrl or ⌘ + K and type backend to find it.",
     },
     {
       title: "Write a local message",
@@ -86,7 +86,7 @@ export function DemoGuide({
         <h2 id="guide-title"><Carrier />Demo guide</h2>
         <button aria-label="Close guide" onClick={close}><X aria-hidden /></button>
       </header>
-      <small id="guide-scope">Sample chat. No network or providers. Reload to reset.</small>
+      <small id="guide-scope">No peers or agents. Reload to reset.</small>
       <div className="guide-step" tabIndex={0} role="region" aria-label="Tour step" aria-live="polite" aria-atomic="true">
         <small>Step {index + 1} of {steps.length}</small>
         <h3>{step.title}</h3>
@@ -94,6 +94,14 @@ export function DemoGuide({
           <step.icon /> <div>{step.sample}</div>
         </div>
         <p>{step.text}</p>
+        {index === 0 && (
+          <dl className="guide-modes">
+            <dt>Live chat</dt>
+            <dd>Pair two terminals on one computer. See the repo’s <code>docs/human-chat.md</code>.</dd>
+            <dt>Desktop</dt>
+            <dd>Open this demo or a read-only snapshot from the CLI. Neither syncs with live chat.</dd>
+          </dl>
+        )}
       </div>
       <div className="guide-actions">
         <button onClick={close}>Skip</button>

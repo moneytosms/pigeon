@@ -32,6 +32,13 @@ try {
   const key = (name) => p.keyboard.press(name);
   const focused = (el) => el.evaluate((node) => node === document.activeElement);
   const step = (n) => guide.getByText(`Step ${n} of 4`, { exact: true }).waitFor();
+  const entry = button("Demo guide");
+  assert.equal(await entry.innerText(), "Demo guide");
+  await entry.click();
+  await guide.getByText("Welcome to Pigeon").waitFor();
+  await guide.getByText("docs/human-chat.md").waitFor();
+  await guide.getByText(/read-only snapshot from the CLI/).waitFor();
+  await button("Skip").click();
   await draft.fill("Keep this draft");
   assert.equal(await guide.count(), 0);
   await key("Control+/");
@@ -71,7 +78,8 @@ try {
   assert(await focused(button("Demo guide")));
   for (const [width, height] of [[680, 480], [340, 240]]) {
     await p.setViewportSize({ width, height });
-    await button("Demo guide").click();
+    assert.equal((await entry.innerText()).toLowerCase(), width <= 450 ? "guide" : "demo guide");
+    await entry.click();
     for (let i = 1; i <= 4; ++i) {
       await step(i);
       assert(await guide.evaluate((el) => el.scrollWidth <= el.clientWidth));

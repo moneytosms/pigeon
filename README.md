@@ -67,7 +67,13 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm dev
 ```
 
-Open the loopback URL printed by Vite. Stop it with Ctrl+C. Don't expose this server on the network. The browser uses demo data, not the CLI database or a native bridge.
+Open the loopback URL printed by Vite. Stop it with Ctrl+C. Don't expose this server on the network. Choose **Demo guide** (**Guide** on small screens) or press Ctrl+/ or ⌘+/ for a four-step tour. Try a message in BeachHack’s `#backend`, mention a sample member, then search for it. Reload to reset. The demo never notifies anyone or runs an agent.
+
+**Which preview should I use?**
+
+- To explore the interface, stay in the browser. The rooms and messages are examples, not your CLI database.
+- To exchange messages, [pair two terminals on one computer](docs/human-chat.md). The browser does not join that room.
+- To inspect a [read-only snapshot in the native window](apps/desktop/src-tauri/README.md#open-one-channel-from-a-local-preview), pipe a local CLI channel into Tauri. Without a snapshot the window opens the same demo as the browser.
 
 ## What's wired up?
 
