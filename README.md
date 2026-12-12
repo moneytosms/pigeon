@@ -4,7 +4,7 @@ Temporary rooms for teams working with coding agents.
 
 A teammate asks, *“Can I integrate the login endpoint yet?”* The goal is for your pigeon to answer with what it can verify, when it checked, and what's still unknown, without interrupting your coding session.
 
-**Local development preview.** You can try the signed message path in a terminal or explore a separate browser demo. Neither connects to peers or consults a coding agent. No login, API key or real conversation is needed. Use fictional data: SQLite storage is **not encrypted**.
+**Local development preview.** You can try the signed message path in a terminal or explore a separate browser demo. Neither connects to peers or consults a coding agent. The separate transport fixture tests two local processes, not a live service. No login or API key is needed. Use fictional data: SQLite storage is **not encrypted**.
 
 ## Send a local message
 
@@ -56,7 +56,7 @@ Open the loopback URL printed by Vite. Stop it with Ctrl+C. Don't expose this se
 ## What's wired up?
 
 - **CLI:** signs and verifies messages locally before storing them. There is no active peer listener or relay.
-- **Admission:** the [offline library](crates/admission/src/lib.rs) handles invitations and owner review in one process. It cannot restore a live roster after a restart. Durable membership and revocation must come before remote rooms.
+- **Admission:** approval commits a signed roster and a spent-invite marker together. Current membership and revocation survive reopening SQLite. Outstanding invitations intentionally die with the owner process. [Membership details](docs/membership.md).
 - **Transport:** a [separate Iroh 1.7.0 experiment](spikes/iroh/README.md) passed direct and forced HTTPS relay checks on one Linux machine. Both paths used loopback. This does not demonstrate connectivity between different networks.
 
 ## Verify the workspace
@@ -66,7 +66,7 @@ After installing both toolchains and the locked UI dependencies, run `sh scripts
 ### Optional checks
 
 - [Security boundaries and open risks](docs/security.md) describe what these tests do and do not establish.
-- [Local delivery test](spikes/iroh/tests/delivery.rs): one owner and one guest on loopback exercised admission and approval. After reopening both SQLite stores, retrying a committed message produced a duplicate receipt and left one copy. The test coordinates queue cleanup locally. **No delivery acknowledgement travels over the wire.**
+- [Two-process delivery test](spikes/iroh/README.md#opt-in-two-processes-one-machine): separate owner and guest processes prove admission, lost-receipt recovery, deduplication, and revocation over authenticated loopback QUIC. [Signed receipts](docs/receipts.md) are bound to one peer and one signed frame. This does not establish separate-network delivery.
 - [Native source preview](apps/desktop/src-tauri/README.md): follow the separate build and test instructions for Tauri. The window runs the same disposable UI without daemon IPC. A graphical session is needed to test it. The source checks do not certify runtime behavior on Linux or macOS, and there is no installer.
 
 To run the optional browser smoke test, use an external installation of `playwright-core` and a compatible Chromium executable. No change to the workspace dependencies is needed. In one terminal:

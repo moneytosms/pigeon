@@ -1,6 +1,6 @@
 # Security boundary of the development preview
 
-**Use fictional data only.** The CLI writes plaintext SQLite. The desktop demo is a separate in-memory simulation. Neither is a secure channel to another person. Never paste credentials, real invitations or project transcripts into the preview. No provider login is required.
+**Use fictional data only.** The CLI writes plaintext SQLite. The browser demo is a separate in-memory simulation. Neither is a secure channel to another person. Never paste credentials, real invitations or project transcripts into the preview. No provider login is required.
 
 ## What has actually been exercised
 
@@ -10,9 +10,9 @@
 | --- | --- | --- |
 | CLI and daemon | Local Linux: start a fresh owner, save a signed message, search, change channels and read local history. The daemon is an in-process library, not a listener. | Persistent identity, device recovery, network delivery, remote authorization |
 | Message codec | Local: strict Ed25519 verification, size limits, version, role, transport key, room, channel, epoch and exclusive lease expiry. Only human text is supported. | Signatures do not prove a human typed a message. No machine-generated reply authority. |
-| Admission | Fixture: signed invitations with random secret, separately pinned owner, endpoint-bound claim, explicit owner decision and single use in one guard. | No durable membership, shared approval service or safe restart of a live room. |
-| Storage | Local SQLite: atomic insert, search index and outbox, collision rejection, duplicate receipt, reopen, bounded reads and logical expiry purge. | No encrypted database, forensic erasure, remote ACK protocol or automatic offline cleanup. |
-| Transport | Fixture: [direct and forced relay](../spikes/iroh/README.md) on loopback. Link checks both leases against caller-supplied state. | No public relay, production listener, independent networks, reconnect or guaranteed route privacy. |
+| Admission | Local libraries and fixture: signed invitations, a separate owner pin and explicit approval. A signed roster and spent-invite marker commit together. | Process restart invalidates outstanding invitations; no secure identity recovery or shared approval service. |
+| Storage | Local SQLite: atomic insert, search index and outbox, collision rejection, duplicate receipt, signed roster and revocation, bounded reads and logical expiry purge. | No encrypted database, forensic erasure or automatic offline cleanup. |
+| Transport | Fixtures: [direct and forced relay](../spikes/iroh/README.md) on loopback. Separate processes verify lost-ACK recovery, invite refusal, revocation and frame-bound receipts. | No public relay, production listener, independent networks or guaranteed route privacy. |
 | Desktop | Fixture: React renders sample text. A sample pigeon reply is not a model result. Keep native permissions empty, CSP restrictive and the preview disconnected from native storage. | No verified secure IPC, linked device, OS credential vault or installer. |
 | Provider policy | Local: simulated admission, cancellation, rate limits and timeout. Provider authorization always denies. Evidence metadata cannot be sent to a room or provider through this gate. | No adapter, process isolation, session discovery, filesystem reader or automatic reply. |
 
@@ -27,8 +27,8 @@ Linux x86-64 is the local validation target. Unix permission checks are not macO
 
 ## Required before enabling live traffic
 
-1. **Bind the connection.** Obtain peer keys from authenticated transport, never from the message body. Verify a full owner key by an independent channel. Persist the roster, consumed invitations and monotonic epoch together. Refuse stale or missing state, clock rollback and uncertain recovery. Revalidate channel access for both sides on every frame.
-2. **Serialize revocation and receipt.** A verified frame is a point-in-time result. Store does not own the roster. Under one authority, recheck epoch, lease and channel at commit, before dispatch and before accepting ACKs. Revocation must close streams, cancel queued work and remove deliveries. Test revocation between verification and commit and after restart. Never silently re-sign expired work.
+1. **Bind the connection.** Obtain peer keys from authenticated transport, never from the message body. Verify a full owner key by an independent channel. Keep the persisted roster, approval consumption and monotonic epoch on the same authority. Refuse stale or missing state, clock rollback and uncertain recovery. Revalidate channel access for both sides on every frame.
+2. **Serialize revocation and receipt.** A verified frame is a point-in-time result. The durable store serializes receipt and revocation writes. The live runtime must still recheck before dispatch and close connections when the local roster changes. Revocation must close streams, cancel queued work and remove deliveries. Test revocation between verification and commit and after restart. Never silently re-sign expired work.
 3. **Acknowledge only committed data.** Queue before writing to transport. After a successful transaction, ACK insertion or an exact duplicate, never a conflict or failed commit. Authenticate the peer and bind room, recipient and event to the pending delivery. Never accept arbitrary IDs from UI or wire as authorization. Test a crash after commit but before ACK: retry must yield one row, the same audience and no second wake. Stream completion is not an ACK.
 4. **Bound work.** Cap reads before allocation, concurrent streams, per-peer bytes, retries, outstanding approvals, disk usage and catch-up ranges. Test slow peers, reconnect, late events, clock changes and lease rollover. Do not surface pre-admission history by default. Verify relay-only behavior on independent networks. Relays can observe metadata.
 5. **Keep providers off by default.** Before enabling any adapter, verify OS containment and auth compatibility separately per platform/version. Require scoped, race-safe read access, no inherited project hooks or unrestricted tools, independent outbound review, cancellation and no changes to active workers. Test only with synthetic data in CI. Missing proof must leave chat human-only.
