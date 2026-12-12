@@ -31,6 +31,20 @@ loopback. There is no public relay, LAN discovery or cross-device chat.
    Try `//hello` to send the literal text `/hello`. Messages are single
    lines of up to 4,096 UTF-8 bytes.
 
+## Optional keyboard view
+
+Append `--tui` after `host` or `join` in either terminal. The pin prompts
+stay the same. After approval, the transcript, pending count and latest
+send status appear above your draft. The plain format remains the default
+and works with pipes.
+
+- Press Enter to send. While a send is waiting for a receipt, keep typing
+  your next draft and send it once the status changes. Ctrl+U clears it.
+- Page Up and Page Down move through the last 100 messages. End returns
+  to the latest. Type `/help` for commands.
+- Esc or Ctrl+C leaves. Below 17 columns or 5 rows, editing pauses until
+  you resize. Restoring the terminal does not guarantee erased history.
+
 ## Leave without surprises
 
 - **Delivered** means the peer acknowledged receipt, not that anyone read it.

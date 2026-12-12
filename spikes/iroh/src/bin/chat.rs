@@ -15,16 +15,17 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(unix)]
 mod local {
+    mod tui;
     use pigeon_iroh_proof::{Chat, Delivery, Error, Guest, Session};
     use std::{
-        io::{self, BufRead, Read},
+        io::{self, BufRead, IsTerminal, Read},
         path::Path,
         process::ExitCode,
         time::Duration,
     };
     use tokio::{sync::mpsc, time::timeout};
 
-    const USAGE: &str = "Usage: chat host | chat join
+    const USAGE: &str = "Usage: chat host [--tui] | chat join [--tui]
 Two terminals on this computer, under one trusted OS account.
 Encrypted loopback only. No internet peers, public relay or agents.
 Run host first. Use /leave to close and discard temporary state.";
@@ -36,17 +37,20 @@ Commands: /help   /pending   /retry   /leave";
 
     // Keep blocking stdin outside the async runtime. Otherwise a terminal with
     // no input could block runtime shutdown long after a room has expired.
-    fn input() -> Input {
+    fn input(limit: usize) -> (Input, std::thread::JoinHandle<()>) {
         let (tx, rx) = mpsc::channel(1);
-        std::thread::spawn(move || {
+        let reader = std::thread::spawn(move || {
             let mut stdin = io::stdin().lock();
-            while let Ok(Some(line)) = read(&mut stdin) {
+            for _ in 0..limit {
+                let Ok(Some(line)) = read(&mut stdin) else {
+                    break;
+                };
                 if tx.blocking_send(line).is_err() {
                     break;
                 }
             }
         });
-        rx
+        (rx, reader)
     }
 
     fn read(stdin: &mut impl BufRead) -> io::Result<Option<Result<String, ()>>> {
@@ -193,7 +197,14 @@ Commands: /help   /pending   /retry   /leave";
 
     async fn run() -> Outcome<()> {
         let args: Vec<_> = std::env::args_os().skip(1).collect();
-        let is_host = match args.as_slice() {
+        let (args, interactive) = match args.as_slice() {
+            [role, flag] if flag == "--tui" => (std::slice::from_ref(role), true),
+            other => (other, false),
+        };
+        if interactive && !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+            return Err("--tui needs an interactive terminal. Omit --tui for plain mode.");
+        }
+        let is_host = match args {
             [cmd] if cmd == "host" => true,
             [cmd] if cmd == "join" => false,
             [cmd] if cmd == "--help" || cmd == "-h" => {
@@ -204,7 +215,12 @@ Commands: /help   /pending   /retry   /leave";
         };
         println!("People only · same computer and OS account · 30 minutes maximum");
         println!("Temporary local storage. Use /leave for cleanup. No agents or public relay.");
-        let mut lines = input();
+        // Do not race the terminal reader after the admission handoff.
+        let (mut lines, reader) = input(match (interactive, is_host) {
+            (false, _) => usize::MAX,
+            (true, true) => 1,
+            (true, false) => 2,
+        });
         let admission = async {
             if is_host {
                 host(&mut lines).await
@@ -220,7 +236,10 @@ Commands: /help   /pending   /retry   /leave";
         };
         let peer = if is_host { "Guest" } else { "Host" };
         let result = tokio::select! {
-            result = talk(&mut chat, &mut lines, peer) => result,
+            result = async {
+                if interactive { reader.join().map_err(|_|"Terminal input failed.")?; tui::run(&mut chat, peer).await }
+                else { talk(&mut chat, &mut lines, peer).await }
+            } => result,
             _ = tokio::signal::ctrl_c() => Ok(()),
         };
         if chat.pending().is_ok_and(|count| count != 0) {
