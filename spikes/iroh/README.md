@@ -1,6 +1,6 @@
 # M0 decision: use Iroh for the wire, not for room authorization
 
-Status: experimental, separate Cargo workspace. No app listener or relay service is installed. Do not ship this fixture. It uses disposable signing seeds, synthetic times, and in-memory state. The isolated proof intentionally does not persist anything or represent stream completion as a durable ACK.
+Status: experimental, separate Cargo workspace. No app listener or relay service is installed. Do not ship this fixture. It uses disposable signing seeds, synthetic times, and in-memory state. The direct/relay executable intentionally does not persist anything or represent stream completion as a durable ACK. A separate two-process test below exercises signed acknowledgements.
 
 From the repository root:
 
@@ -26,18 +26,24 @@ The initial build needs registry access. The executable takes no addresses, file
 - Reject unapproved and wrong-channel peers, stale epochs, replay and expired leases across reconnects. Before enabling sessions, implement bounded deadlines, concurrent connection/stream and byte quotas, authenticated roster refresh, atomic revocation with stream cancellation and queue purge, and durable ACK/deduplication. Abort on uncertain state. Reissue queued events deliberately after lease replacement, never silently re-sign old messages.
 - Test a ten-peer reconnect under loss, shutdown and restart; observe CPU, memory and duplicates. Independently review confidentiality and containment before enabling remote traffic. No production-grade security claim.
 
-## Opt-in: one room owner and one guest, two local SQLite stores
+## Opt-in: two processes, one machine
 
-On Linux or macOS, run one of these from the repository root. These tests are ignored by default and do not enable a daemon.
+On Linux or macOS, from the repository root:
 
 ```sh
-# Automated local fixture with a scripted approval decision
-cargo test --locked --manifest-path spikes/iroh/Cargo.toml --test delivery durable_delivery -- --ignored --nocapture
+# Two disposable processes for each decision: approval and refusal.
+cargo test --locked --manifest-path spikes/iroh/Cargo.toml --test processes -- --ignored --nocapture
 
-# Interactive fixture: enter approve to continue, anything else declines
+# Interactive: type approve within 30 seconds, or decline by pressing Enter.
 cargo test --locked --manifest-path spikes/iroh/Cargo.toml --test delivery manual_review -- --ignored --nocapture
 ```
 
-[Delivery fixture](tests/delivery.rs): the admission guard checks a signed invitation and a guest proof bound to the authenticated QUIC endpoint. Review alone cannot read a channel. Declining ends the exercise before any database is created. Approval consumes the invitation. The guest durably queues a signed message. The owner commits it, the connection closes before an acknowledgement, and both databases reopen. The same queued frame travels over a second connection. The owner must report a duplicate and retain one copy. Only then does the fixture clear the local queue and reopen it to verify the result.
+The [fixture](tests/support/mod.rs) runs a fresh copy of its own test binary as the guest. The guest receives a public owner pin and a short-lived invitation on an anonymous pipe, not through logs or process arguments. This simulates a trusted in-person exchange. It is not a test of how a real user verifies a fingerprint. The guest and owner independently generate signing and transport keys. No production keys or real conversation data are needed.
 
-The identities are synthetic and run inside **one process**. Only the signed message travels over QUIC: invite exchange, key pinning, roster distribution and the acknowledgement decision are local test operations. This does not prove WAN behavior, production replay protection, wire ACK authentication, or recovery of membership after a process crash. Temporary SQLite files are not encrypted and should never contain real data.
+1. The guest sends its proof over authenticated, direct loopback QUIC. The owner checks the proof against the actual endpoint and requires an approval decision. Refusal returns a one-byte denial and ends before either database is created.
+2. On approval the owner consumes the invite and installs a signed roster before transmitting it. The guest verifies the pinned owner, its own lease and the owner's lease. The fixture uses separate lab protocols for admission and message delivery. It never starts a daemon or provider.
+3. The guest queues one signed message in its own SQLite store. The owner admits the transport before reading a bounded frame, commits it and deliberately drops the first reply. The sender must find its delivery still queued after reopening its database.
+4. A new connection retries the identical frame. The owner sees a duplicate and sends a signed ACK over QUIC. The guest verifies the ACK against the original frame and current roster, clears exactly that delivery and confirms replay has no effect. The recipient's timeline and search index both contain exactly one row.
+5. The owner revokes the guest, advances the epoch, reopens SQLite and refuses a stale reconnect before reading a message.
+
+The test is opt-in, bounded to one minute per case and local to one host. Disposable SQLite files are **not encrypted**. No process identity is recovered after a crash. Reopening a database in the same process is not a keychain or device restart test. A receipt is a cooperating peer's signed claim of durable commit, not proof of continued retention or human reading. This does not establish inter-network connectivity, public relay behavior, offline propagation of revocation, or deployment readiness.
