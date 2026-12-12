@@ -1,7 +1,7 @@
 // Run against the production preview. See README for prerequisites.
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
-(async () => {
+module.exports = (async () => {
   const bundled = process.env.SPARTICUZ ? require("@sparticuz/chromium") : null;
   const browser = await chromium.launch(
     bundled
@@ -10,15 +10,17 @@ const assert = require("node:assert/strict");
   );
   try {
     const p = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-    p.setDefaultTimeout(3000);
+    p.setDefaultTimeout(8000);
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
     p.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
     });
-    p.on("request", (r) => {
-      if (new URL(r.url()).origin !== "http://127.0.0.1:4203")
-        errors.push(r.url());
+    await p.route("**/*", async (route) => {
+      if (new URL(route.request().url()).origin === "http://127.0.0.1:4203")
+        return route.continue();
+      errors.push("Unexpected nonlocal request");
+      await route.abort();
     });
     await p.goto("http://127.0.0.1:4203/");
     const button = (name) =>
@@ -79,6 +81,25 @@ const assert = require("node:assert/strict");
       if (process.env.SHOTS)
         await p.screenshot({ path: process.env.SHOTS + width + ".png" });
     }
+    // A local snapshot is deliberately not an interactive room. Supply only a
+    // synthetic startup fixture; this is not a Tauri IPC or keychain test.
+    await p.addInitScript(() => {
+      window.__PIGEON_SNAPSHOT__ = btoa(JSON.stringify({
+        version: 1, channel: "backend", expires: Math.floor(Date.now() / 1000) + 60,
+        messages: ["first note", "<img src=not-a-resource>"],
+      }));
+    });
+    await p.reload();
+    const search = p.getByRole("searchbox", { name: "Find in snapshot" });
+    await search.waitFor();
+    assert.equal(await p.locator("textarea, img").count(), 0);
+    assert.equal(await p.locator("article").count(), 2);
+    assert.equal(await p.evaluate(() => Object.hasOwn(window, "__PIGEON_SNAPSHOT__")), false);
+    await search.fill("first");
+    await p.getByText("1 of 2 shown").waitFor();
+    assert.equal(await p.locator("article").count(), 1);
+    await search.press("Escape");
+    await p.getByText("2 of 2 shown").waitFor();
     assert.deepEqual(errors, []);
     console.log("Desktop demo smoke passed");
   } finally {

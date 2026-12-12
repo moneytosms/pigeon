@@ -29,3 +29,35 @@ jobs:
           npm install -g --ignore-scripts pnpm@11.25.0
           pnpm install --frozen-lockfile --ignore-scripts
       - run: sh scripts/check.sh
+
+  loopback:
+    # Keep the separate transport experiment out of the application binary.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Direct QUIC, isolated HTTPS relay and independent process recovery
+        run: sh scripts/check-loopback.sh
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Check built browser UI with synthetic data
+        run: |
+          npm install -g --ignore-scripts pnpm@11.25.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build
+          CHROMIUM="$(command -v google-chrome)"
+          test -x "$CHROMIUM"
+          "$CHROMIUM" --version
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/preview.mjs
