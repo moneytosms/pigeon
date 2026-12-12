@@ -1,0 +1,66 @@
+.demo-guide {
+  overflow-wrap: anywhere;
+}
+.demo-guide[open] {
+  display: flex;
+  flex-direction: column;
+}
+.demo-guide header {
+  margin-bottom: 2px;
+}
+.guide-step {
+  margin: 20px 0 14px;
+  overflow: auto;
+}
+.guide-step small {
+  color: var(--accent);
+}
+.guide-step h3 {
+  margin: 3px 0 12px;
+  font-size: 18px;
+  color: var(--text);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.guide-example,
+.guide-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.guide-example {
+  padding: 12px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.guide-example svg,
+.guide-example span {
+  color: var(--accent);
+}
+.guide-actions {
+  flex-wrap: wrap;
+}
+.guide-actions button {
+  min-height: 36px;
+  padding-inline: 12px;
+}
+.guide-actions button:first-child {
+  margin-right: auto;
+}
+@media (max-height: 380px) {
+  .demo-guide {
+    padding-block: 8px;
+  }
+  .demo-guide h2 { font-size: 17px; }
+  .demo-guide small { font-size: 12px; }
+  .guide-example {
+    display: none;
+  }
+  .guide-step,
+  .guide-step h3,
+  .guide-step p {
+    margin: 2px 0;
+    line-height: 1.3;
+  }
+}

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  CircleHelp,
   Hash,
   Users,
   Menu,
@@ -24,12 +25,14 @@ import {
   type ChatAdapter,
 } from "./model.ts";
 import { Avatar, Timeline } from "./timeline.tsx";
+import { DemoGuide } from "./demo-guide.tsx";
 import { Composer } from "./composer.tsx";
 import "./style.css";
 import { takeSnapshot } from "./snapshot.ts";
 import { SnapshotView } from "./snapshot-view.tsx";
 
 type Panel =
+  | "Demo guide"
   | "Settings"
   | "New room"
   | "Channels"
@@ -132,7 +135,7 @@ function App({ api }: { api: ChatAdapter }) {
       if (panel || e.isComposing || e.defaultPrevented) return;
       if (e.ctrlKey || e.metaKey) {
         const action = (
-          { k: "Quick switch", f: "Search", ",": "Settings" } as Record<
+          { k: "Quick switch", f: "Search", ",": "Settings", "/": "Demo guide" } as Record<
             string,
             Panel
           >
@@ -294,6 +297,15 @@ function App({ api }: { api: ChatAdapter }) {
           >
             <Users />
           </button>
+          <button
+            id="demo-help"
+            aria-label="Demo guide"
+            aria-keyshortcuts="Control+/ Meta+/"
+            title="Demo guide (Ctrl / ⌘ + /)"
+            onClick={() => modal("Demo guide")}
+          >
+            <CircleHelp aria-hidden />
+          </button>
         </header>
         <Timeline
           channel={channel}
@@ -328,7 +340,10 @@ function App({ api }: { api: ChatAdapter }) {
         />
       </main>
       {!narrow && roster && <aside className="members">{members}</aside>}
-      {panel && (
+      {panel === "Demo guide" && (
+        <DemoGuide sendOnEnter={enter} close={() => modal(null)} />
+      )}
+      {panel && panel !== "Demo guide" && (
         <Modal key={panel} name={panel} close={() => modal(null)}>
           {panel === "Channels" && <div className="drawer">{nav}</div>}
           {panel === "Members" && members}
@@ -343,6 +358,10 @@ function App({ api }: { api: ChatAdapter }) {
           )}
           {panel === "Settings" && (
             <>
+              <button aria-label="Open demo guide" onClick={() => modal("Demo guide")}>
+                <CircleHelp aria-hidden /> Open demo guide
+                <kbd>Ctrl / ⌘ + /</kbd>
+              </button>
               <h3>Appearance</h3>
               <label>
                 <input
