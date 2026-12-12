@@ -156,5 +156,9 @@ The full check uses a new Xvfb display and D-Bus session, a temporary home
 and synthetic room. It checks the viewer's window pixels with local OCR,
 then filters with Ctrl+F and clears with Escape. It does not save or upload
 screenshots. A missing display, broken webview sandbox or unreadable test
-text fails this check; do not disable the sandbox to force a pass. It is
-not a macOS, live chat, or authenticated IPC test.
+text fails this check; do not disable the sandbox to force a pass.
+
+The separate paired CI check uses another isolated Xvfb display and its
+temporary clipboard to exercise two native `--paired` windows with
+synthetic messages. Neither Linux check verifies macOS, communication
+between separate computers, or a general-purpose daemon connection.
