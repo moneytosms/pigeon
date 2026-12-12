@@ -55,3 +55,25 @@ limits. Exploratory reuse of a warm connection reduced sub-burst latency
 but did not improve throughput at those rate limits. It is not part of this
 preview: a longer connection lifetime changes cancellation and revocation
 semantics. Revisit it with loss, route migration and separate-device tests.
+
+## Interactive terminals (optional, Linux)
+
+With Python 3.10+ and PTYs available, use the same build as above:
+
+```sh
+python3 scripts/check-terminal.py spikes/iroh/target/debug/chat
+```
+
+Three fresh rooms exercise backspace, help, pending, retry, history and
+six exits: quit, leave, Esc, Ctrl+C, SIGINT and Ctrl+D. The check verifies
+terminal attributes, alternate screen exit, disabled bracketed paste and
+temporary cleanup. At 15×4, input must not change or send a hidden draft.
+Interactive mode must reject pipes; use the separate plain test above.
+
+One Linux dev run (Iroh tree `4fd0d977099d9ea5a3c83ac4817d314209baea65`):
+all six restores passed, both PTYs together emitted 0 bytes in 1.2 s idle,
+295 bytes resizing 80×24 to 45×12 and 17,396 bytes across 20 short alternating
+pastes. Median / p95 / max from input to matching **peer PTY output**:
+41.824 / 57.286 / 58.398 ms. This excludes screen painting and is not an
+acknowledgement measurement. A separate plain run delivered 60/60, p95
+318.362 ms to verified receipt. These are local observations, not CI limits.
