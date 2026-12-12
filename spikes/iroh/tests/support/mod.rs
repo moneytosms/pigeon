@@ -238,7 +238,7 @@ async fn owner(name: &'static str, consent: impl FnOnce(Applicant) -> bool) {
     conn.closed().await;
 
     let ingress = Ingress::default();
-    for expected in [Receipt::Inserted, Receipt::Duplicate] {
+    for expected in [Some(Receipt::Inserted), Some(Receipt::Duplicate), None] {
         let conn = accept(&ep, CHAT).await;
         let link = route(&ep, &conn, room);
         let attempt = ingress.begin(link.remote).unwrap();
@@ -256,15 +256,38 @@ async fn owner(name: &'static str, consent: impl FnOnce(Applicant) -> bool) {
         })
         .await
         .unwrap();
+        if expected.is_none() {
+            // Admission is not a permanent grant. Revoke a valid, in-flight
+            // second frame using a different database handle before commit.
+            let fresh = link
+                .receive(&bytes, now(), |_| {
+                    view(&current, &state, room.owner_id, member)
+                })
+                .unwrap();
+            assert_eq!(fresh.event().author_seq, 2);
+            let revoked = state.revoke(member, &host, now()).unwrap();
+            Store::open(&path)
+                .unwrap()
+                .install_roster(&revoked, now())
+                .unwrap();
+            let result = permit
+                .accept_with(&bytes, |scope| {
+                    db.receive_and_ack(scope, &bytes, &host, now())
+                })
+                .unwrap();
+            assert!(result.is_err());
+            conn.close(1u32.into(), b"");
+            continue;
+        }
         let (receipt, ack) = permit
             .accept_with(&bytes, |scope| {
                 db.receive_and_ack(scope, &bytes, &host, now())
             })
             .unwrap()
             .unwrap();
-        assert_eq!(receipt, expected);
+        assert_eq!(Some(receipt), expected);
         drop(db);
-        if expected == Receipt::Inserted {
+        if expected == Some(Receipt::Inserted) {
             // Simulate the network disappearing after commit, before ACK.
             conn.close(0u32.into(), b"");
         } else {
@@ -273,15 +296,10 @@ async fn owner(name: &'static str, consent: impl FnOnce(Applicant) -> bool) {
             conn.closed().await;
         }
     }
-    let mut db = Store::open(&path).unwrap();
-    let current = db.roster(room.room_id, now()).unwrap();
-    let revoked = current.revoke(member, &host, now()).unwrap();
-    db.install_roster(&revoked, now()).unwrap();
-    drop(db);
     let db = Store::open(&path).unwrap();
     let state = db.roster(room.room_id, now()).unwrap();
     let updated = state.room();
-    assert!(updated.epoch > current.room().epoch);
+    assert!(updated.epoch > roster.room().epoch);
     assert!(state.lease(member).is_none());
     let conn = accept(&ep, CHAT).await;
     let link = route(&ep, &conn, room);
@@ -400,7 +418,9 @@ async fn guest() {
     );
     drop(db);
 
-    for attempt in 1..=2 {
+    let second = random();
+    for attempt in 1..=3 {
+        let start = std::time::Instant::now();
         let conn = ep.connect(owner_addr.clone(), CHAT).await.unwrap();
         let link = route(&ep, &conn, room);
         let mut db = Store::open(&path).unwrap();
@@ -419,21 +439,41 @@ async fn guest() {
         let reply = timeout(Duration::from_secs(5), recv.read_to_end(ACK_LEN))
             .await
             .unwrap();
-        if attempt == 1 {
+        if attempt != 2 {
             assert!(reply.is_err() || reply.unwrap().is_empty());
             continue;
         }
         let ack = reply.unwrap();
         assert!(db.apply_ack(&link, wire, &ack, now()).unwrap());
+        let took = start.elapsed().as_micros();
+        eprintln!("retry_to_verified_ack_us={took}");
         assert!(!db.apply_ack(&link, wire, &ack, now()).unwrap());
+        assert!(
+            db.pending(room.room_id, room.owner_id, 1, now())
+                .unwrap()
+                .is_empty()
+        );
         conn.close(0u32.into(), b"");
+        let in_flight = Event {
+            event_id: second,
+            author_seq: 2,
+            lamport: 2,
+            created_at: now(),
+            body: "This message should not persist at the owner".into(),
+            ..signed.event().clone()
+        };
+        let next = room
+            .seal(roster.lease(GUEST).unwrap(), &key, in_flight, now())
+            .unwrap();
+        assert_eq!(
+            db.enqueue(&next, &[room.owner_id], now()).unwrap(),
+            Receipt::Inserted
+        );
     }
     let db = Store::open(&path).unwrap();
-    assert!(
-        db.pending(room.room_id, room.owner_id, 1, now())
-            .unwrap()
-            .is_empty()
-    );
+    let pending = db.pending(room.room_id, room.owner_id, 2, now()).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].event_id, second);
     // The stale guest reconnects; the host must not read an event or return an ACK.
     let conn = ep.connect(owner_addr, CHAT).await.unwrap();
     timeout(Duration::from_secs(5), conn.closed())
