@@ -1,0 +1,8 @@
+[package]
+name = "pigeon-net"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pigeon-core = { path = "../core" }

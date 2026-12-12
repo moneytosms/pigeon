@@ -1,0 +1,359 @@
+//! Private local storage. Only the trusted daemon may create/extend rooms,
+//! select recipients and acknowledge authenticated peers. Never expose this
+//! object to RPC. A receipt means committed to SQLite, not read by a person.
+//! Keep the database under a trusted OS app-data parent; no encryption here.
+#![forbid(unsafe_code)]
+
+use pigeon_core::VerifiedEvent;
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use std::path::Path;
+
+pub type Id = [u8; 16];
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Invalid,
+    Unavailable,
+    Conflict,
+    Capacity,
+    Permissions,
+    Schema,
+    Database,
+}
+impl From<rusqlite::Error> for Error {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::Database
+    }
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "store: {self:?}")
+    }
+}
+impl std::error::Error for Error {}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Receipt {
+    Inserted,
+    Duplicate,
+}
+
+pub struct Message {
+    pub event_id: Id,
+    pub author_id: Id,
+    pub lamport: u64,
+    pub body: String,
+}
+pub struct Pending {
+    pub event_id: Id,
+    pub wire: Vec<u8>,
+}
+pub struct Store(Connection);
+
+fn sql(value: u64) -> Result<i64> {
+    value.try_into().map_err(|_| Error::Invalid)
+}
+fn limit(value: usize) -> Result<i64> {
+    if !(1..=100).contains(&value) {
+        return Err(Error::Invalid);
+    }
+    Ok(value as i64)
+}
+fn label(s: &str) -> bool {
+    !s.trim().is_empty() && s.len() <= 128 && !s.chars().any(char::is_control)
+}
+
+#[cfg(unix)]
+fn connect(dir: &Path) -> Result<Connection> {
+    use rusqlite::OpenFlags;
+    use std::fs::{self, OpenOptions};
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+    let private = |path: &Path, directory: bool| {
+        let meta = fs::symlink_metadata(path).map_err(|_| Error::Permissions)?;
+        if meta.uid() != rustix::process::geteuid().as_raw()
+            || meta.mode() & 0o077 != 0
+            || if directory {
+                !meta.is_dir()
+            } else {
+                !meta.is_file() || meta.nlink() != 1
+            }
+        {
+            return Err(Error::Permissions);
+        }
+        Ok(())
+    };
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(Error::Permissions),
+        _ => (),
+    }
+    private(dir, true)?;
+    let db = dir.join("pigeon.sqlite");
+    match OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&db)
+    {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(Error::Permissions),
+        _ => (),
+    }
+    private(&db, false)?;
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let path = dir.join(format!("pigeon.sqlite{suffix}"));
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            _ => private(&path, false)?,
+        }
+    }
+    Ok(Connection::open_with_flags(
+        db,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?)
+}
+
+// No permissive fallback on platforms without an audited ACL implementation.
+#[cfg(not(unix))]
+fn connect(_: &Path) -> Result<Connection> {
+    Err(Error::Permissions)
+}
+
+fn live(db: &Connection, room: Id, now: u64) -> Result<()> {
+    if !db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM rooms WHERE room=? AND expires>?)",
+        params![room, sql(now)?],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Err(Error::Unavailable);
+    }
+    Ok(())
+}
+
+struct Entry<'a> {
+    room: Id,
+    channel: Id,
+    event: Id,
+    author: Id,
+    seq: u64,
+    lamport: u64,
+    body: &'a str,
+    wire: &'a [u8],
+}
+
+impl Store {
+    pub fn open(dir: &Path) -> Result<Self> {
+        let mut db = connect(dir)?;
+        db.busy_timeout(std::time::Duration::from_secs(2))?;
+        db.execute_batch(
+            "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;
+            PRAGMA synchronous=FULL; PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON;",
+        )?;
+        let mode: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
+        if mode != "wal" {
+            return Err(Error::Database);
+        }
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        match tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? {
+            0 => tx.execute_batch(include_str!("schema.sql"))?,
+            1 => (),
+            _ => return Err(Error::Schema),
+        }
+        tx.commit()?;
+        Ok(Self(db))
+    }
+    pub fn create_room(&mut self, room: Id, name: &str, expires_at: u64, now: u64) -> Result<()> {
+        if !label(name) || expires_at <= now || expires_at - now > 604800 {
+            return Err(Error::Invalid);
+        }
+        if self.0.execute(
+            "INSERT INTO rooms(room,name,expires) VALUES(?,?,?) ON CONFLICT DO NOTHING",
+            params![room, name, sql(expires_at)?],
+        )? == 0
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
+    pub fn add_channel(&mut self, room: Id, channel: Id, name: &str, now: u64) -> Result<()> {
+        if !label(name) {
+            return Err(Error::Invalid);
+        }
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        live(&tx, room, now)?;
+        if tx.execute(
+            "INSERT INTO channels VALUES (?,?,?) ON CONFLICT DO NOTHING",
+            params![room, channel, name],
+        )? == 0
+        {
+            return Err(Error::Conflict);
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn persist(&mut self, event: &VerifiedEvent, now: u64) -> Result<Receipt> {
+        self.enqueue(event, &[], now)
+    }
+    /// Only pass current authorized recipients. Retrying an existing event never
+    /// changes its original audience or recreates already acknowledged deliveries.
+    pub fn enqueue(&mut self, event: &VerifiedEvent, peers: &[Id], now: u64) -> Result<Receipt> {
+        if now < event.lease().issued_at || now >= event.lease().expires_at {
+            return Err(Error::Unavailable);
+        }
+        let e = event.event();
+        self.write(
+            Entry {
+                room: e.room_id,
+                channel: e.channel_id,
+                event: e.event_id,
+                author: e.author_id,
+                seq: e.author_seq,
+                lamport: e.lamport,
+                body: &e.body,
+                wire: &event.encode(),
+            },
+            peers,
+            now,
+        )
+    }
+    fn write(&mut self, e: Entry<'_>, peers: &[Id], now: u64) -> Result<Receipt> {
+        if peers.len() > 10
+            || peers
+                .iter()
+                .enumerate()
+                .any(|(i, p)| peers[..i].contains(p))
+            || e.body.is_empty()
+            || e.body.len() > 32768
+            || e.wire.is_empty()
+            || e.wire.len() > 65536
+        {
+            return Err(Error::Invalid);
+        }
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        live(&tx, e.room, now)?;
+        let existing = tx
+            .query_row(
+                "SELECT wire FROM messages WHERE room=? AND event=?",
+                params![e.room, e.event],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
+            .optional()?;
+        if let Some(wire) = existing {
+            if wire != e.wire {
+                return Err(Error::Conflict);
+            }
+            tx.commit()?;
+            return Ok(Receipt::Duplicate);
+        }
+        if !tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM channels WHERE room=? AND channel=?)",
+            params![e.room, e.channel],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Err(Error::Unavailable);
+        }
+        if tx.execute("UPDATE rooms SET n=n+1,bytes=bytes+?1 WHERE room=?2 AND n<50000 AND bytes+?1<=67108864",params![e.wire.len() as i64,e.room])?==0 {return Err(Error::Capacity)}
+        if tx.execute("INSERT INTO messages(room,channel,event,author,seq,lamport,body,wire) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",params![e.room,e.channel,e.event,e.author,sql(e.seq)?,sql(e.lamport)?,e.body,e.wire])?==0 {return Err(Error::Conflict)}
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO lookup(rowid,body) VALUES (?,?)",
+            params![id, e.body],
+        )?;
+        for peer in peers {
+            tx.execute(
+                "INSERT INTO deliveries VALUES(?,?,?)",
+                params![e.room, peer, e.event],
+            )?;
+        }
+        tx.commit()?;
+        Ok(Receipt::Inserted)
+    }
+    /// Recheck membership before sending; persisted destinations are not grants.
+    pub fn pending(&self, room: Id, peer: Id, count: usize, now: u64) -> Result<Vec<Pending>> {
+        let mut st=self.0.prepare("SELECT m.event,m.wire FROM deliveries d JOIN messages m USING(room,event)
+            JOIN rooms r USING(room) WHERE d.room=? AND d.peer=? AND r.expires>? ORDER BY d.rowid LIMIT ?")?;
+        let rows = st.query_map(params![room, peer, sql(now)?, limit(count)?], |r| {
+            Ok(Pending {
+                event_id: r.get(0)?,
+                wire: r.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+    /// The caller must authenticate the ACK and supply the bound peer identity.
+    pub fn acknowledge(&mut self, room: Id, peer: Id, event: Id, now: u64) -> Result<bool> {
+        Ok(self.0.execute("DELETE FROM deliveries WHERE room=?1 AND peer=?2 AND event=?3 AND EXISTS(SELECT 1 FROM rooms WHERE room=?1 AND expires>?4)",params![room,peer,event,sql(now)?])?==1)
+    }
+    /// Most recent page in ascending stable timeline order.
+    pub fn recent(&self, room: Id, channel: Id, count: usize, now: u64) -> Result<Vec<Message>> {
+        self.read(room, channel, None, count, now)
+    }
+    /// Literal phrase search; user input cannot supply FTS operators.
+    pub fn search(
+        &self,
+        room: Id,
+        channel: Id,
+        query: &str,
+        count: usize,
+        now: u64,
+    ) -> Result<Vec<Message>> {
+        if !label(query) || !query.chars().any(char::is_alphanumeric) {
+            return Err(Error::Invalid);
+        }
+        self.read(room, channel, Some(query), count, now)
+    }
+    fn read(
+        &self,
+        room: Id,
+        channel: Id,
+        query: Option<&str>,
+        count: usize,
+        now: u64,
+    ) -> Result<Vec<Message>> {
+        let mut stmt = String::from(
+            "SELECT event,author,lamport,body FROM messages JOIN rooms USING(room)
+            WHERE room=?1 AND channel=?2 AND expires>?3",
+        );
+        let phrase = query.map(|s| format!("\"{}\"", s.replace('"', "\"\"")));
+        if phrase.is_some() {
+            stmt.push_str(" AND id IN (SELECT rowid FROM lookup WHERE lookup MATCH ?5)")
+        }
+        stmt.push_str(" ORDER BY lamport DESC,author DESC,event DESC LIMIT ?4");
+        let mut st = self.0.prepare(&stmt)?;
+        let n = limit(count)?;
+        let time = sql(now)?;
+        let mut args: Vec<&dyn rusqlite::ToSql> = vec![&room, &channel, &time, &n];
+        if let Some(ref q) = phrase {
+            args.push(q)
+        }
+        let mut rows = st
+            .query_map(args.as_slice(), |r| {
+                Ok(Message {
+                    event_id: r.get(0)?,
+                    author_id: r.get(1)?,
+                    lamport: r.get(2)?,
+                    body: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.reverse();
+        Ok(rows)
+    }
+    /// Call on startup and from an independent expiry timer. Removes live rows,
+    /// not forensic remnants in storage, backups or copies on other devices.
+    pub fn purge_expired(&mut self, now: u64) -> Result<usize> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("INSERT INTO lookup(lookup,rowid,body) SELECT 'delete',id,body FROM messages JOIN rooms USING(room) WHERE expires<=?",[sql(now)?])?;
+        let count = tx.execute("DELETE FROM rooms WHERE expires<=?", [sql(now)?])?;
+        tx.commit()?;
+        Ok(count)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests;
