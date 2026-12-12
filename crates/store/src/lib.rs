@@ -69,6 +69,17 @@ fn connect(dir: &Path) -> Result<Connection> {
     use rusqlite::OpenFlags;
     use std::fs::{self, OpenOptions};
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+    // SQLite NOFOLLOW rejects even OS aliases such as macOS /var -> /private/var.
+    // Resolve only the caller-trusted parent, never the private directory itself.
+    let leaf = dir.file_name().ok_or(Error::Permissions)?;
+    let parent = dir
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let resolved = fs::canonicalize(parent)
+        .map_err(|_| Error::Permissions)?
+        .join(leaf);
+    let dir = resolved.as_path();
     let private = |path: &Path, directory: bool| {
         let meta = fs::symlink_metadata(path).map_err(|_| Error::Permissions)?;
         if meta.uid() != rustix::process::geteuid().as_raw()

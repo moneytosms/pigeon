@@ -216,3 +216,24 @@ fn sqlite_meets_wal_security_floor() {
         rusqlite::version()
     );
 }
+
+#[test]
+fn trusted_parent_alias_does_not_allow_a_symlink_leaf() {
+    let tmp = tempfile::tempdir().unwrap();
+    let parent = tmp.path().join("trusted");
+    let alias = tmp.path().join("alias");
+    let external = tmp.path().join("external");
+    for path in [&parent, &external] {
+        std::fs::create_dir(path).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    symlink(&parent, &alias).unwrap();
+    drop(Store::open(&alias.join("state")).unwrap());
+    assert!(parent.join("state/pigeon.sqlite").is_file());
+    symlink(&external, parent.join("redirect")).unwrap();
+    assert!(matches!(
+        Store::open(&alias.join("redirect")),
+        Err(Error::Permissions)
+    ));
+    assert!(!external.join("pigeon.sqlite").exists());
+}

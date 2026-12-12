@@ -14,14 +14,18 @@ fn human_only_cli_reopens_history_and_bounds_paste() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    writeln!(
+    let write = writeln!(
         child.stdin.take().unwrap(),
         "{}hidden\nhello\n/switch backend\n@pigeon \x1b[31m test\n/search test\n/quit",
         "a".repeat(90000)
-    )
-    .unwrap();
+    );
     let result = child.wait_with_output().unwrap();
-    assert!(result.status.success());
+    assert!(
+        result.status.success() && write.is_ok(),
+        "local: {}, stdin: {write:?}, stderr: {}",
+        result.status,
+        String::from_utf8_lossy(&result.stderr)
+    );
     let out = String::from_utf8(result.stdout).unwrap();
     assert!(!out.contains('\x1b'));
     assert!(out.contains("@pigeon"));
@@ -32,6 +36,11 @@ fn human_only_cli_reopens_history_and_bounds_paste() {
         .args([room, "general"])
         .output()
         .unwrap();
-    assert!(result.status.success());
+    assert!(
+        result.status.success(),
+        "history: {}, stderr: {}",
+        result.status,
+        String::from_utf8_lossy(&result.stderr)
+    );
     assert_eq!(result.stdout, b"[1] hello\n");
 }
