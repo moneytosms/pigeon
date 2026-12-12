@@ -71,3 +71,7 @@ jobs:
           pnpm build:web
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/web.mjs
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/provider-guide-smoke.mjs
+          node --test scripts/live-server.test.mjs apps/desktop/tests/hosted-live.mjs
+          pnpm build:live
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/live-ui.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/live-e2e.mjs

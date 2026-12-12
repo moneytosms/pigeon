@@ -62,6 +62,10 @@ This removes that preview's channels, messages, search entries and pending deliv
 
 [Build the opt-in Tauri pairing mode](apps/desktop/src-tauri/README.md#opt-in-to-live-local-pairing). It can create or join one human-only room from two windows on the same computer. It is separate from the browser demo and has no public listener, background agents or provider setup. Verify the full pins before approving a join.
 
+## Try a live browser room
+
+Run `pnpm room:live` for the [local browser-hosted and server-hosted previews](docs/live-room-preview.md). Both require a private one-time invite and independent pin checks. The existing browser demo still has no live room capability.
+
 ## Explore the browser demo
 
 Use Node.js 24 and pnpm 11.25.0:

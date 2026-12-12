@@ -9,14 +9,16 @@ Do not expose the local service, tunnel its port or point it at a real room.
 ## Before connecting
 
 1. Start the reviewed local build yourself. Open `http://127.0.0.1:4317/`
-   without a query or fragment. The static browser sample and Tauri preview are separate builds.
-   Never follow a link containing an invitation. A loopback origin does not
+   without a query. The static browser sample and Tauri preview are separate builds.
+   A local invite link can prefill the join form, but cannot join on its own.
+   It carries a secret in its fragment, which the app removes on load.
+   Open only an expected local invite and confirm both pins separately. A loopback origin does not
    authenticate which local process is serving the JavaScript.
 2. Use a fresh private test profile, with no untrusted extensions, injected
    scripts, cached service workers or real accounts. The page can see all
    plaintext and browser-side keys. A modified client, compromised computer
    or malicious asset server defeats application-layer encryption.
-3. Exchange the invite privately, as text. Compare **both full pins** directly
+3. Exchange the invite privately, as text or a local link. Compare **both full pins** directly
    in the original windows or over an independent trusted channel. A pin
    delivered with the code, or reported solely by the room service, is not
    independent evidence. Reject an unexpected request. If the code leaks,

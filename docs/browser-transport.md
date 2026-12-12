@@ -1,11 +1,11 @@
-# Browser access: a local sample now, live guests later
+# Browser access: sample, local rooms and future network trials
 
-Opening Pigeon in two browsers does **not** connect them. The static UI
+Opening the static sample in two browsers does **not** connect them. The static UI
 uses [demo state](../apps/desktop/src/model.ts), not another user's room.
 The [native pairing adapter](../apps/desktop/src/pair.ts) needs an explicit
 native window and a Rust command handler. A JavaScript flag is not authority.
 Do not expose that handler as a localhost HTTP service or paste real invites
-into the sample. Serving the same files over HTTPS does not add messaging.
+into the sample. Serving the same files over HTTPS does not add messaging. The separate [live-room preview](live-room-preview.md) adds local browser-to-browser WebRTC and encrypted server-hosted rooms. Do not expose its loopback coordinator publicly.
 
 ## First live experiment: one browser guest, one native owner
 
@@ -17,7 +17,7 @@ The relay can observe network addresses, endpoint identifiers, sizes and
 timing. The web origin supplies executable code and could read plaintext
 if compromised. Use a dedicated audited HTTPS origin, no analytics or
 third-party scripts, restrictive CSP and an explicit relay allowlist.
-Neither a browser transport build nor a relay deployment is provided here.
+Neither a Wasm Iroh browser transport nor a public relay deployment is provided here.
 
 1. Build just the reusable codec, admission checks and transport client
    for Wasm. Exclude SQLite, relay server, native IPC and provider tooling.
