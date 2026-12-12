@@ -77,6 +77,8 @@ Open the loopback URL printed by Vite. Stop it with Ctrl+C. Don't expose this se
 
 ## What's wired up?
 
+[Current status](docs/current-status.md) maps the desktop, snapshot and terminal entry points to the specification's milestones.
+
 - **CLI:** signs and verifies messages locally before storing them. There is no active peer listener or relay.
 - **Admission:** approval commits a signed roster and a spent-invite marker together. Current membership and revocation survive reopening SQLite. Outstanding invitations intentionally die with the owner process. [Membership details](docs/membership.md).
 - **Transport:** a [separate Iroh 1.7.0 experiment](spikes/iroh/README.md) passed direct and forced HTTPS relay checks on one Linux machine. Both paths used loopback. There is also a [manual private-LAN trial](spikes/iroh/README.md#optional-unverified-field-exercise-two-hosts-on-one-isolated-lan), not yet run on separate machines. The WAN and relay fallback across networks remain unverified.
