@@ -58,6 +58,10 @@ This removes that preview's channels, messages, search entries and pending deliv
 
 [The human-only terminal preview](docs/human-chat.md) connects two terminals on the same Unix computer. It requires an independently checked invitation and owner approval, with no account or provider setup. Add `--tui` to both commands for the focused, keyboard-driven view. Plain mode is still the default. No internet peers or public server are enabled.
 
+## Try the experimental desktop pair
+
+[Build the opt-in Tauri pairing mode](apps/desktop/src-tauri/README.md#opt-in-to-live-local-pairing). It can create or join one human-only room from two windows on the same computer. It is separate from the browser demo and has no public listener, background agents or provider setup. Verify the full pins before approving a join.
+
 ## Explore the browser demo
 
 Use Node.js 24 and pnpm 11.25.0:
