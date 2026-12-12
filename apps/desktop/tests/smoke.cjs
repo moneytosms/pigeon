@@ -1,0 +1,87 @@
+// Run against the production preview. See README for prerequisites.
+const { chromium } = require("playwright-core");
+const assert = require("node:assert/strict");
+(async () => {
+  const bundled = process.env.SPARTICUZ ? require("@sparticuz/chromium") : null;
+  const browser = await chromium.launch(
+    bundled
+      ? { args: bundled.args, executablePath: await bundled.executablePath() }
+      : { executablePath: process.env.CHROMIUM },
+  );
+  try {
+    const p = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    p.setDefaultTimeout(3000);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    p.on("console", (m) => {
+      if (m.type() === "error") errors.push(m.text());
+    });
+    p.on("request", (r) => {
+      if (new URL(r.url()).origin !== "http://127.0.0.1:4203")
+        errors.push(r.url());
+    });
+    await p.goto("http://127.0.0.1:4203/");
+    const button = (name) =>
+      p.getByRole("button", { name, exact: true }).first().click();
+    const field = p.locator("textarea");
+    await field.waitFor();
+    if (process.env.SHOTS)
+      await p.screenshot({ path: process.env.SHOTS + "wide.png" });
+    await field.pressSequentially("@Ar");
+    await p.getByRole("option", { name: "Arjun" }).waitFor();
+    await field.press("Enter");
+    await field.pressSequentially("update?");
+    await field.press("Enter");
+    await p.getByText("update?", { exact: false }).last().waitFor();
+    assert.equal(await p.locator("mark").count(), 2);
+    await field.fill('<img src="https://example.invalid/">');
+    await field.press("Enter");
+    assert.equal(await p.locator("img").count(), 0);
+    await field.fill("draft one");
+    await field.press("Alt+ArrowDown");
+    assert.equal(await field.inputValue(), "");
+    await field.press("Alt+ArrowUp");
+    assert.equal(await field.inputValue(), "draft one");
+    await field.press("Control+f");
+    await p.getByRole("searchbox").fill("API contract");
+    await p.locator(".result").first().click();
+    await p.locator(".jump").waitFor();
+    await button("Pins");
+    await p.keyboard.press("Escape");
+    await button("New room");
+    await p.getByLabel("Room name").fill("Local");
+    await button("Create room");
+    await p.getByText("Start the conversation.").waitFor();
+    await p.keyboard.press("Control+,");
+    await p.getByText("Light theme").click();
+    await p.keyboard.press("Escape");
+    for (const [width, height] of [
+      [1030, 660],
+      [820, 600],
+      [680, 480],
+      [340, 240],
+    ]) {
+      await p.setViewportSize({ width, height });
+      assert(await p.evaluate(() => document.body.scrollWidth <= innerWidth));
+      if (width < 760) {
+        await button("Channels");
+        await p.getByRole("dialog").waitFor();
+        assert(
+          await p.evaluate(
+            () =>
+              document.querySelector("dialog").scrollWidth <=
+              document.querySelector("dialog").clientWidth,
+          ),
+        );
+        await button("Settings");
+        await p.keyboard.press("Escape");
+      }
+      if (process.env.SHOTS)
+        await p.screenshot({ path: process.env.SHOTS + width + ".png" });
+    }
+    assert.deepEqual(errors, []);
+    console.log("Desktop demo smoke passed");
+  } finally {
+    await browser.close();
+  }
+})();

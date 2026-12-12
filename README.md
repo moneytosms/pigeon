@@ -1,0 +1,79 @@
+# Pigeon
+
+Temporary rooms for teams working with coding agents.
+
+A teammate asks, *“Can I integrate the login endpoint yet?”* The goal is for your pigeon to answer with what it can verify, when it checked, and what's still unknown, without interrupting your coding session.
+
+**Local development preview.** You can try the signed message path in a terminal or explore a separate browser demo. Neither connects to peers or consults a coding agent. No login, API key or real conversation is needed. Use fictional data: SQLite storage is **not encrypted**.
+
+## Send a local message
+
+On Linux or macOS, install rustup and a native C compiler. The repository pins Rust in `rust-toolchain.toml`. From the repository root:
+
+```sh
+cargo run --locked -p pigeon-cli -- demo
+```
+
+Type the following lines in Pigeon:
+
+```text
+Login endpoint ready for review.
+/search login
+/switch frontend
+Waiting on the integration test.
+/switch general
+/recent
+/quit
+```
+
+Switching back to `general` shows the first message, not the frontend update. Other channels are `backend` and `integration`. Use `//` to start a message with a literal slash.
+
+The demo removes its temporary directory on normal exit. To inspect history after quitting, start a **new** session with a private directory under a trusted parent:
+
+```sh
+cargo run --locked -p pigeon-cli -- local "$HOME/.pigeon-preview"
+```
+
+Copy the room ID printed at startup, send a message in `general`, then enter `/quit`. Replace `ROOM_ID` below with the 32-character ID:
+
+```sh
+cargo run --locked -p pigeon-cli -- history "$HOME/.pigeon-preview" ROOM_ID general
+```
+
+Each session creates a fresh signing identity and a one-hour room. History shows up to 50 recent messages for an unexpired room, not a way to resume that identity. Expiry maintenance runs on access; it does not guarantee secure erasure. Local database contents are not proof of authorship.
+
+## Explore the browser demo
+
+Use Node.js 24 and pnpm 11.25.0:
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm dev
+```
+
+Open the loopback URL printed by Vite. Stop it with Ctrl+C. Don't expose this server on the network. The browser uses demo data, not the CLI database or a native bridge.
+
+## What's wired up?
+
+- **CLI:** signs and verifies messages locally before storing them. There is no active peer listener or relay.
+- **Admission:** the [offline library](crates/admission/src/lib.rs) handles invitations and owner review in one process. It cannot restore a live roster after a restart. Durable membership and revocation must come before remote rooms.
+- **Transport:** a [separate Iroh 1.7.0 experiment](spikes/iroh/README.md) passed direct and forced HTTPS relay checks on one Linux machine. Both paths used loopback. This does not demonstrate connectivity between different networks.
+
+## Verify the workspace
+
+After installing both toolchains and the locked UI dependencies, run `sh scripts/check.sh` for formatting, Clippy, Rust and frontend tests, type-checking and the browser build. The transport experiment runs separately. See [Contributing](CONTRIBUTING.md).
+
+## What counts as ready?
+
+These are acceptance criteria, **not** a list of shipped features.
+
+| Stage | Evidence required |
+| --- | --- |
+| M0 · Feasibility | Check provider restrictions without disturbing a live worker. Test direct and forced-relay connections across networks. Record failures on macOS and Linux. |
+| M1 · Human chat | Three independent machines join with owner approval, exchange authenticated messages, reconnect and recover offline messages. Test expiry, revocation, search and room deletion. |
+| M2 · Desktop | Exercise setup, channels, mentions, notifications and local controls with keyboard navigation and at narrow widths. |
+| M3 · Read-only replies | Verify a supported CLI can consult only approved sources. Show freshness and let chat continue if login fails. |
+| M4 · Consultation | Test approval, cancellation and limits. Prove the active worker remains unchanged. |
+| M5 · Distribution | Validate recovery, upgrades, signed installers and a three-person trial. Review abuse cases before release. |
+
+The [specification](SPEC.md) defines intended behavior. The [design guide](DESIGN.md) describes the experience.

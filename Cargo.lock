@@ -261,10 +261,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "pigeon-admission"
+version = "0.1.0"
+dependencies = [
+ "base64ct",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "pigeon-core",
+ "zeroize",
+]
+
+[[package]]
+name = "pigeon-cli"
+version = "0.1.0"
+dependencies = [
+ "pigeon-daemon",
+ "tempfile",
+]
+
+[[package]]
 name = "pigeon-core"
 version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
+]
+
+[[package]]
+name = "pigeon-daemon"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "pigeon-core",
+ "pigeon-store",
+ "tempfile",
+ "zeroize",
 ]
 
 [[package]]

@@ -1,0 +1,11 @@
+{
+  "name": "pigeon-workspace",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "dev": "pnpm --filter @pigeon/desktop run dev",
+    "build": "pnpm --filter @pigeon/desktop run build",
+    "test": "pnpm --filter @pigeon/desktop run test"
+  }
+}
