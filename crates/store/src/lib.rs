@@ -155,6 +155,22 @@ struct Entry<'a> {
     wire: &'a [u8],
 }
 
+impl<'a> Entry<'a> {
+    fn verified(event: &'a VerifiedEvent, wire: &'a [u8]) -> Self {
+        let e = event.event();
+        Self {
+            room: e.room_id,
+            channel: e.channel_id,
+            event: e.event_id,
+            author: e.author_id,
+            seq: e.author_seq,
+            lamport: e.lamport,
+            body: &e.body,
+            wire,
+        }
+    }
+}
+
 impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
         let mut db = connect(dir)?;
@@ -220,23 +236,21 @@ impl Store {
         if now < event.lease().issued_at || now >= event.lease().expires_at {
             return Err(Error::Unavailable);
         }
-        let e = event.event();
-        self.write(
-            Entry {
-                room: e.room_id,
-                channel: e.channel_id,
-                event: e.event_id,
-                author: e.author_id,
-                seq: e.author_seq,
-                lamport: e.lamport,
-                body: &e.body,
-                wire: &event.encode(),
-            },
-            peers,
-            now,
-        )
+        self.write(Entry::verified(event, &event.encode()), peers, now)
     }
     fn write(&mut self, e: Entry<'_>, peers: &[Id], now: u64) -> Result<Receipt> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::write_and_commit(tx, e, peers, now)
+    }
+    // Consumes the transaction: no caller can obtain a receipt until COMMIT.
+    fn write_and_commit(
+        tx: rusqlite::Transaction<'_>,
+        e: Entry<'_>,
+        peers: &[Id],
+        now: u64,
+    ) -> Result<Receipt> {
         if peers.len() > 10
             || peers
                 .iter()
@@ -249,9 +263,6 @@ impl Store {
         {
             return Err(Error::Invalid);
         }
-        let tx = self
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         live(&tx, e.room, now)?;
         if let Some(roster) = roster::load_active(&tx, e.room, now)? {
             roster.authorize(&e, peers, now)?;

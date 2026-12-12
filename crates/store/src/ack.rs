@@ -95,13 +95,21 @@ impl Store {
         signer: &SigningKey,
         now: u64,
     ) -> Result<(super::Receipt, Vec<u8>)> {
-        let mut bound = bind(&self.0, link, wire, now, Direction::Incoming)?;
+        if wire.is_empty() || wire.len() > MAX_FRAME {
+            return Err(Error::Invalid);
+        }
+        // Acquire the write reservation before reading either lease. A second
+        // handle cannot replace this roster between binding and persistence.
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut bound = bind(&tx, link, wire, now, Direction::Incoming)?;
         if signer.verifying_key().to_bytes() != bound.key {
             return Err(Error::Invalid);
         }
-        // persist rechecks the current roster in its write transaction.
-        // Do not sign before SQLite has returned a successful COMMIT.
-        let receipt = self.persist(&bound.event, now)?;
+        let entry = super::Entry::verified(&bound.event, wire);
+        let receipt = Self::write_and_commit(tx, entry, &[], now)?;
+        // Signing is intentionally outside the successfully committed transaction.
         let signature = signer.sign(&bound.prefix);
         bound.prefix.extend(signature.to_bytes());
         Ok((receipt, bound.prefix))

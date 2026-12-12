@@ -222,3 +222,74 @@ fn no_ack_for_wrong_key_missing_roster_expiry_rollback_or_revocation() {
     assert!(rx.receive_and_ack(&reverse, &wire, &signer, 7).is_err());
     assert!(tx.apply_ack(&forward, &wire, &ack, 7).is_err());
 }
+
+#[test]
+fn commit_failure_returns_no_receipt_and_allows_clean_retry() {
+    // This fixture defers a foreign-key check until COMMIT, after message,
+    // FTS index and room counters have all been written.
+    let r = roster();
+    let (dir, mut receiver) = setup(&r);
+    let db = rusqlite::Connection::open(dir.path().join("db/pigeon.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE check_at_commit (
+             missing BLOB REFERENCES rooms(room) DEFERRABLE INITIALLY DEFERRED
+         );
+         CREATE TRIGGER reject_commit AFTER INSERT ON messages BEGIN
+             INSERT INTO check_at_commit VALUES (zeroblob(16));
+         END;",
+    )
+    .unwrap();
+    let wire = message(&r, 6, "commit failure", 4).encode();
+    let signer = key(PEER[0]);
+    let route = link(PEER, OWNER);
+    assert_eq!(
+        receiver.receive_and_ack(&route, &wire, &signer, 5),
+        Err(pigeon_store::Error::Database)
+    );
+    let observer = Store::open(&dir.path().join("db")).unwrap();
+    assert!(observer.recent(ROOM, CHANNEL, 1, 5).unwrap().is_empty());
+    assert!(observer
+        .search(ROOM, CHANNEL, "failure", 1, 5)
+        .unwrap()
+        .is_empty());
+    db.execute_batch("DROP TRIGGER reject_commit; DROP TABLE check_at_commit;")
+        .unwrap();
+    let (receipt, ack) = receiver.receive_and_ack(&route, &wire, &signer, 6).unwrap();
+    assert_eq!(receipt, Receipt::Inserted);
+    assert_eq!(ack.len(), ACK_LEN);
+    assert_eq!(observer.recent(ROOM, CHANNEL, 2, 6).unwrap().len(), 1);
+}
+
+#[test]
+fn another_handle_renewing_the_same_epoch_invalidates_old_receipts() {
+    let r = roster();
+    let (dir, mut receiver) = setup(&r);
+    let (_other_dir, mut sender) = setup(&r);
+    let mut control = Store::open(&dir.path().join("db")).unwrap();
+    let route = link(PEER, OWNER);
+    let signer = key(PEER[0]);
+    let old = message(&r, 6, "before renewal", 4);
+    sender.enqueue(&old, &[PEER], 4).unwrap();
+    let (_, old_ack) = receiver
+        .receive_and_ack(&route, &old.encode(), &signer, 5)
+        .unwrap();
+    let now = r.valid_until();
+    let renewed = r.renew(&key(OWNER[0]), now).unwrap();
+    assert_eq!(renewed.room().epoch, r.room().epoch);
+    control.install_roster(&renewed, now).unwrap();
+    sender.install_roster(&renewed, now).unwrap();
+    assert!(receiver
+        .receive_and_ack(&route, &old.encode(), &signer, now)
+        .is_err());
+    assert!(sender
+        .apply_ack(&link(OWNER, PEER), &old.encode(), &old_ack, now)
+        .is_err());
+    let fresh = message(&renewed, 7, "after renewal", now);
+    sender.enqueue(&fresh, &[PEER], now).unwrap();
+    let (_, fresh_ack) = receiver
+        .receive_and_ack(&route, &fresh.encode(), &signer, now)
+        .unwrap();
+    assert!(sender
+        .apply_ack(&link(OWNER, PEER), &fresh.encode(), &fresh_ack, now)
+        .unwrap());
+}
