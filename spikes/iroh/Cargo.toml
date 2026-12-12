@@ -22,3 +22,14 @@ pigeon-store = { path = "../../crates/store" }
 tempfile = "3"
 getrandom = "0.4"
 zeroize = "1"
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
+[features]
+private-lan-trial = []
+
+[[test]]
+name = "lan"
+path = "tests/lan.rs"
+required-features = ["private-lan-trial"]

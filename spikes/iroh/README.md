@@ -38,7 +38,7 @@ cargo test --locked --manifest-path spikes/iroh/Cargo.toml --test processes -- -
 cargo test --locked --manifest-path spikes/iroh/Cargo.toml --test delivery manual_review -- --ignored --nocapture
 ```
 
-The [fixture](tests/support/mod.rs) runs a fresh copy of its own test binary as the guest. The guest receives a public owner pin and a short-lived invitation on an anonymous pipe, not through logs or process arguments. This simulates a trusted in-person exchange. It is not a test of how a real user verifies a fingerprint. The guest and owner independently generate signing and transport keys. No production keys or real conversation data are needed.
+The [loopback driver](tests/support/mod.rs) for the [shared exercise](tests/trial/mod.rs) runs a fresh copy of its own test binary as the guest. The guest receives a public owner pin and a short-lived invitation on an anonymous pipe, not through logs or process arguments. This simulates a trusted in-person exchange. It is not a test of how a real user verifies a fingerprint. The guest and owner independently generate signing and transport keys. No production keys or real conversation data are needed.
 
 1. The guest sends its proof over authenticated, direct loopback QUIC. The owner checks the proof against the actual endpoint and requires an approval decision. Refusal invalidates the invitation, leaves owner-only membership intact, and returns a one-byte denial before a guest database exists.
 2. On approval the owner commits the spent invite marker and signed roster atomically. Before releasing the roster the fixture reopens the database, checks the committed roster and rejects reusing the invitation. The guest verifies the pinned owner, its own lease and the owner's lease. The fixture uses separate lab protocols for admission and message delivery. It never starts a daemon or provider.
@@ -53,3 +53,37 @@ The test is opt-in, bounded to one minute per case and local to one host. Dispos
 Run `python3 spikes/iroh/measure.py` from the repository root. It builds once, then runs the full approval case 20 times. Each sample starts just before the guest **reconnects** after losing the first ACK and ends as soon as its verified ACK removes the outbox row. That includes the handshake, SQLite reopen, roster checks, retransmission, duplicate handling and signed response. It excludes compilation, admission, the original attempt, the negative tests and shutdown.
 
 The script prints all samples in microseconds and nearest-rank p50/p95 in milliseconds. It fails rather than reporting a partial aggregate. This is the unoptimized Rust test profile on one host, not steady-state chat latency, a direct-vs-relay comparison, or a WAN performance claim.
+
+### Optional, unverified field exercise: two hosts on one isolated LAN
+
+This is a **manual synthetic test**, not a production room or a WAN result. Never run it on a shared, campus or public network. Only use two consenting participants on a private, isolated IPv4 /24 you control. Keep host protections enabled, synchronize clocks and use disposable local accounts and trusted temporary directories. Each participant explicitly opens one short-lived direct UDP endpoint. The test disables public relays, address lookup and router port mapping. It checks the initial source address in addition to the authenticated peer's identity. IP checks are not network isolation. The other device can learn interface details. Stop rather than opening ports, port-forwarding or weakening a firewall.
+
+1. On both machines, first build the manual target and run only its **offline** address and file checks. The network case must be listed as ignored.
+
+   ```sh
+   cargo test --locked --manifest-path spikes/iroh/Cargo.toml --features private-lan-trial --test lan
+   ```
+
+2. In private interactive terminals, replace the example addresses below with two distinct local RFC 1918 addresses in the same /24. Start the owner first. The owner sees a **public** key pin and the path to a private binary invitation, never the invitation content.
+
+   ```sh
+   PIGEON_CONSENT=isolated-synthetic-trial PIGEON_ROLE=owner \
+   PIGEON_BIND=192.168.5.4 PIGEON_PEER=192.168.5.7 \
+   cargo test --locked --manifest-path spikes/iroh/Cargo.toml --features private-lan-trial \
+     --test lan -- --ignored --exact private_pair --nocapture
+   ```
+
+3. Transfer that file privately with an existing secure channel. Do not print its contents or put them in a command, issue, log or URL. Use a new user-owned, single-link file with mode 0600 inside a private directory on the guest. Verify the owner's full public pin **independently**. Do not read the pin from the file. The invitation is valid for at most two minutes. On the guest, substitute the trusted pin and absolute file path:
+
+   ```sh
+   PIGEON_CONSENT=isolated-synthetic-trial PIGEON_ROLE=guest \
+   PIGEON_BIND=192.168.5.7 PIGEON_PEER=192.168.5.4 \
+   PIGEON_PIN=FULL_LOWERCASE_PUBLIC_PIN PIGEON_FILE=/absolute/path/to/private-copy \
+   cargo test --locked --manifest-path spikes/iroh/Cargo.toml --features private-lan-trial \
+     --test lan -- --ignored --exact private_pair --nocapture
+   ```
+
+4. After checking the owner's pin, the guest displays its own full public endpoint pin. Send that public pin to the owner through the trusted second channel. The owner has 15 seconds to paste it into the approval prompt. Blank, mismatch or timeout means refusal. Never guess a key.
+5. Count success **only** when both terminals report `private_pair ... ok` and one passed test. Record the revision, OSes and pass/fail only. This exercises the same synthetic retry, signed ACK and two revocation checks as the local fixture. No real messages, external workers or relay are involved. The trial has a 180-second timeout; approval can take up to another 15 seconds. Remove the guest's invitation copy after either outcome. The owner file is temporary, but abrupt termination can leave files behind; check both systems. Temporary storage is not encrypted and erasure is not guaranteed.
+
+The ordinary executable, normal tests and loopback CI do not enable this manual target. Only its offline checks and shared loopback flow have been exercised here. A successful private-LAN result cannot establish automatic route fallback or cross-network reachability.
