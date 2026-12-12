@@ -102,6 +102,10 @@ logs, recordings and clipboard history. If leaked, close and restart.
   It accepts fixed room actions, no paths, URLs, shell commands or provider
   settings. This is not an authenticated general daemon connection.
 
+Desktop composer: **Enter** sends, **Shift+Enter** starts a new line. Type
+`:wave:` for 👋 or choose a local emoji suggestion. Ordinary colons and pasted
+text stay literal. Emoji glyphs use your system fonts.
+
 Test the actor and compiled permissions without launching a graphical session:
 
 ```sh

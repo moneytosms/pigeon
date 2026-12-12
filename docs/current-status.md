@@ -26,6 +26,8 @@ has passed yet.** Green tests cover the preview, not the full product.
 
 ## Next product gate
 
+The first [two-window Linux acceptance run](https://github.com/moneytosms/pigeon/actions/runs/48977748510/job/150643043801) approved an invite, exchanged messages both ways and showed both receipts. That was one isolated host, not a successful WAN trial.
+
 First verify the same Create/Join flow in two fresh native windows: separate
 pins, approval, one message in each direction, actual delivery state, and a
 clean leave. The opt-in same-computer path is the starting point; do not count
