@@ -1,0 +1,336 @@
+//! Only a public key pin and file location are shown. A single-use secret
+//! never travels in argv, logs, URIs, terminal input or the guest's proof.
+use super::*;
+use pigeon_admission::{Invite, OwnerAdmission};
+use pigeon_net::Link;
+use rustix::fs::{Mode, OFlags, open};
+use std::{
+    fs::File,
+    io::{Read, Write},
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+use tokio::{sync::oneshot, task::JoinHandle};
+
+const MAGIC: &[u8; 8] = b"PGLOCAL1";
+const PROOF: usize = 16 + 32 + 64;
+const INVITE_SECS: u64 = 120;
+const REVIEW: Duration = Duration::from_secs(20);
+
+fn open_private(path: &Path) -> Result<File> {
+    if !path.is_absolute() {
+        return Err(Error::Invalid);
+    }
+    let fd = open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+        Mode::empty(),
+    )
+    .map_err(|_| Error::Invalid)?;
+    let file = File::from(fd);
+    let meta = file.metadata().map_err(|_| Error::Storage)?;
+    if !meta.is_file()
+        || meta.nlink() != 1
+        || meta.uid() != rustix::process::geteuid().as_raw()
+        || meta.mode() & 0o7777 != 0o600
+        || meta.len() > 512
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(file)
+}
+fn offer(dir: &TempDir, room: Room, port: u16, invite: &Invite) -> Result<NamedTempFile> {
+    let mut file = NamedTempFile::new_in(dir.path()).map_err(|_| Error::Storage)?;
+    open_private(file.path())?;
+    let secret = invite.expose();
+    for bytes in [
+        MAGIC.as_slice(),
+        &room.owner_key,
+        &room.owner_id,
+        &room.expires_at.to_be_bytes(),
+        &port.to_be_bytes(),
+        secret.as_bytes(),
+    ] {
+        file.write_all(bytes).map_err(|_| Error::Storage)?;
+    }
+    file.flush().map_err(|_| Error::Storage)?;
+    Ok(file)
+}
+fn field<const N: usize>(file: &mut File) -> Result<[u8; N]> {
+    let mut bytes = [0; N];
+    file.read_exact(&mut bytes).map_err(|_| Error::Invalid)?;
+    Ok(bytes)
+}
+pub(super) fn read(path: &Path, pin: &str) -> Result<(Room, Peer, Invite)> {
+    let mut file = open_private(path)?;
+    if &field(&mut file)? != MAGIC {
+        return Err(Error::Invalid);
+    }
+    let owner_key = field(&mut file)?;
+    if pin != hex(&owner_key) {
+        return Err(Error::Denied);
+    }
+    let owner_id = field(&mut file)?;
+    let expires_at = u64::from_be_bytes(field(&mut file)?);
+    let port = u16::from_be_bytes(field(&mut file)?);
+    let mut text = Zeroizing::new(String::new());
+    file.take(513)
+        .read_to_string(&mut text)
+        .map_err(|_| Error::Invalid)?;
+    let invite = Invite::decode(&text)?;
+    let now = now()?;
+    let (room_id, endpoint) = invite.preview(owner_key, now)?;
+    if expires_at <= now || expires_at - now > SESSION_SECS {
+        return Err(Error::Expired);
+    }
+    Ok((
+        Room {
+            room_id,
+            owner_id,
+            owner_key,
+            expires_at,
+            epoch: 1,
+        },
+        Peer {
+            member: owner_id,
+            endpoint,
+            port,
+        },
+        invite,
+    ))
+}
+
+struct Worker(JoinHandle<Result<Chat>>);
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+impl Worker {
+    async fn finish(&mut self) -> Result<Chat> {
+        (&mut self.0).await.map_err(|_| Error::Closed)?
+    }
+}
+struct Ready {
+    file: PathBuf,
+    pin: String,
+}
+struct Candidate {
+    pin: String,
+    decision: oneshot::Sender<bool>,
+}
+pub struct Session {
+    ready: Ready,
+    worker: Worker,
+    candidate: oneshot::Receiver<Candidate>,
+}
+pub struct Pending {
+    worker: Worker,
+    candidate: Candidate,
+}
+impl Session {
+    pub async fn host() -> Result<Self> {
+        let (tx, ready) = oneshot::channel();
+        let (request, candidate) = oneshot::channel();
+        let mut worker = Worker(tokio::spawn(host(tx, request)));
+        match timeout(Duration::from_secs(5), ready)
+            .await
+            .map_err(|_| Error::Timeout)?
+        {
+            Ok(ready) => Ok(Self {
+                ready,
+                worker,
+                candidate,
+            }),
+            Err(_) => Err(worker.finish().await.err().unwrap_or(Error::Closed)),
+        }
+    }
+    pub fn pin(&self) -> String {
+        self.ready.pin.clone()
+    }
+    pub fn invite_path(&self) -> &Path {
+        &self.ready.file
+    }
+    pub async fn review(mut self) -> Result<Pending> {
+        match self.candidate.await {
+            Ok(candidate) => Ok(Pending {
+                worker: self.worker,
+                candidate,
+            }),
+            Err(_) => Err(self.worker.finish().await.err().unwrap_or(Error::Closed)),
+        }
+    }
+}
+impl Pending {
+    pub fn pin(&self) -> String {
+        self.candidate.pin.clone()
+    }
+    pub async fn approve(mut self, expected_guest_pin: &str) -> Result<Chat> {
+        let ok = self.candidate.pin == expected_guest_pin;
+        let _ = self.candidate.decision.send(ok);
+        self.worker.finish().await
+    }
+    pub async fn decline(mut self) -> Result<()> {
+        let _ = self.candidate.decision.send(false);
+        match self.worker.finish().await {
+            Err(Error::Denied) => Ok(()),
+            Err(error) => Err(error),
+            Ok(_) => Err(Error::Closed),
+        }
+    }
+}
+async fn host(ready: oneshot::Sender<Ready>, request: oneshot::Sender<Candidate>) -> Result<Chat> {
+    let device = Device::new().await?;
+    let start = now()?;
+    let room = Room {
+        room_id: random()?,
+        owner_id: device.member,
+        owner_key: device.key.verifying_key().to_bytes(),
+        epoch: 1,
+        expires_at: start + SESSION_SECS,
+    };
+    let initial = Roster::new(room, device.device(), &device.key, start)?;
+    let mut data = Scratch::create(&initial)?;
+    let mut guard = OwnerAdmission::open(&mut data.db, room, device.device(), &device.key, now()?)?;
+    let invite = guard.mint(now()?, start + INVITE_SECS)?;
+    let file = offer(&data.dir, room, device.port, &invite)?;
+    ready
+        .send(Ready {
+            file: file.path().to_owned(),
+            pin: hex(&room.owner_key),
+        })
+        .map_err(|_| Error::Closed)?;
+    // Only a valid, reviewed claim consumes the invitation. A busy or
+    // misconfigured local client should not prevent the intended guest
+    // from connecting, but never grant an unbounded handshake budget.
+    let (conn, port, mut send, review) = bounded(Duration::from_secs(INVITE_SECS), async {
+        for _ in 0..8 {
+            let (conn, port) = match accept(&device.ep, JOIN).await {
+                Ok(c) => c,
+                Err(Error::Closed) => return Err(Error::Closed),
+                Err(_) => continue,
+            };
+            let claim = bounded(IO, async {
+                let (send, mut recv) = conn.accept_bi().await.map_err(|_| Error::Offline)?;
+                let bytes = recv.read_to_end(PROOF).await.map_err(|_| Error::Denied)?;
+                if bytes.len() != PROOF {
+                    return Err(Error::Denied);
+                }
+                let review = guard.review(
+                    &invite,
+                    *conn.remote_id().as_bytes(),
+                    bytes[..16].try_into().map_err(|_| Error::Denied)?,
+                    bytes[16..48].try_into().map_err(|_| Error::Denied)?,
+                    bytes[48..].try_into().map_err(|_| Error::Denied)?,
+                    now()?,
+                )?;
+                Ok((send, review))
+            })
+            .await;
+            match claim {
+                Ok((send, review)) => return Ok((conn, port, send, review)),
+                Err(Error::Expired) => return Err(Error::Expired),
+                Err(_) => conn.close(1u32.into(), b""),
+            }
+        }
+        Err(Error::Denied)
+    })
+    .await?;
+    let endpoint = *conn.remote_id().as_bytes();
+    let member = review.applicant().member;
+    drop(file);
+    drop(invite);
+    let (decision, answer) = oneshot::channel();
+    request
+        .send(Candidate {
+            pin: hex(&endpoint),
+            decision,
+        })
+        .map_err(|_| Error::Closed)?;
+    let accepted = matches!(timeout(REVIEW, answer).await, Ok(Ok(true)));
+    let response = if accepted {
+        guard.approve(review, now()?)?.encode()
+    } else {
+        guard.decline(review, now()?)?;
+        vec![0]
+    };
+    drop(guard);
+    bounded(IO, async {
+        send.write_all(&response)
+            .await
+            .map_err(|_| Error::Offline)?;
+        send.finish().map_err(|_| Error::Offline)?;
+        // Keep the response alive until the other side reads and closes.
+        conn.closed().await;
+        Ok(())
+    })
+    .await?;
+    if !accepted {
+        return Err(Error::Denied);
+    }
+    Chat::start(
+        device,
+        Peer {
+            endpoint,
+            member,
+            port,
+        },
+        room,
+        data,
+    )
+}
+
+pub struct Guest(Device);
+impl Guest {
+    pub async fn new() -> Result<Self> {
+        bounded(IO, Device::new()).await.map(Self)
+    }
+    pub fn pin(&self) -> String {
+        hex(&self.0.device())
+    }
+    pub async fn join(self, file: &Path, owner_pin: &str) -> Result<Chat> {
+        let (room, peer, invite) = read(file, owner_pin)?;
+        let device = self.0;
+        let conn = bounded(IO, peer.dial(&device.ep, JOIN)).await?;
+        let response = bounded(REVIEW + IO + IO, async {
+            let (mut send, mut recv) = conn.open_bi().await.map_err(|_| Error::Offline)?;
+            let claim = invite.proof(device.member, device.device(), &device.key);
+            for bytes in [
+                device.member.as_slice(),
+                device.key.verifying_key().as_bytes(),
+                &claim,
+            ] {
+                send.write_all(bytes).await.map_err(|_| Error::Offline)?;
+            }
+            send.finish().map_err(|_| Error::Offline)?;
+            recv.read_to_end(4096).await.map_err(|_| Error::Offline)
+        })
+        .await?;
+        conn.close(0u32.into(), b"");
+        if response == [0] {
+            let _ = timeout(IO, device.ep.close()).await;
+            return Err(Error::Denied);
+        }
+        let roster = Roster::decode(&response, room, now()?).map_err(|_| Error::Denied)?;
+        if roster.room().epoch != room.epoch || roster.members().len() != 2 {
+            return Err(Error::Denied);
+        }
+        let link = Link {
+            local: device.device(),
+            remote: peer.endpoint,
+            room_id: room.room_id,
+            channel_id: CHANNEL,
+        };
+        link.admit(now()?, |_| {
+            chat::view(&roster, &room, device.member, peer.member)
+        })
+        .map_err(|_| Error::Denied)?;
+        if !roster.members().iter().any(|m| {
+            m.member == device.member && m.signing == device.key.verifying_key().to_bytes()
+        }) {
+            return Err(Error::Denied);
+        }
+        Chat::start(device, peer, room, Scratch::create(&roster)?)
+    }
+}

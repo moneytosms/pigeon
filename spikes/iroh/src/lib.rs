@@ -1,0 +1,205 @@
+//! A disposable, two-person human chat experiment. One local OS account,
+//! one machine, two independent ephemeral identities. No LAN mode, discovery,
+//! public relay, provider, worker, arbitrary addresses or remote operations.
+#![cfg(unix)]
+#![forbid(unsafe_code)]
+
+mod chat;
+mod pair;
+
+pub use chat::{Chat, Delivery};
+use iroh::{
+    Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr,
+    endpoint::{Connection, IncomingAddr, PortmapperConfig, presets},
+};
+pub use pair::{Guest, Pending, Session};
+use pigeon_core::{Id, Key, Room, SigningKey};
+use pigeon_store::{Roster, Store};
+use std::{
+    fmt,
+    net::{Ipv4Addr, SocketAddr},
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tempfile::TempDir;
+use tokio::time::timeout;
+use zeroize::Zeroizing;
+
+const JOIN: &[u8] = b"pigeon/local-pair/admit/1";
+const CHAT: &[u8] = b"pigeon/local-pair/message/1";
+const CHANNEL: Id = [0x43; 16];
+const SESSION_SECS: u64 = 1800;
+const IO: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Error {
+    Expired,
+    Closed,
+    Full,
+    Denied,
+    Invalid,
+    Storage,
+    Offline,
+    Timeout,
+}
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Expired => "Room or invitation expired. Start a new room.",
+            Self::Closed => "Local session closed.",
+            Self::Full => "Queue or room full. Check pending messages before continuing.",
+            Self::Denied => "Approval or identity verification failed. Check both pins.",
+            Self::Invalid => "Invalid input or private invitation file.",
+            Self::Storage => "Could not verify local storage. Stop and start a new room.",
+            Self::Offline => "Peer unavailable. Check the other terminal.",
+            Self::Timeout => "Timed out waiting for the other terminal.",
+        })
+    }
+}
+impl std::error::Error for Error {}
+impl From<pigeon_store::Error> for Error {
+    fn from(reason: pigeon_store::Error) -> Self {
+        match reason {
+            pigeon_store::Error::Capacity => Self::Full,
+            pigeon_store::Error::Unavailable => Self::Denied,
+            _ => Self::Storage,
+        }
+    }
+}
+impl From<pigeon_admission::Error> for Error {
+    fn from(reason: pigeon_admission::Error) -> Self {
+        match reason {
+            pigeon_admission::Error::Stale => Self::Expired,
+            _ => Self::Denied,
+        }
+    }
+}
+type Result<T> = std::result::Result<T, Error>;
+
+fn now() -> Result<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|t| t.as_secs())
+        .map_err(|_| Error::Expired)
+}
+fn random<const N: usize>() -> Result<[u8; N]> {
+    let mut bytes = [0; N];
+    getrandom::fill(&mut bytes).map_err(|_| Error::Closed)?;
+    Ok(bytes)
+}
+fn hex(key: &Key) -> String {
+    key.iter().map(|v| format!("{v:02x}")).collect()
+}
+async fn bounded<T>(period: Duration, future: impl Future<Output = Result<T>>) -> Result<T> {
+    timeout(period, future).await.map_err(|_| Error::Timeout)?
+}
+
+struct Device {
+    ep: Endpoint,
+    key: SigningKey,
+    member: Id,
+    port: u16,
+}
+impl Device {
+    async fn new() -> Result<Self> {
+        let ep = Endpoint::builder(presets::Minimal)
+            .clear_address_lookup()
+            .relay_mode(RelayMode::Disabled)
+            .portmapper_config(PortmapperConfig::Disabled)
+            .clear_ip_transports()
+            .bind_addr((Ipv4Addr::LOCALHOST, 0))
+            .map_err(|_| Error::Offline)?
+            .alpns(vec![JOIN.to_vec(), CHAT.to_vec()])
+            .bind()
+            .await
+            .map_err(|_| Error::Offline)?;
+        let sockets = ep.bound_sockets();
+        let [socket] = sockets.as_slice() else {
+            return Err(Error::Offline);
+        };
+        if socket.ip() != Ipv4Addr::LOCALHOST || socket.port() < 1024 {
+            return Err(Error::Offline);
+        }
+        let mut seed = Zeroizing::new([0; 32]);
+        getrandom::fill(&mut *seed).map_err(|_| Error::Closed)?;
+        Ok(Self {
+            ep,
+            key: SigningKey::from_bytes(&seed),
+            member: random()?,
+            port: socket.port(),
+        })
+    }
+    fn device(&self) -> Key {
+        *self.ep.id().as_bytes()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Peer {
+    endpoint: Key,
+    member: Id,
+    port: u16,
+}
+impl Peer {
+    async fn dial(self, ep: &Endpoint, protocol: &[u8]) -> Result<Connection> {
+        if self.port < 1024 {
+            return Err(Error::Denied);
+        }
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+        let id = EndpointId::from_bytes(&self.endpoint).map_err(|_| Error::Denied)?;
+        let dest = EndpointAddr::from_parts(id, [TransportAddr::Ip(addr)]);
+        let conn = ep
+            .connect(dest, protocol)
+            .await
+            .map_err(|_| Error::Offline)?;
+        if conn.remote_id() != id || conn.alpn() != protocol {
+            return Err(Error::Denied);
+        }
+        Ok(conn)
+    }
+}
+
+async fn accept(ep: &Endpoint, protocol: &[u8]) -> Result<(Connection, u16)> {
+    let incoming = ep.accept().await.ok_or(Error::Closed)?;
+    let IncomingAddr::Ip(addr) = incoming.remote_addr() else {
+        return Err(Error::Denied);
+    };
+    if addr.ip() != Ipv4Addr::LOCALHOST || addr.port() < 1024 {
+        return Err(Error::Denied);
+    }
+    let conn = timeout(IO, incoming)
+        .await
+        .map_err(|_| Error::Timeout)?
+        .map_err(|_| Error::Offline)?;
+    if conn.alpn() != protocol {
+        return Err(Error::Denied);
+    }
+    Ok((conn, addr.port()))
+}
+
+// The owning UI and the receiver each open their own handle. The enclosing
+// directory lives until both drop. The SQLite contents are not encrypted.
+struct Scratch {
+    db: Store,
+    dir: Arc<TempDir>,
+}
+impl Scratch {
+    fn create(roster: &Roster) -> Result<Self> {
+        let dir = Arc::new(tempfile::tempdir().map_err(|_| Error::Storage)?);
+        let mut db = Store::open(&dir.path().join("data"))?;
+        let room = roster.room();
+        db.create_room(room.room_id, "Local pair", room.expires_at, now()?)?;
+        db.add_channel(room.room_id, CHANNEL, "general", now()?)?;
+        db.install_roster(roster, now()?)?;
+        Ok(Self { db, dir })
+    }
+    fn second_handle(&self) -> Result<Self> {
+        Ok(Self {
+            db: Store::open(&self.dir.path().join("data"))?,
+            dir: self.dir.clone(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

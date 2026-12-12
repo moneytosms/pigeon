@@ -1,0 +1,168 @@
+use super::*;
+use std::sync::atomic::Ordering;
+use tokio::time::Instant;
+
+async fn pair() -> (Chat, Chat) {
+    let owner = Session::host().await.unwrap();
+    let guest = Guest::new().await.unwrap();
+    let path = owner.invite_path().to_owned();
+    let pin = owner.pin();
+    let expected = guest.pin();
+    let (left, right) = tokio::join!(
+        async {
+            let pending = owner.review().await.unwrap();
+            assert_eq!(pending.pin(), expected);
+            pending.approve(&expected).await.unwrap()
+        },
+        guest.join(&path, &pin)
+    );
+    assert!(!path.exists());
+    (left, right.unwrap())
+}
+async fn read(chat: &mut Chat) -> String {
+    timeout(Duration::from_secs(3), chat.receive())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "two disposable local endpoints"]
+async fn local_burst() {
+    let (mut owner, mut guest) = pair().await;
+    let start = Instant::now();
+    for n in 0..20 {
+        let a = format!("owner {n} 🪶");
+        let b = format!("guest {n}");
+        let (left, right) = tokio::join!(owner.send(&a), guest.send(&b));
+        assert_eq!(left, Ok(Delivery::Delivered));
+        assert_eq!(right, Ok(Delivery::Delivered));
+        assert_eq!(read(&mut guest).await, a);
+        assert_eq!(read(&mut owner).await, b);
+    }
+    eprintln!(
+        "40 simultaneous-direction deliveries in {:?} (local test profile)",
+        start.elapsed()
+    );
+    assert_eq!(owner.pending(), Ok(0));
+    assert_eq!(guest.pending(), Ok(0));
+    tokio::join!(owner.close(), guest.close());
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "one deliberately lost ACK"]
+async fn interrupted_receipt() {
+    let (mut a, mut b) = pair().await;
+    b.drop_ack.store(true, Ordering::SeqCst);
+    assert_eq!(a.send("once").await, Ok(Delivery::Delivered));
+    assert!(!b.drop_ack.load(Ordering::SeqCst));
+    assert_eq!(a.pending(), Ok(0));
+    assert_eq!(read(&mut b).await, "once");
+    assert!(
+        timeout(Duration::from_millis(60), b.receive())
+            .await
+            .is_err()
+    );
+    let max = "x".repeat(4096);
+    assert_eq!(a.send(&max).await, Ok(Delivery::Delivered));
+    assert_eq!(read(&mut b).await, max);
+    for invalid in [
+        " \t",
+        "first\nsecond",
+        "x\u{1b}[2J",
+        "x\u{202e}",
+        &"x".repeat(4097),
+    ] {
+        assert_eq!(a.send(invalid).await, Err(Error::Invalid));
+    }
+    assert_eq!(b.revoke(), Err(Error::Denied));
+    a.revoke().unwrap();
+    assert_eq!(a.send("after revoke").await, Err(Error::Closed));
+    tokio::join!(a.close(), b.close());
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "disconnect before a send and cancel a reconnect"]
+async fn offline_queue() {
+    let (mut a, b) = pair().await;
+    b.close().await;
+    assert!(
+        timeout(Duration::from_millis(150), a.send("pending"))
+            .await
+            .is_err()
+    );
+    assert_eq!(a.pending(), Ok(1));
+    for i in 1..8 {
+        assert_eq!(a.send(&format!("queued {i}")).await, Ok(Delivery::Queued));
+    }
+    assert_eq!(a.send("over capacity").await, Err(Error::Full));
+    assert_eq!(
+        timeout(Duration::from_secs(10), a.retry()).await.unwrap(),
+        Ok(0)
+    );
+    assert_eq!(a.pending(), Ok(8));
+    a.revoke().unwrap();
+    assert_eq!(a.retry().await, Err(Error::Closed));
+    a.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "explicit refusal and independent pin verification"]
+async fn decline_and_pin() {
+    for wrong_pin in [false, true] {
+        let s = Session::host().await.unwrap();
+        let path = s.invite_path().to_owned();
+        let pin = s.pin();
+        assert!(matches!(
+            Guest::new().await.unwrap().join(&path, "wrong").await,
+            Err(Error::Denied)
+        ));
+        let g = Guest::new().await.unwrap();
+        let (_, result) = tokio::join!(
+            async {
+                let pending = s.review().await.unwrap();
+                if wrong_pin {
+                    assert!(matches!(pending.approve("wrong").await, Err(Error::Denied)));
+                } else {
+                    pending.decline().await.unwrap();
+                }
+            },
+            g.join(&path, &pin)
+        );
+        assert!(matches!(result, Err(Error::Denied)));
+        assert!(!path.exists());
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "pre-approval cancellation, slow claimant, and lease deadline"]
+async fn interrupted_join() {
+    let host = Session::host().await.unwrap();
+    let file = host.invite_path().to_owned();
+    let pin = host.pin();
+    let (_, peer, _) = pair::read(&file, &pin).unwrap();
+    // A peer aborting its claim or stalling before writing cannot consume
+    // the invitation. Only send ordinary QUIC lifecycle signals.
+    let partial = Device::new().await.unwrap();
+    let conn = bounded(IO, peer.dial(&partial.ep, JOIN)).await.unwrap();
+    conn.close(0u32.into(), b"");
+    let waiting = bounded(IO, peer.dial(&partial.ep, JOIN)).await.unwrap();
+    timeout(IO + IO, waiting.closed()).await.unwrap();
+    partial.ep.close().await;
+    assert!(file.exists());
+    let guest = Guest::new().await.unwrap();
+    let expected = guest.pin();
+    let (left, right) = tokio::join!(
+        async {
+            let pending = host.review().await.unwrap();
+            pending.approve(&expected).await.unwrap()
+        },
+        guest.join(&file, &pin)
+    );
+    let mut right = right.unwrap();
+    right.expire_for_test();
+    assert_eq!(right.receive().await, Err(Error::Expired));
+    assert_eq!(right.send("late").await, Err(Error::Expired));
+    assert_eq!(right.retry().await, Err(Error::Expired));
+    tokio::join!(left.close(), right.close());
+}
