@@ -73,7 +73,13 @@ module.exports = (async () => {
     await button("Create room");
     await p.getByText("Start the conversation.").waitFor();
     await p.keyboard.press("Control+,");
-    await p.getByText("Light theme").click();
+    await p.getByRole("checkbox", { name: "Paper theme" }).check();
+    assert(await p.locator(".app.paper").isVisible());
+    assert.equal(await p.getByRole("checkbox", { name: "Light theme" }).isChecked(), false);
+    await p.getByRole("checkbox", { name: "Light theme" }).check();
+    assert(await p.locator(".app.light").isVisible());
+    assert.equal(await p.locator(".app.paper").count(), 0);
+    await p.getByRole("checkbox", { name: "Paper theme" }).check();
     await p.keyboard.press("Escape");
     for (const [width, height] of [
       [1030, 660],

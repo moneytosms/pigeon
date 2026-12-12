@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-#[cfg(all(unix, feature = "paired"))]
+#[cfg(all(any(unix, windows), feature = "paired"))]
 mod paired;
-#[cfg(all(unix, feature = "paired"))]
+#[cfg(all(any(unix, windows), feature = "paired"))]
 mod paired_grant;
 #[cfg(unix)]
 mod snapshot;
@@ -34,7 +34,7 @@ fn embedded_entry(url: &Url, webview2: bool) -> bool {
 
 fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
-    #[cfg(all(unix, feature = "paired"))]
+    #[cfg(all(any(unix, windows), feature = "paired"))]
     let paired = match paired::launch(&args) {
         Ok(mode) => mode,
         Err(_) => {
@@ -42,13 +42,13 @@ fn main() {
             std::process::exit(2);
         }
     };
-    #[cfg(all(unix, feature = "paired"))]
+    #[cfg(all(any(unix, windows), feature = "paired"))]
     let pair_mode = paired.is_some();
-    #[cfg(not(all(unix, feature = "paired")))]
+    #[cfg(not(all(any(unix, windows), feature = "paired")))]
     let pair_mode = false;
     #[cfg(not(unix))]
-    if !args.is_empty() {
-        eprintln!("This build only supports the local sample. Start without arguments.");
+    if !pair_mode && !args.is_empty() {
+        eprintln!("Unsupported launch mode. Start without arguments for the local sample.");
         std::process::exit(2);
     }
     #[cfg(unix)]
@@ -71,9 +71,9 @@ fn main() {
         }
     };
     let app = tauri::Builder::default();
-    #[cfg(all(unix, feature = "paired"))]
+    #[cfg(all(any(unix, windows), feature = "paired"))]
     let relayed = paired.as_ref().is_some_and(paired::Bridge::relayed);
-    #[cfg(all(unix, feature = "paired"))]
+    #[cfg(all(any(unix, windows), feature = "paired"))]
     let app = if let Some(bridge) = paired {
         app.manage(bridge)
             .invoke_handler(tauri::generate_handler![paired::paired])
@@ -97,7 +97,7 @@ fn main() {
                     .on_new_window(|_, _| NewWindowResponse::Deny)
                     .on_permission_request(|_, _| PermissionResponse::Deny)
                     .on_download(|_, _| false);
-            #[cfg(all(unix, feature = "paired"))]
+            #[cfg(all(any(unix, windows), feature = "paired"))]
             let builder = if pair_mode {
                 use tauri::Manager;
                 app.add_capability(paired_grant::grant())?;

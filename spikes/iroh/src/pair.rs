@@ -4,13 +4,11 @@ use super::*;
 use ed25519_dalek::{Signature, Signer, VerifyingKey};
 use pigeon_admission::{Invite, OwnerAdmission};
 use pigeon_net::Link;
+#[cfg(unix)]
 use rustix::fs::{Mode, OFlags, open};
-use std::{
-    fs::File,
-    io::{Read, Write},
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-};
+#[cfg(unix)]
+use std::{fs::File, io::Write, os::unix::fs::MetadataExt, path::Path};
+use std::{io::Read, path::PathBuf};
 use tempfile::NamedTempFile;
 use tokio::{sync::oneshot, task::JoinHandle};
 
@@ -19,6 +17,7 @@ const PROOF: usize = 16 + 32 + 64;
 const INVITE_SECS: u64 = 120;
 const REVIEW: Duration = Duration::from_secs(20);
 
+#[cfg(unix)]
 fn open_private_limited(path: &Path, limit: u64) -> Result<File> {
     if !path.is_absolute() {
         return Err(Error::Invalid);
@@ -41,9 +40,11 @@ fn open_private_limited(path: &Path, limit: u64) -> Result<File> {
     }
     Ok(file)
 }
+#[cfg(unix)]
 fn open_private(path: &Path) -> Result<File> {
     open_private_limited(path, 512)
 }
+#[cfg(unix)]
 fn offer(dir: &TempDir, room: Room, port: u16, invite: &Invite) -> Result<NamedTempFile> {
     let mut file = NamedTempFile::new_in(dir.path()).map_err(|_| Error::Storage)?;
     open_private(file.path())?;
@@ -66,6 +67,7 @@ fn field<const N: usize>(file: &mut impl Read) -> Result<[u8; N]> {
     file.read_exact(&mut bytes).map_err(|_| Error::Invalid)?;
     Ok(bytes)
 }
+#[cfg(unix)]
 pub(super) fn read(path: &Path, pin: &str) -> Result<(Room, Peer, Invite)> {
     parse(open_private(path)?, pin)
 }
@@ -110,9 +112,9 @@ fn parse(mut file: impl Read, pin: &str) -> Result<(Room, Peer, Invite)> {
 // The CLI envelope has file permissions as its local boundary. A pasted
 // code must also authenticate the routing port and every metadata byte
 // against the independent pin before a guest can initiate a dial.
-const DOMAIN: &[u8; 8] = b"PGCODE01";
+const DOMAIN: &[u8; 8] = b"PGCODE02";
 const MAX_CODE: usize = 1024;
-const RELAY_DOMAIN: &[u8; 8] = b"PGREL001";
+const RELAY_DOMAIN: &[u8; 8] = b"PGREL002";
 
 // A route never comes from the code or the webview. Bind the signature to
 // the independently configured relay, and separate it from local invitations.
@@ -220,13 +222,15 @@ pub struct Pending {
 /// No filesystem invite is created for this session. One explicit copy only.
 pub type CodeSession = Session<Option<Zeroizing<String>>>;
 impl Session {
+    #[cfg(unix)]
     pub async fn host() -> Result<Self> {
-        Self::start(None, |dir, room, port, invite, _, _| {
-            let file = offer(dir, room, port, invite)?;
+        Self::start(None, true, |dir, room, port, invite, _, _| {
+            let file = offer(dir.ok_or(Error::Storage)?, room, port, invite)?;
             Ok((file.path().to_owned(), Some(file)))
         })
         .await
     }
+    #[cfg(unix)]
     pub fn invite_path(&self) -> &Path {
         &self.ready.handoff
     }
@@ -236,9 +240,11 @@ impl Session {
     pub async fn host_relay(route: RelayRoute) -> Result<CodeSession> {
         Self::code(Some(route)).await
     }
+    #[cfg(unix)]
     pub async fn host_relay_file(route: RelayRoute) -> Result<Self> {
-        Self::start(Some(route), |dir, room, port, invite, key, route| {
-            let mut file = NamedTempFile::new_in(dir.path()).map_err(|_| Error::Storage)?;
+        Self::start(Some(route), true, |dir, room, port, invite, key, route| {
+            let mut file = NamedTempFile::new_in(dir.ok_or(Error::Storage)?.path())
+                .map_err(|_| Error::Storage)?;
             open_private(file.path())?;
             let code = encode_code(room, port, invite, key, route)?;
             file.write_all(code.as_bytes())
@@ -249,7 +255,7 @@ impl Session {
         .await
     }
     async fn code(route: Option<RelayRoute>) -> Result<CodeSession> {
-        CodeSession::start(route, |_, room, port, invite, key, route| {
+        CodeSession::start(route, false, |_, room, port, invite, key, route| {
             Ok((Some(encode_code(room, port, invite, key, route)?), None))
         })
         .await
@@ -266,7 +272,7 @@ impl CodeSession {
     }
 }
 type Handoff<T> = fn(
-    &TempDir,
+    Option<&TempDir>,
     Room,
     u16,
     &Invite,
@@ -274,11 +280,21 @@ type Handoff<T> = fn(
     Option<&RelayRoute>,
 ) -> Result<(T, Option<NamedTempFile>)>;
 impl<T: Send + 'static> Session<T> {
-    async fn start(route: Option<RelayRoute>, handoff: Handoff<T>) -> Result<Self> {
+    async fn start(
+        route: Option<RelayRoute>,
+        file_handoff: bool,
+        handoff: Handoff<T>,
+    ) -> Result<Self> {
         let (tx, ready) = oneshot::channel();
         let (request, candidate) = oneshot::channel();
         let budget = Duration::from_secs(if route.is_some() { 15 } else { 5 });
-        let mut worker = Worker(tokio::spawn(host(tx, request, handoff, route)));
+        let mut worker = Worker(tokio::spawn(host(
+            tx,
+            request,
+            handoff,
+            route,
+            file_handoff,
+        )));
         match timeout(budget, ready).await.map_err(|_| Error::Timeout)? {
             Ok(ready) => Ok(Self {
                 ready,
@@ -324,6 +340,7 @@ async fn host<T>(
     request: oneshot::Sender<Candidate>,
     handoff: Handoff<T>,
     route: Option<RelayRoute>,
+    file_handoff: bool,
 ) -> Result<Chat> {
     let device = Device::open(route).await?;
     let start = now()?;
@@ -335,11 +352,11 @@ async fn host<T>(
         expires_at: start + SESSION_SECS,
     };
     let initial = Roster::new(room, device.device(), &device.key, start)?;
-    let mut data = Scratch::create(&initial)?;
+    let mut data = Scratch::create(&initial, file_handoff)?;
     let mut guard = OwnerAdmission::open(&mut data.db, room, device.device(), &device.key, now()?)?;
     let invite = guard.mint(now()?, start + INVITE_SECS)?;
     let (handoff, file) = handoff(
-        &data.dir,
+        data.dir.as_ref(),
         room,
         device.port,
         &invite,
@@ -445,6 +462,7 @@ impl Guest {
     pub fn pin(&self) -> String {
         hex(&self.0.device())
     }
+    #[cfg(unix)]
     pub async fn join(self, file: &Path, owner_pin: &str) -> Result<Chat> {
         if self.0.ep.route.is_some() {
             let mut code = Zeroizing::new(String::new());
@@ -456,15 +474,20 @@ impl Guest {
                 .strip_suffix("\r\n")
                 .or_else(|| code.strip_suffix('\n'))
                 .unwrap_or(&code);
-            return self.join_code(line, owner_pin).await;
+            let verified = decode_code(line, owner_pin, self.0.ep.route.as_ref())?;
+            return self.connect(verified, true).await;
         }
-        self.connect(read(file, owner_pin)?).await
+        self.connect(read(file, owner_pin)?, true).await
     }
     pub async fn join_code(self, code: &str, owner_pin: &str) -> Result<Chat> {
         let verified = decode_code(code, owner_pin, self.0.ep.route.as_ref())?;
-        self.connect(verified).await
+        self.connect(verified, false).await
     }
-    async fn connect(self, (room, peer, invite): (Room, Peer, Invite)) -> Result<Chat> {
+    async fn connect(
+        self,
+        (room, peer, invite): (Room, Peer, Invite),
+        file_handoff: bool,
+    ) -> Result<Chat> {
         let device = self.0;
         let conn = bounded(IO, peer.dial(&device.ep, JOIN)).await?;
         let response = bounded(REVIEW + IO + IO, async {
@@ -505,7 +528,7 @@ impl Guest {
         }) {
             return Err(Error::Denied);
         }
-        Chat::start(device, peer, room, Scratch::create(&roster)?)
+        Chat::start(device, peer, room, Scratch::create(&roster, file_handoff)?)
     }
 }
 

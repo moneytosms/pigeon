@@ -17,3 +17,7 @@
 
 /apps/desktop/dist-live/
 /apps/desktop/dist-relay/
+
+/site/assets/launch.mp4
+# Optional private Node test totals (never commit)
+.pigeon-checks-v1

@@ -46,6 +46,41 @@ body {
   --warning: #805005;
   color-scheme: light;
 }
+.paper {
+  --rail: #e6d6bf;
+  --sidebar: #f4e8d7;
+  --chat: #fffbf1;
+  --raised: #fff5e4;
+  --selected: #f0d7b8;
+  --border: #bca88c;
+  --text: #251f36;
+  --muted: #59495f;
+  --subtle: #625273;
+  --accent: #55408a;
+  --action: #55408a;
+  --warning: #814522;
+  color-scheme: light;
+}
+.paper .rail > button {
+  border-radius: 38% 44% 36% 43%;
+}
+.paper .bar,
+.paper .room {
+  border-bottom-style: dashed;
+}
+.paper .entry {
+  border-radius: 9px 6px 12px 8px / 7px 10px 7px 12px;
+  box-shadow: 2px 2px 0 #e6d6bf;
+}
+.paper .timeline .day {
+  text-decoration: underline wavy;
+  text-underline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .paper button {
+    transition: none;
+  }
+}
 button,
 summary,
 input,

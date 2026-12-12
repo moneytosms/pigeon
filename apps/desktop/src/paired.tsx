@@ -104,7 +104,7 @@ function Welcome({
             </div>
             <small>
               {relayed && "The relay sees network metadata. No agents. "}
-              Up to 30 minutes. Temporary files can survive a crash.
+              Up to 30 minutes. This window keeps chat in memory only.
             </small>
           </>
         ) : state.phase === "idle" || review ? (
@@ -353,7 +353,7 @@ function Room({ state, act, busy }: { state: Pair; act: Act; busy: boolean }) {
               )}
               <div dir="auto">{m.body}</div>
               {m.mine && (
-                <small title="Delivery confirms a receipt, not a read.">
+                <small title="The peer accepted this message for this session. It may exist only in memory.">
                   {m.delivered
                     ? "Delivered"
                     : state.sending

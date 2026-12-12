@@ -173,14 +173,38 @@ impl<'a> Entry<'a> {
 
 impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
-        let mut db = connect(dir)?;
+        Self::initialize(connect(dir)?, false)
+    }
+
+    /// A distinct, unnamed SQLite connection for a disposable conversation.
+    /// There is no path parameter, named shared cache, or disk fallback. A
+    /// receipt here never provides crash persistence, restart or secure erasure.
+    pub fn ephemeral() -> Result<Self> {
+        Self::initialize(Connection::open_in_memory()?, true)
+    }
+
+    fn initialize(mut db: Connection, volatile: bool) -> Result<Self> {
         db.busy_timeout(std::time::Duration::from_secs(2))?;
         db.execute_batch(
             "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;
             PRAGMA synchronous=FULL; PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON;",
         )?;
-        let mode: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
-        if mode != "wal" {
+        let (journal, expected) = if volatile {
+            let temp: i64 = db.query_row("PRAGMA temp_store", [], |r| r.get(0))?;
+            let path: String = db.query_row(
+                "SELECT file FROM pragma_database_list WHERE name='main'",
+                [],
+                |r| r.get(0),
+            )?;
+            if temp != 2 || !path.is_empty() {
+                return Err(Error::Permissions);
+            }
+            ("PRAGMA journal_mode=MEMORY", "memory")
+        } else {
+            ("PRAGMA journal_mode=WAL", "wal")
+        };
+        let mode: String = db.query_row(journal, [], |r| r.get(0))?;
+        if mode != expected {
             return Err(Error::Database);
         }
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -403,3 +427,26 @@ mod preview;
 
 #[cfg(all(test, unix))]
 mod tests;
+
+#[test]
+fn volatile_rooms_have_no_filename_or_shared_cache() {
+    let mut a = Store::ephemeral().unwrap();
+    let mut b = Store::ephemeral().unwrap();
+    for store in [&mut a, &mut b] {
+        store.create_room([1; 16], "Private", 900, 1).unwrap();
+        store.add_channel([1; 16], [2; 16], "general", 1).unwrap();
+        let paths: i64 = store
+            .0
+            .query_row(
+                "SELECT count(*) FROM pragma_database_list WHERE file != ''",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(paths, 0);
+    }
+    assert_eq!(a.purge_expired(900).unwrap(), 1);
+    assert_eq!(b.purge_expired(900).unwrap(), 1);
+    drop(a);
+    assert_eq!(Store::ephemeral().unwrap().purge_expired(900).unwrap(), 0);
+}

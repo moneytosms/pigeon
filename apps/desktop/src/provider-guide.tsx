@@ -9,17 +9,32 @@ const guides = [
   {
     name: "Codex",
     status: "codex login status",
+    login: "codex login",
     reason: "Pigeon cannot yet verify that a Codex session stays inside its allowed workspace.",
   },
   {
     name: "Claude Code",
     status: "claude auth status --text",
+    login: "claude auth login",
     reason: "Signing in to Claude Code does not authorize Pigeon to use your subscription.",
   },
   {
-    name: "Other CLIs",
+    name: "Antigravity",
+    status: "agy login --status",
+    login: "agy login",
+    reason: "Use Antigravity CLI 1.5.28 or later for this status command. Login does not verify tool isolation.",
+  },
+  {
+    name: "OpenCode",
+    status: "opencode auth list",
+    login: null,
+    reason: "This only lists saved accounts. It cannot confirm an active login. Manage accounts in OpenCode.",
+  },
+  {
+    name: "Other ACP",
+    login: null,
     status: null,
-    reason: "Antigravity, OpenCode and custom tools have no verified adapter here.",
+    reason: "Custom ACP tools have no verified adapter here.",
   },
 ] as const;
 
@@ -46,8 +61,9 @@ export function ProviderGuide() {
         <div role="status" aria-atomic="true">
           {guide.status ? (
             <>
-              <p>Already use {guide.name}? You can check your login in your own terminal:</p>
+              <p>Already use {guide.name}? Check in your own terminal:</p>
               <code>{guide.status}</code>
+              {guide.login && <p>Need to sign in? Run <strong>{guide.login}</strong> in your own terminal.</p>}
               <small>Keep the output private. Pigeon does not need it.</small>
             </>
           ) : (
@@ -56,7 +72,7 @@ export function ProviderGuide() {
           <p><strong>Unavailable here.</strong> {guide.reason}</p>
         </div>
         <small>No device scan, sign-in or access to conversations. Closing Settings resets this guide.</small>
-        {guide.name === "Codex" && (
+        {guide.login && (
           <small>
             Using the source checkout? The optional provider-status check runs
             in your terminal on macOS or Linux. Login alone never enables replies.

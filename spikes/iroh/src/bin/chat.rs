@@ -244,7 +244,7 @@ Commands: /help   /pending   /retry   /leave";
         if route.is_some() {
             println!("People only · Iroh relay only · 30 minutes maximum");
             println!(
-                "The relay sees IP and traffic metadata. Temporary local storage. Use /leave for cleanup."
+                "The relay sees IP and traffic metadata. Peer receipts can be memory-only. Use /leave for cleanup."
             );
         } else {
             println!("People only · same computer and OS account · 30 minutes maximum");

@@ -1,6 +1,6 @@
 //! Disposable human pair. Loopback by default; explicitly configured Iroh
 //! relay only on opt-in. No discovery, agents, file sharing or remote operations.
-#![cfg(unix)]
+#![cfg(any(unix, windows))]
 #![forbid(unsafe_code)]
 
 mod chat;
@@ -24,8 +24,10 @@ use tempfile::TempDir;
 use tokio::time::timeout;
 use zeroize::Zeroizing;
 
-const JOIN: &[u8] = b"pigeon/local-pair/admit/1";
-const CHAT: &[u8] = b"pigeon/local-pair/message/1";
+// Do not negotiate the old temporary-file receipt contract. Either side of
+// this disposable profile may use a volatile store. No protocol fallback.
+const JOIN: &[u8] = b"pigeon/session-pair/admit/2";
+const CHAT: &[u8] = b"pigeon/session-pair/message/2";
 const CHANNEL: Id = [0x43; 16];
 const SESSION_SECS: u64 = 1800;
 const IO: Duration = Duration::from_secs(2);
@@ -262,27 +264,40 @@ async fn accept(ep: &Endpoint, protocol: &[u8]) -> Result<(Connection, u16)> {
     Ok((conn, port))
 }
 
-// The owning UI and the receiver each open their own handle. The enclosing
-// directory lives until both drop. The SQLite contents are not encrypted.
+// Never create an invitation file or chat database for a pasted-code
+// session. File handoff remains a separate audited Unix-only path.
 struct Scratch {
     db: Store,
-    dir: Arc<TempDir>,
+    dir: Option<TempDir>,
 }
 impl Scratch {
-    fn create(roster: &Roster) -> Result<Self> {
-        let dir = Arc::new(tempfile::tempdir().map_err(|_| Error::Storage)?);
-        let mut db = Store::open(&dir.path().join("data"))?;
+    fn create(roster: &Roster, file_handoff: bool) -> Result<Self> {
+        let (mut db, dir) = if file_handoff {
+            #[cfg(not(unix))]
+            return Err(Error::Storage);
+            #[cfg(unix)]
+            {
+                let dir = tempfile::tempdir().map_err(|_| Error::Storage)?;
+                (Store::open(&dir.path().join("data"))?, Some(dir))
+            }
+        } else {
+            (Store::ephemeral()?, None)
+        };
         let room = roster.room();
         db.create_room(room.room_id, "Local pair", room.expires_at, now()?)?;
         db.add_channel(room.room_id, CHANNEL, "general", now()?)?;
         db.install_roster(roster, now()?)?;
         Ok(Self { db, dir })
     }
-    fn second_handle(&self) -> Result<Self> {
-        Ok(Self {
-            db: Store::open(&self.dir.path().join("data"))?,
-            dir: self.dir.clone(),
-        })
+}
+
+// The actor and inbox share one connection, never a named SQLite memory
+// URI. Acquire only for one synchronous store operation, never across await.
+#[derive(Clone)]
+struct Shared(Arc<std::sync::Mutex<Scratch>>);
+impl Shared {
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Scratch>> {
+        self.0.lock().map_err(|_| Error::Storage)
     }
 }
 

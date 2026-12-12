@@ -1,0 +1,74 @@
+"""Fail fast before uploading the standalone Pages artifact."""
+import json
+from html.parser import HTMLParser
+from pathlib import Path
+import re
+import subprocess
+import sys
+from urllib.parse import unquote, urlsplit
+
+
+class Page(HTMLParser):
+    def __init__(self, path):
+        super().__init__()
+        self.refs = []
+        self.anchor_ids = set()
+        self.videos = 0
+        self.feed(path.read_text(encoding="utf-8"))
+
+    def handle_starttag(self, tag, attrs):
+        data = dict(attrs)
+        if data.get("id"):
+            self.anchor_ids.add(data["id"])
+        if tag == "video":
+            self.videos += 1
+        for attr in ("src", "href", "poster"):
+            if data.get(attr):
+                self.refs.append((tag, attr, data[attr]))
+
+
+def validate(root):
+    assert (root / "index.html").is_file(), "missing home"
+    assert (root / "guide/index.html").is_file(), "missing guide"
+    assert not any(p.is_symlink() for p in root.rglob("*")), "site contains symlinks"
+    assert not any(
+        p.name.startswith(".") and p.name != ".nojekyll" for p in root.rglob("*")
+    ), "unexpected hidden input in public site"
+    pages = {p: Page(p) for p in root.rglob("*.html")}
+    assert pages[root / "index.html"].videos, "missing embedded launch film"
+    for path, page in pages.items():
+        for tag, attr, value in page.refs:
+            url = urlsplit(value)
+            if url.scheme or url.netloc:
+                assert tag not in {"video", "source", "track", "script", "iframe"}, (
+                    f"{path}: remote {tag} source"
+                )
+                assert url.scheme in {"https", "mailto", "data"}, f"{path}: unsupported link scheme"
+                continue
+            src = unquote(url.path)
+            assert not src.startswith("/"), f"{path}: root-relative link {value} breaks /pigeon/"
+            to = (path.parent / src).resolve() if src else path
+            assert to.is_relative_to(root), f"{path}: link leaves site"
+            if to.is_dir():
+                to /= "index.html"
+            assert to.is_file(), f"{path}: unreachable {value}"
+            if url.fragment and to in pages:
+                assert unquote(url.fragment) in pages[to].anchor_ids, f"{path}: missing anchor {value}"
+    video = root / "assets/launch.mp4"
+    assert 100_000 < video.stat().st_size < 40_000_000, "unexpected film size"
+    result = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", video
+    ], text=True))
+    assert 45 <= float(result["format"]["duration"]) <= 140, "unexpected cut length"
+    assert any(
+        x.get("codec_name") == "h264" and (x.get("width"), x.get("height")) == (1920, 1080)
+        for x in result["streams"]
+    ), "expected native 1080p H.264"
+    assert any(x.get("codec_name") == "aac" for x in result["streams"]), "missing AAC score"
+    assert (root / "assets/launch.vtt").read_text(encoding="utf-8").startswith("WEBVTT")
+    assert (root / "assets/launch.jpg").stat().st_size > 1000, "missing poster"
+    print(f"Checked {len(pages)} HTML pages and playable launch assets at /pigeon/.")
+
+
+if __name__ == "__main__":
+    validate(Path(sys.argv[1]).resolve(strict=True))

@@ -27,10 +27,11 @@ cargo run --locked
 ```
 
 The no-argument sample uses the platform webview: WebKitGTK on Linux,
-WKWebView on macOS and WebView2 on Windows. **Windows is sample-only**:
-`--paired`, `--snapshot` and `--check-snapshot` exit with status 2 before a
-window opens. Build from source; these instructions do not install a signed
-application. For browser-only setup see [the demo](../../../README.md#explore-the-browser-demo).
+WKWebView on macOS and WebView2 on Windows. The default Windows build refuses
+`--paired`, `--snapshot` and `--check-snapshot` before a window opens.
+The [Windows paired build](../../../docs/windows-pairing.md) supports
+code-only sessions, not file storage or snapshots. Build from source; these instructions do not install a signed
+application. For browser-only setup see [the demo](../../../README.md).
 
 WebView2 loads packaged assets through Tauri’s
 [virtual HTTPS origin](https://docs.rs/tauri/2.13.0/tauri/webview/struct.WebviewWindowBuilder.html#method.use_https_scheme)
@@ -84,8 +85,8 @@ a log, saved file, or another process. Closing is not secure erasure.
 ## Opt in to live local pairing
 
 This is a separate experiment for **two native windows on one computer,
-under one trusted Unix account**. Neither regular launch nor `--snapshot`
-enables it. It does not pair with CLI invitations, sync the sample timeline,
+under one trusted OS account**. Neither regular launch nor `--snapshot`
+enables it. In loopback mode it does not pair with CLI invitations, sync the sample timeline,
 or call an agent.
 
 Build the frontend as above, then run from the repository root:
@@ -104,8 +105,9 @@ minutes; the host has at most 20 seconds to review. Keep the code out of
 logs, recordings and clipboard history. If leaked, close and restart.
 
 - The local Iroh transport binds to loopback. It uses temporary identities
-  and **unencrypted** temporary storage. Closing is not secure erasure or
-  deletion of the peer's copy. Use fictional data.
+  and one in-memory SQLite database per participant. Receipts confirm
+  session commits, not durable history. Swap, dumps and clipboard history
+  can outlast the room. Closing does not delete the peer's copy. Use fictional data.
 - The view shows the latest 40 messages. Press Enter to send or Shift+Enter
   for a new line. Each message can contain up to 16 lines and 4,096 UTF-8
   bytes. Only LF line breaks are accepted by the native bridge. Retry pending
@@ -129,7 +131,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features
 
 ## Pair devices through a native relay
 
-The Linux and macOS paired builds can also open an **explicit two-device
+The Linux, macOS and Windows paired builds can also open an **explicit two-device
 Iroh relay** session. Start the paired binary on each device with the same
 approved Iroh HTTPS origin. The following address is a placeholder, not a
 public relay or an endpoint operated by Pigeon:

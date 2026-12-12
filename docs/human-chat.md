@@ -35,7 +35,8 @@ is selected automatically.
 ## Opt-in: two devices via an approved Iroh relay
 
 This development preview needs two consenting participants running the same
-build on Linux or macOS. It does not require either person to own a server,
+session protocol. Terminal chat uses Linux or macOS. Code-only paired
+desktop builds also support Windows. It does not require either person to own a server,
 publish a domain or open an inbound port. A separate operator **must** provide
 a trusted Iroh relay with publicly trusted HTTPS, protocol v3 and configured
 relay URLs. Its operator can see endpoint identities, IPs, timing and traffic
@@ -66,7 +67,8 @@ or real cross-network test is included.
    approval and 30-minute room limits still apply. Both clients must stay
    online to exchange messages; an offline peer can leave a pending send.
    No history is queued at the relay. The signed receipt confirms a write
-   to the peer's temporary store, not a read or durable cloud backup.
+   to the peer's session store, not a read or restart guarantee. Desktop
+   code sessions commit to memory; Unix terminals use a temporary database.
 
 The client disables direct IP transports, discovery and port mapping in
 this mode. It checks the authenticated peer, selected relay on incoming
@@ -77,9 +79,9 @@ uses its own temporary certificate only inside the Rust test build:
 cargo test --locked --manifest-path spikes/iroh/Cargo.toml --lib -- --ignored --exact tests::relay_pair
 ```
 
-This is one machine with an isolated relay, not WAN evidence. The Windows
-native sample stays offline: the authenticated paired store and invitation
-path require Unix permissions. Windows browser relay tests are separate.
+This is one machine with an isolated relay, not WAN evidence. [Windows native pairing](windows-pairing.md)
+uses code-only, in-memory sessions. File handoff still requires Unix
+permissions. Windows browser relay tests are separate.
 
 ## Optional keyboard view
 

@@ -130,8 +130,11 @@
   margin-bottom: 14px;
 }
 .pair-log article {
+  /* The demo grid has an avatar column. Here the avatar is positioned
+     separately, so name, body and receipt share the full text width. */
+  display: block;
   position: relative;
-  padding-left: 48px;
+  padding: 0 0 0 48px;
   margin-top: 18px;
   overflow-wrap: anywhere;
 }

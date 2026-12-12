@@ -54,10 +54,17 @@ try {
     await page.keyboard.press("Space");
     assert.equal(await section.locator("code").textContent(), "claude auth status --text");
     assert(await settings.evaluate((node) => node.scrollWidth <= node.clientWidth));
-    await choose("Other CLIs").click();
+    for (const [name, command] of [["Antigravity", "agy login --status"], ["OpenCode", "opencode auth list"]]) {
+      await choose(name).click();
+      assert.equal(await choose(name).getAttribute("aria-pressed"), "true");
+      assert.equal(await section.locator("code").textContent(), command);
+      assert.equal(await section.locator("input,form,a,textarea").count(), 0);
+      assert(await settings.evaluate((node) => node.scrollWidth <= node.clientWidth));
+    }
+    await choose("Other ACP").click();
     await section.getByText(/no verified adapter/).waitFor();
     assert.equal(await section.locator("code,input,form,a,textarea").count(), 0);
-    assert.equal(await section.locator(".provider-choices button").count(), 3);
+    assert.equal(await section.locator(".provider-choices button").count(), 5);
     await page.keyboard.press("Escape");
     await settings.waitFor({ state: "detached" });
     assert.equal(await draft.inputValue(), "Synthetic draft");

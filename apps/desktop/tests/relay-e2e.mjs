@@ -272,6 +272,22 @@ async function conversation() {
   assert(await button(guest, "Send").isDisabled());
   await exchange(owner, guest, "from host");
   await exchange(guest, owner, "from guest", true);
+  stage = "sender and receipt layout";
+  for (const width of [375, 700, 1220]) {
+    await guest.setViewportSize({ width, height: 720 });
+    const valid = await log(guest).locator("article").evaluateAll(rows =>
+      rows.length >= 2 && rows.some(row => row.querySelector("small")) &&
+      rows.every(row => {
+        const body = row.querySelector("div").getBoundingClientRect();
+        const labels = row.querySelectorAll("strong, small");
+        return body.width >= row.clientWidth - 50 &&
+          row.scrollWidth <= row.clientWidth && labels.length > 0 &&
+          [...labels].every(label =>
+            label.getClientRects().length === 1 &&
+            Math.abs(label.getBoundingClientRect().left - body.left) < 1);
+      }));
+    assert(valid, "sender or receipt constrained to avatar column");
+  }
   await Promise.all([ephemeral(owner), ephemeral(guest)]);
   stage = "cancel and end room";
   await button(owner, "End room").click();

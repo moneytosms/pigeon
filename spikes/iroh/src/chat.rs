@@ -15,7 +15,7 @@ const RETRY_BUDGET: Duration = Duration::from_secs(8);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Delivery {
-    /// The remote participant signed a commit receipt, not a read receipt.
+    /// The peer signed a session commit. It may be memory-only; not a read receipt.
     Delivered,
     /// Still pending in this temporary room. Never implies non-delivery.
     Queued,
@@ -64,7 +64,7 @@ pub fn valid_message(body: &str) -> bool {
 }
 
 struct Inbox {
-    data: Scratch,
+    data: Shared,
     local: Id,
     peer: Peer,
     room: Room,
@@ -106,7 +106,7 @@ impl Inbox {
             channel_id: CHANNEL,
         };
         let attempt = self.gate.begin(remote).map_err(|_| Error::Full)?;
-        let roster = self.data.db.roster(self.room.room_id, now()?)?;
+        let roster = self.data.lock()?.db.roster(self.room.room_id, now()?)?;
         let permit = attempt
             .admit(&link, now()?, |_| {
                 view(&roster, &self.room, self.local, self.peer.member)
@@ -136,6 +136,7 @@ impl Inbox {
         let (receipt, ack) = permit
             .accept_with(&bytes, |scope| {
                 self.data
+                    .lock()?
                     .db
                     .receive_and_ack(scope, &bytes, &self.key, now()?)
                     .map_err(Error::from)
@@ -163,7 +164,7 @@ pub struct Chat {
     device: Device,
     peer: Peer,
     room: Room,
-    data: Scratch,
+    data: Shared,
     incoming: mpsc::Receiver<String>,
     task: JoinHandle<()>,
     seq: u64,
@@ -187,8 +188,9 @@ impl Chat {
         let (messages, incoming) = mpsc::channel(INBOX);
         #[cfg(test)]
         let drop_ack = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let data = Shared(Arc::new(std::sync::Mutex::new(data)));
         let inbox = Inbox {
-            data: data.second_handle()?,
+            data: data.clone(),
             local: device.member,
             peer,
             room,
@@ -212,6 +214,10 @@ impl Chat {
             #[cfg(test)]
             drop_ack,
         })
+    }
+    #[cfg(test)]
+    pub(super) fn volatile(&self) -> bool {
+        self.data.lock().unwrap().dir.is_none()
     }
     #[cfg(test)]
     pub(super) fn no_ip_route(&self) -> bool {
@@ -244,6 +250,7 @@ impl Chat {
         self.live()?;
         Ok(self
             .data
+            .lock()?
             .db
             .pending(self.room.room_id, self.peer.member, OUTBOX, now()?)?
             .len())
@@ -258,10 +265,11 @@ impl Chat {
             return Err(Error::Full);
         }
         let room = self.room.room_id;
-        let roster = self.data.db.roster(room, now()?)?;
+        let roster = self.data.lock()?.db.roster(room, now()?)?;
         let lease = roster.lease(self.device.member).ok_or(Error::Denied)?;
         let lamport = self
             .data
+            .lock()?
             .db
             .recent(room, CHANNEL, 1, now()?)?
             .last()
@@ -286,7 +294,13 @@ impl Chat {
             .room
             .seal(lease, &self.device.key, event, now()?)
             .map_err(|_| Error::Denied)?;
-        if self.data.db.enqueue(&signed, &[self.peer.member], now()?)? != Receipt::Inserted {
+        if self
+            .data
+            .lock()?
+            .db
+            .enqueue(&signed, &[self.peer.member], now()?)?
+            != Receipt::Inserted
+        {
             return Err(Error::Storage);
         }
         self.seq += 1;
@@ -308,12 +322,13 @@ impl Chat {
         let mut settled = 0;
         while settled < OUTBOX && Instant::now() < until {
             self.live()?;
-            let Some(entry) = self
+            let entry = self
                 .data
+                .lock()?
                 .db
                 .pending(self.room.room_id, self.peer.member, 1, now()?)?
-                .pop()
-            else {
+                .pop();
+            let Some(entry) = entry else {
                 break;
             };
             let mut confirmed = false;
@@ -354,7 +369,7 @@ impl Chat {
         let (mut send, mut recv) = conn.open_bi().await.map_err(|_| Error::Offline)?;
         // Do not rely on admission at enqueue time or before an awaited dial.
         self.live()?;
-        let roster = self.data.db.roster(self.room.room_id, now()?)?;
+        let roster = self.data.lock()?.db.roster(self.room.room_id, now()?)?;
         link.outbound(wire, now()?, |_| {
             view(&roster, &self.room, self.device.member, self.peer.member)
         })
@@ -370,7 +385,7 @@ impl Chat {
         if ack.is_empty() {
             return Err(Error::Offline);
         }
-        if !self.data.db.apply_ack(&link, wire, &ack, now()?)? {
+        if !self.data.lock()?.db.apply_ack(&link, wire, &ack, now()?)? {
             return Err(Error::Denied);
         }
         Ok(())
@@ -382,9 +397,9 @@ impl Chat {
         if self.device.member != self.room.owner_id {
             return Err(Error::Denied);
         }
-        let roster = self.data.db.roster(self.room.room_id, now()?)?;
+        let roster = self.data.lock()?.db.roster(self.room.room_id, now()?)?;
         let reduced = roster.revoke(self.peer.member, &self.device.key, now()?)?;
-        self.data.db.install_roster(&reduced, now()?)?;
+        self.data.lock()?.db.install_roster(&reduced, now()?)?;
         self.closed = true;
         self.task.abort();
         Ok(())

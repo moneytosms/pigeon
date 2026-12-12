@@ -13,10 +13,12 @@ own terminal. Keep the output private: it may identify your account or workspace
 | --- | --- | --- |
 | [Codex](https://developers.openai.com/codex/auth/) | `codex login status` | Login does not demonstrate allowed workspace access, tool restrictions or isolation. |
 | [Claude Code](https://code.claude.com/docs/en/cli-reference) | `claude auth status --text` | A personal login is not authorization for Pigeon to use a subscription on your behalf. |
-| Other CLIs | None | No reviewed adapter or capability contract. |
+| [Antigravity](https://antigravity.google/docs/changelog/) | `agy login --status` (1.5.28+) | The status code says nothing about tool restrictions. |
+| [OpenCode](https://opencode.ai/docs/cli/commands/) | `opencode auth list` | A saved account is not evidence of an active session. |
+| Other ACP agents | None | No reviewed adapter or capability contract. |
 
 For personal use, the vendors handle sign-in in their own tools via
-`codex login` or `claude auth login`. Do not paste tokens, keys or CLI output into
+`codex login`, `claude auth login`, `agy login` or OpenCode’s account manager. Do not paste tokens, keys or CLI output into
 Pigeon. There is no API-key fallback.
 
 ## What we learned from existing tools

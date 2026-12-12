@@ -144,3 +144,24 @@ jobs:
           }
           cargo test --locked -p pigeon-store --test membership
           cargo run --locked --manifest-path spikes/iroh/Cargo.toml --bin pigeon-iroh-proof
+      - name: Verify Windows volatile native pairing, relay receipts and installed guards
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $manifest = 'apps/desktop/src-tauri/Cargo.toml'
+          $transport = 'spikes/iroh/Cargo.toml'
+          cargo test --locked -p pigeon-store --lib
+          $cases = cargo test --locked --manifest-path $transport --lib -- --list
+          foreach ($name in 'code_pair', 'relay_pair', 'interrupted_receipt', 'local_burst', 'offline_queue') {
+            if ($cases -notcontains "tests::${name}: test") { throw "Missing native case: $name" }
+          }
+          cargo test --locked --manifest-path $transport --lib -- --include-ignored --test-threads=1 --exact tests::code_pair tests::relay_pair tests::interrupted_receipt tests::local_burst tests::offline_queue tests::paired_text_limits tests::relay_origin_boundaries pair::code_requires_live_invite_and_owner_pin
+          cargo build --locked --manifest-path $manifest --features paired
+          $actors = cargo test --locked --manifest-path $manifest --features paired -- --list
+          if ($actors -notcontains 'paired::tests::two_native_actors_verify_deliver_and_discard: test') {
+            throw 'Missing paired actor test'
+          }
+          cargo test --locked --manifest-path $manifest --features paired
+          python -B scripts/preview_install.py (Join-Path $env:CARGO_TARGET_DIR 'debug/pigeon-desktop-preview.exe')

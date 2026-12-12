@@ -121,6 +121,7 @@ async function exercise(relayed) {
     );
   await page.goto("http://127.0.0.1:4218/");
   await page.getByText(relayed ? /Connect two devices/ : /One shared OS/).waitFor();
+  await page.getByText(/This window keeps chat in memory only/).waitFor();
   await button("Create a room").click();
   if (relayed) await page.getByText(/Exchange full pins separately/).waitFor();
   assert.equal(await field("Invite code").count(), 0);
@@ -217,6 +218,7 @@ async function exercise(relayed) {
   assert(await button("Send").isDisabled());
   await button("Retry").click();
   await page.getByText("Delivered", { exact: true }).waitFor();
+  await page.getByTitle(/It may exist only in memory/).first().waitFor();
   await page.getByText("<img src=", { exact: false }).waitFor();
   assert.equal(await page.locator("img").count(), 0);
   assert.equal(await chat.inputValue(), "next");

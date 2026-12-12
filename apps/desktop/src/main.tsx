@@ -90,6 +90,7 @@ function App({ api }: { api: ChatAdapter }) {
   const [drafts, save] = useState<Record<string, Draft>>({});
   const [focus, target] = useState<{ id: string } | null>(null);
   const [light, setLight] = useState(false),
+    [paper, setPaper] = useState(false),
     [compact, setCompact] = useState(false),
     [enter, setEnter] = useState(true);
   const [roster, toggle] = useState(true);
@@ -264,7 +265,7 @@ function App({ api }: { api: ChatAdapter }) {
           .reverse();
   return (
     <div
-      className={"app " + (light ? "light " : "") + (compact ? "compact" : "")}
+      className={["app", paper ? "paper" : light ? "light" : "", compact ? "compact" : ""].join(" ")}
     >
       <div className="nav">{nav}</div>
       <main>
@@ -362,10 +363,18 @@ function App({ api }: { api: ChatAdapter }) {
               <label>
                 <input
                   type="checkbox"
-                  checked={light}
-                  onChange={() => setLight(!light)}
+                  checked={light && !paper}
+                  onChange={(event) => { setPaper(false); setLight(event.currentTarget.checked); }}
                 />
                 Light theme
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={paper}
+                  onChange={(event) => { setLight(false); setPaper(event.currentTarget.checked); }}
+                />
+                Paper theme
               </label>
               <label>
                 <input

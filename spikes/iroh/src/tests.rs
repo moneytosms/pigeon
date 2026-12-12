@@ -2,6 +2,29 @@ use super::*;
 use std::sync::atomic::Ordering;
 use tokio::time::Instant;
 
+#[cfg(windows)]
+async fn pair() -> (Chat, Chat) {
+    let mut owner = Session::host_code().await.unwrap();
+    let guest = Guest::new().await.unwrap();
+    let code = owner.invite_code().unwrap();
+    let pin = owner.pin();
+    let expected = guest.pin();
+    let (a, b) = tokio::join!(
+        async {
+            owner
+                .review()
+                .await
+                .unwrap()
+                .approve(&expected)
+                .await
+                .unwrap()
+        },
+        guest.join_code(&code, &pin)
+    );
+    (a, b.unwrap())
+}
+
+#[cfg(unix)]
 async fn pair() -> (Chat, Chat) {
     let owner = Session::host().await.unwrap();
     let guest = Guest::new().await.unwrap();
@@ -111,6 +134,7 @@ async fn offline_queue() {
     a.close().await;
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "explicit refusal and independent pin verification"]
 async fn decline_and_pin() {
@@ -139,6 +163,7 @@ async fn decline_and_pin() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "pre-approval cancellation, slow claimant, and lease deadline"]
 async fn interrupted_join() {
@@ -213,6 +238,7 @@ async fn code_pair() {
     );
     drop(code);
     let mut b = b.unwrap();
+    assert!(a.volatile() && b.volatile());
     assert_eq!(a.send("one").await, Ok(Delivery::Delivered));
     assert_eq!(read(&mut b).await, "one");
     assert_eq!(b.send("two").await, Ok(Delivery::Delivered));
@@ -329,7 +355,7 @@ async fn relay_pair() {
     );
     let mut b = b.unwrap();
     for peer in [&a, &b] {
-        assert!(peer.relay_only() && peer.no_ip_route());
+        assert!(peer.relay_only() && peer.no_ip_route() && peer.volatile());
     }
     b.drop_ack.store(true, Ordering::SeqCst);
     assert_eq!(a.send("One copy 🕊").await, Ok(Delivery::Delivered));
@@ -344,63 +370,68 @@ async fn relay_pair() {
     a.revoke().unwrap();
     assert_eq!(a.send("after revoke").await, Err(Error::Closed));
     tokio::join!(a.close(), b.close());
-    // Native code and terminal handoffs use exactly the same signed bytes.
-    // No paste into argv or terminal scrollback during a real handoff.
-    let mut owner = Session::host_relay(route.clone()).await.unwrap();
-    let code = owner.invite_code().unwrap();
-    let pin = owner.pin();
-    let mut transfer = tempfile::NamedTempFile::new().unwrap();
-    use std::io::Write;
-    writeln!(transfer, "{}", code.as_str()).unwrap();
-    let guest = Guest::new_relay(route.clone()).await.unwrap();
-    let expected = guest.pin();
-    let (mut a, b) = tokio::join!(
-        async {
-            owner
-                .review()
-                .await
-                .unwrap()
-                .approve(&expected)
-                .await
-                .unwrap()
-        },
-        guest.join(transfer.path(), &pin)
-    );
-    let mut b = b.unwrap();
-    assert_eq!(b.send("from terminal").await, Ok(Delivery::Delivered));
-    assert_eq!(read(&mut a).await, "from terminal");
-    tokio::join!(a.close(), b.close());
-    let owner = Session::host_relay_file(route.clone()).await.unwrap();
-    let pin = owner.pin();
-    let code = Zeroizing::new(std::fs::read_to_string(owner.invite_path()).unwrap());
-    let guest = Guest::new_relay(route.clone()).await.unwrap();
-    let expected = guest.pin();
-    let (mut a, b) = tokio::join!(
-        async {
-            owner
-                .review()
-                .await
-                .unwrap()
-                .approve(&expected)
-                .await
-                .unwrap()
-        },
-        guest.join_code(&code, &pin)
-    );
-    let mut b = b.unwrap();
-    assert_eq!(a.send("to desktop").await, Ok(Delivery::Delivered));
-    assert_eq!(read(&mut b).await, "to desktop");
-    tokio::join!(a.close(), b.close());
-    // The terminal uses a private invite file with the same signed code.
-    let owner = Session::host_relay_file(route.clone()).await.unwrap();
-    let path = owner.invite_path().to_owned();
-    let pin = owner.pin();
-    let guest = Guest::new_relay(route).await.unwrap();
-    let (left, right) = tokio::join!(
-        async { owner.review().await.unwrap().decline().await },
-        guest.join(&path, &pin)
-    );
-    assert!(left.is_ok() && matches!(right, Err(Error::Denied)));
-    assert!(!path.exists());
+    #[cfg(unix)]
+    {
+        // Native code and terminal handoffs use exactly the same signed bytes.
+        // No paste into argv or terminal scrollback during a real handoff.
+        let mut owner = Session::host_relay(route.clone()).await.unwrap();
+        let code = owner.invite_code().unwrap();
+        let pin = owner.pin();
+        let mut transfer = tempfile::NamedTempFile::new().unwrap();
+        use std::io::Write;
+        writeln!(transfer, "{}", code.as_str()).unwrap();
+        let guest = Guest::new_relay(route.clone()).await.unwrap();
+        let expected = guest.pin();
+        let (mut a, b) = tokio::join!(
+            async {
+                owner
+                    .review()
+                    .await
+                    .unwrap()
+                    .approve(&expected)
+                    .await
+                    .unwrap()
+            },
+            guest.join(transfer.path(), &pin)
+        );
+        let mut b = b.unwrap();
+        assert!(a.volatile() && !b.volatile());
+        assert_eq!(b.send("from terminal").await, Ok(Delivery::Delivered));
+        assert_eq!(read(&mut a).await, "from terminal");
+        tokio::join!(a.close(), b.close());
+        let owner = Session::host_relay_file(route.clone()).await.unwrap();
+        let pin = owner.pin();
+        let code = Zeroizing::new(std::fs::read_to_string(owner.invite_path()).unwrap());
+        let guest = Guest::new_relay(route.clone()).await.unwrap();
+        let expected = guest.pin();
+        let (mut a, b) = tokio::join!(
+            async {
+                owner
+                    .review()
+                    .await
+                    .unwrap()
+                    .approve(&expected)
+                    .await
+                    .unwrap()
+            },
+            guest.join_code(&code, &pin)
+        );
+        let mut b = b.unwrap();
+        assert!(!a.volatile() && b.volatile());
+        assert_eq!(a.send("to desktop").await, Ok(Delivery::Delivered));
+        assert_eq!(read(&mut b).await, "to desktop");
+        tokio::join!(a.close(), b.close());
+        // The terminal uses a private invite file with the same signed code.
+        let owner = Session::host_relay_file(route.clone()).await.unwrap();
+        let path = owner.invite_path().to_owned();
+        let pin = owner.pin();
+        let guest = Guest::new_relay(route).await.unwrap();
+        let (left, right) = tokio::join!(
+            async { owner.review().await.unwrap().decline().await },
+            guest.join(&path, &pin)
+        );
+        assert!(left.is_ok() && matches!(right, Err(Error::Denied)));
+        assert!(!path.exists());
+    }
     server.shutdown().await.unwrap();
 }

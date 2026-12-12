@@ -3,7 +3,7 @@ resolver = "3"
 
 [package]
 name = "pigeon-desktop-preview"
-version = "0.1.0"
+version = "0.9.0"
 edition = "2024"
 publish = false
 
@@ -24,25 +24,25 @@ paired = ["dep:pigeon-iroh-proof", "dep:tokio", "dep:serde", "dep:serde_json", "
 base64 = "=0.23.1"
 pigeon-snapshot = { path = "../../../crates/snapshot" }
 
-[target.'cfg(unix)'.dependencies.pigeon-iroh-proof]
+[target.'cfg(any(unix, windows))'.dependencies.pigeon-iroh-proof]
 path = "../../../spikes/iroh"
 optional = true
 
-[target.'cfg(unix)'.dependencies.tokio]
+[target.'cfg(any(unix, windows))'.dependencies.tokio]
 version = "=1.54.2"
 features = ["rt", "macros", "sync", "time"]
 optional = true
 
-[target.'cfg(unix)'.dependencies.serde]
+[target.'cfg(any(unix, windows))'.dependencies.serde]
 version = "=1.0.230"
 features = ["derive"]
 optional = true
 
-[target.'cfg(unix)'.dependencies.zeroize]
+[target.'cfg(any(unix, windows))'.dependencies.zeroize]
 version = "=1.9.2"
 features = ["serde"]
 optional = true
 
-[target.'cfg(unix)'.dependencies.serde_json]
+[target.'cfg(any(unix, windows))'.dependencies.serde_json]
 version = "=1.0.157"
 optional = true
