@@ -10,7 +10,8 @@
     "build": "pnpm --filter @pigeon/desktop run build",
     "test": "pnpm --filter @pigeon/desktop run test",
     "web": "pnpm --filter @pigeon/desktop run web",
-    "build:web": "pnpm --filter @pigeon/desktop run build:web"
+    "build:web": "pnpm --filter @pigeon/desktop run build:web",
+    "build:live": "pnpm --filter @pigeon/desktop run build:live"
   },
   "devDependencies": {
     "playwright-core": "1.62.1"

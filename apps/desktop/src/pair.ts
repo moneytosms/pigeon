@@ -1,3 +1,5 @@
+import { bodyOk } from "./message.ts";
+export { bodyOk };
 // Only the native opt-in window sets this flag. Rust still enforces the
 // window capability, phase, ownership, message limits and lease on each call.
 export type Pair = {
@@ -42,17 +44,6 @@ export const paired =
   import.meta.env.MODE !== "browser" && shell.__PIGEON_PAIRED__ === true;
 export const pinOk = (s: string) => /^[0-9a-f]{64}$/.test(s);
 export const codeOk = (s: string) => /^(?:[0-9a-f]{2}){1,512}$/.test(s);
-export function bodyOk(s: string) {
-  return (
-    !!s.trim() &&
-    s.length <= 4096 &&
-    s.split("\n", 17).length <= 16 &&
-    !/[\x00-\x09\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(
-      s,
-    ) &&
-    new TextEncoder().encode(s).length <= 4096
-  );
-}
 export async function request(action: Action): Promise<Pair> {
   if (!paired || !shell.__TAURI_INTERNALS__) throw Error();
   const s = (await shell.__TAURI_INTERNALS__.invoke("paired", {

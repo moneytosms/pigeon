@@ -1,0 +1,27 @@
+.live .live-choice {
+  width: 100%;
+  justify-content: space-between;
+  margin: 18px 0 6px;
+  padding: 14px 16px;
+  font-weight: 600;
+}
+.live .live-tools {
+  width: 100%;
+  padding: 10px 16px;
+  background: var(--sidebar);
+  max-height: 48dvh;
+  overflow: auto;
+}
+.live .live-tools p {
+  margin: 0;
+  font-size: 14px;
+}
+.live .live-invite button {
+  margin: 12px 0 4px;
+}
+.live dialog .pair-buttons {
+  justify-content: flex-end;
+}
+.live .pair-intro input[readonly] {
+  cursor: text;
+}
