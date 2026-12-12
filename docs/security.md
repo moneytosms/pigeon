@@ -1,0 +1,55 @@
+# Security boundary of the development preview
+
+**Use fictional data only.** The CLI writes plaintext SQLite. The desktop demo is a separate in-memory simulation. Neither is a secure channel to another person. Never paste credentials, real invitations or project transcripts into the preview. No provider login is required.
+
+## What has actually been exercised
+
+“Local” describes running code, not a deployed service. “Fixture” means controlled keys, clocks, peers or example conversations. A passing component test is not an end-to-end guarantee.
+
+| Boundary | Evidence | Not established |
+| --- | --- | --- |
+| CLI and daemon | Local Linux: start a fresh owner, save a signed message, search, change channels and read local history. The daemon is an in-process library, not a listener. | Persistent identity, device recovery, network delivery, remote authorization |
+| Message codec | Local: strict Ed25519 verification, size limits, version, role, transport key, room, channel, epoch and exclusive lease expiry. Only human text is supported. | Signatures do not prove a human typed a message. No machine-generated reply authority. |
+| Admission | Fixture: signed invitations with random secret, separately pinned owner, endpoint-bound claim, explicit owner decision and single use in one guard. | No durable membership, shared approval service or safe restart of a live room. |
+| Storage | Local SQLite: atomic insert, search index and outbox, collision rejection, duplicate receipt, reopen, bounded reads and logical expiry purge. | No encrypted database, forensic erasure, remote ACK protocol or automatic offline cleanup. |
+| Transport | Fixture: [direct and forced relay](../spikes/iroh/README.md) on loopback. Link checks both leases against caller-supplied state. | No public relay, production listener, independent networks, reconnect or guaranteed route privacy. |
+| Desktop | Fixture: React renders sample text. A sample pigeon reply is not a model result. Keep native permissions empty, CSP restrictive and the preview disconnected from native storage. | No verified secure IPC, linked device, OS credential vault or installer. |
+| Provider policy | Local: simulated admission, cancellation, rate limits and timeout. Provider authorization always denies. Evidence metadata cannot be sent to a room or provider through this gate. | No adapter, process isolation, session discovery, filesystem reader or automatic reply. |
+
+Linux x86-64 is the local validation target. Unix permission checks are not macOS runtime evidence. Non-Unix storage fails closed. The native preview and transport experiment require separate checks; the root Rust suite does not exercise their platform runtimes.
+
+## Local handling
+
+- Use a new private directory under a trusted parent. The Unix store checks ownership, group/other permissions, file type and hard-link count and requests SQLite no-follow. These checks do not defend against an attacker controlling a parent directory or the same OS account. Do not put state in a checkout, synced directory or shared temporary path.
+- Demo cleanup on normal exit is not crash recovery. Persistent history remains on disk after closing. The local session runs maintenance while active and on reopening; expiry cannot remove files while Pigeon is stopped. Backups, terminal scrollback, journals and prior copies may survive. Use OS disk encryption.
+- Each local session gets fresh signing material. Seed buffers and invitation wrappers use zeroizing storage, not a guarantee against copies, swap, crash dumps or clipboard history. Never log encoded invitations or message bodies. A room ID is a selector, not authentication.
+- Treat chat, mentions, display names and model text as data. Do not convert visible text into trusted member IDs, execute pasted strings, fetch embedded URLs or expose native commands to the demo. A CSP is defense in depth, not IPC authorization.
+
+## Required before enabling live traffic
+
+1. **Bind the connection.** Obtain peer keys from authenticated transport, never from the message body. Verify a full owner key by an independent channel. Persist the roster, consumed invitations and monotonic epoch together. Refuse stale or missing state, clock rollback and uncertain recovery. Revalidate channel access for both sides on every frame.
+2. **Serialize revocation and receipt.** A verified frame is a point-in-time result. Store does not own the roster. Under one authority, recheck epoch, lease and channel at commit, before dispatch and before accepting ACKs. Revocation must close streams, cancel queued work and remove deliveries. Test revocation between verification and commit and after restart. Never silently re-sign expired work.
+3. **Acknowledge only committed data.** Queue before writing to transport. After a successful transaction, ACK insertion or an exact duplicate, never a conflict or failed commit. Authenticate the peer and bind room, recipient and event to the pending delivery. Never accept arbitrary IDs from UI or wire as authorization. Test a crash after commit but before ACK: retry must yield one row, the same audience and no second wake. Stream completion is not an ACK.
+4. **Bound work.** Cap reads before allocation, concurrent streams, per-peer bytes, retries, outstanding approvals, disk usage and catch-up ranges. Test slow peers, reconnect, late events, clock changes and lease rollover. Do not surface pre-admission history by default. Verify relay-only behavior on independent networks. Relays can observe metadata.
+5. **Keep providers off by default.** Before enabling any adapter, verify OS containment and auth compatibility separately per platform/version. Require scoped, race-safe read access, no inherited project hooks or unrestricted tools, independent outbound review, cancellation and no changes to active workers. Test only with synthetic data in CI. Missing proof must leave chat human-only.
+6. **Audit distribution separately.** Review root, native, frontend and experiment lockfiles independently for advisories, licenses and required notices, including bundled native libraries. A Linux Cargo metadata check covers declared licenses only, not all targets, bundled code or redistribution rights. Confirm the repository license with its owner before publishing. Require platform tests and independent security review before privacy claims.
+
+## Repeatable local checks
+
+From the root with locked dependencies installed:
+
+```sh
+cargo test --workspace --locked
+printf 'hello\n/search hello\n/switch frontend\n/recent\n/quit\n' | cargo run --locked --bin pigeon -- demo
+```
+
+Expect one result in general and no messages in frontend. These checks use no credentials. For the separate loopback test and its limits, see the [transport notes](../spikes/iroh/README.md).
+
+## Dependency checks for maintainers
+
+Run `pnpm audit` and `cargo audit` on fresh lockfiles with a current advisory database, and inspect all matching version ranges and target conditions. Do not treat a clean report as proof of safety. In particular:
+
+- **Remediated in the root lockfile:** `rusqlite` 0.41.1 now uses `libsqlite3-sys` 0.39.1 with bundled SQLite 3.54.1, above the 3.54.0 fix threshold ([RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html)). Never open state supplied by a less trusted party. Recheck WAL, reopen, isolation, FTS and purge after upgrades.
+- The pinned **stable Rust 1.100.1** build avoids this specific backend condition. For `curve25519-dalek` 4.1.3 the affected AVX-512 implementation requires a nightly build ([RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)). Review the backend again on every toolchain or crypto dependency change. Do not globally suppress the advisory.
+
+**Separate gates still pending:** audit the native desktop and Iroh experiment lockfiles independently before distributing either. Neither is covered by the default workspace review.

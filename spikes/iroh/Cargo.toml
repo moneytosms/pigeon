@@ -1,0 +1,22 @@
+[workspace]
+[package]
+name = "pigeon-iroh-proof"
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[dependencies]
+iroh-relay = { version = "=1.7.0", default-features = false, features = ["server", "test-utils"] }
+pigeon-net = { path = "../../crates/net" }
+pigeon-core = { path = "../../crates/core" }
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
+tokio = { version = "=1.54.2", features = ["macros", "rt", "time"] }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[dev-dependencies]
+pigeon-admission = { path = "../../crates/admission" }
+pigeon-store = { path = "../../crates/store" }
+tempfile = "3"

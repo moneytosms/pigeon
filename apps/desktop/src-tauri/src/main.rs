@@ -1,0 +1,90 @@
+#![forbid(unsafe_code)]
+
+use tauri::webview::{NewWindowResponse, PermissionResponse};
+use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
+
+// macOS and Linux use Tauri's custom protocol, never a localhost server.
+// Only the entry document may navigate. Asset requests are governed by CSP.
+fn preview_document(url: &Url) -> bool {
+    matches!(
+        url.as_str(),
+        "tauri://localhost/" | "tauri://localhost/index.html"
+    )
+}
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("Pigeon · Local preview")
+                .inner_size(1300.0, 820.0)
+                .min_inner_size(680.0, 480.0)
+                .devtools(false)
+                .incognito(true)
+                .on_navigation(preview_document)
+                .on_new_window(|_, _| NewWindowResponse::Deny)
+                .on_permission_request(|_, _| PermissionResponse::Deny)
+                .on_download(|_, _| false)
+                .build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("failed to start the local Pigeon preview");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_embeds_the_frontend_without_native_grants() {
+        use tauri::utils::config::CapabilityEntry;
+
+        let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let config = context.config();
+        assert!(config.build.dev_url.is_none());
+        assert!(config.app.windows.is_empty());
+        assert!(!config.app.with_global_tauri);
+        assert!(context.assets().get(&"index.html".into()).is_some());
+
+        let security = &config.app.security;
+        let [CapabilityEntry::Inlined(grant)] = security.capabilities.as_slice() else {
+            panic!("expected one inline preview capability");
+        };
+        assert!(grant.remote.is_none());
+        assert!(grant.permissions.is_empty());
+        assert!(!security.asset_protocol.enable);
+        assert!(security.freeze_prototype);
+        let csp = security.csp.as_ref().unwrap().to_string();
+        for required in [
+            "default-src 'none'",
+            "script-src 'self'",
+            "connect-src 'none'",
+            "form-action 'none'",
+            "base-uri 'none'",
+        ] {
+            assert!(csp.split(';').any(|rule| rule.trim() == required));
+        }
+    }
+
+    #[test]
+    fn only_embedded_entry_can_navigate() {
+        for url in ["tauri://localhost/", "tauri://localhost/index.html"] {
+            assert!(preview_document(&url.parse().unwrap()));
+        }
+        for url in [
+            "tauri://localhost:123/index.html",
+            "tauri://localhost.example/index.html",
+            "tauri://user@localhost/",
+            "tauri://localhost/assets/",
+            "tauri://localhost/index.html?room=other",
+            "file:///index.html",
+            "data:text/plain,hello",
+            "https://localhost/",
+            "http://127.0.0.1/",
+            "about:blank",
+        ] {
+            assert!(!preview_document(&url.parse().unwrap()), "{url}");
+        }
+    }
+}

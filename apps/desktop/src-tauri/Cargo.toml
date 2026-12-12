@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "pigeon-desktop-preview"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+png = "=0.18.1"
+tauri-build = "=2.8.0"
+
+[dependencies]
+tauri = { version = "=2.13.0", default-features = false, features = ["wry", "x11", "custom-protocol"] }
+
+[profile.release]
+overflow-checks = true
