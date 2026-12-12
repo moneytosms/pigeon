@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-paired"
+description = "One human-only local pairing command in the opt-in paired webview."
+commands.allow = ["paired"]

@@ -66,13 +66,55 @@ never proof of authorship. Pipe directly between trusted local binaries;
 a pipe does not authenticate its reader or writer. Do not redirect through
 a log, saved file, or another process. Closing is not secure erasure.
 
+## Opt in to live local pairing
+
+This is a separate experiment for **two native windows on one computer,
+under one trusted Unix account**. Neither regular launch nor `--snapshot`
+enables it. It does not pair with CLI invitations, sync the sample timeline,
+or call an agent.
+
+Build the frontend as above, then run from the repository root:
+
+```sh
+cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features paired
+apps/desktop/src-tauri/target/debug/pigeon-desktop-preview --paired
+```
+
+Run the second line again in another terminal. In one window create a room
+and reveal its single-use private code. In the other choose **Join a room**,
+paste that code, and compare the full host pin directly with the first
+window. Check the full guest pin from the second window before approving
+in the first. Never approve an unexpected request. The invite lasts two
+minutes; the host has at most 20 seconds to review. Keep the code out of
+logs, recordings and clipboard history. If leaked, close and restart.
+
+- The local Iroh transport binds to loopback. It uses temporary identities
+  and **unencrypted** temporary storage. Closing is not secure erasure or
+  deletion of the peer's copy. Use fictional data.
+- The view shows the latest 40 messages. Send one single-line message at a
+  time (4,096 UTF-8 bytes maximum). Retry pending delivery before sending
+  another. Delivery confirms receipt, not reading. Leave discards pending
+  work and requests cancellation; an in-flight send may already have arrived.
+- Both the **paired** Cargo feature and **--paired** runtime switch are
+  required. Only that local webview receives one typed command, `paired`.
+  It accepts fixed room actions, no paths, URLs, shell commands or provider
+  settings. This is not an authenticated general daemon connection.
+
+Test the actor and compiled permissions without launching a graphical session:
+
+```sh
+cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --features paired
+```
+
 ## Boundaries and checks
 
 - Only the packaged entry document can navigate. Popups, downloads and
   webview permission requests are denied through Tauri's handlers. Keep
   WebKit and the OS patched; webview policy is not OS-level containment.
 - The only declared [capability](https://v2.tauri.app/security/capabilities/)
-  has no permissions. No app commands, remote origins or plugins are registered.
+  has no permissions. Demo and snapshot modes register no app commands.
+  The runtime grant above is for the paired webview only. No remote origins
+  or plugins are granted.
   The [CSP](https://v2.tauri.app/security/csp/) blocks network fetches, frames
   and external assets. Inline **style attributes** position virtual message
   rows; scripts still require packaged sources.

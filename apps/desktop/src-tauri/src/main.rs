@@ -1,5 +1,9 @@
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "paired")]
+mod paired;
+#[cfg(feature = "paired")]
+mod paired_grant;
 mod snapshot;
 
 use tauri::webview::{NewWindowResponse, PermissionResponse};
@@ -16,7 +20,10 @@ fn preview_document(url: &Url) -> bool {
 
 fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    let pair_mode =
+        cfg!(feature = "paired") && matches!(args.as_slice(), [flag] if flag == "--paired");
     let display = match args.as_slice() {
+        _ if pair_mode => None,
         [] => None,
         [flag] if flag == "--snapshot" || flag == "--check-snapshot" => {
             match snapshot::Display::receive() {
@@ -33,10 +40,19 @@ fn main() {
             std::process::exit(2);
         }
     };
-    tauri::Builder::default()
+    let app = tauri::Builder::default();
+    #[cfg(feature = "paired")]
+    let app = if pair_mode {
+        app.manage(paired::Bridge::default())
+            .invoke_handler(tauri::generate_handler![paired::paired])
+    } else {
+        app
+    };
+    app
         .setup(move |app| {
+            let label = if pair_mode { "paired" } else { "main" };
             let mut builder =
-                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
                     .title("Pigeon · Local preview")
                     .inner_size(1300.0, 820.0)
                     .min_inner_size(680.0, 480.0)
@@ -46,6 +62,14 @@ fn main() {
                     .on_new_window(|_, _| NewWindowResponse::Deny)
                     .on_permission_request(|_, _| PermissionResponse::Deny)
                     .on_download(|_, _| false);
+            #[cfg(feature = "paired")]
+            if pair_mode {
+                use tauri::Manager;
+                app.add_capability(paired_grant::grant())?;
+                builder = builder
+                    .title("Pigeon · Paired chat")
+                    .initialization_script("if (window === window.top) Object.defineProperty(window,'__PIGEON_PAIRED__',{value:true});");
+            }
             if let Some(display) = display {
                 builder = builder
                     .title("Pigeon · Read-only snapshot")
