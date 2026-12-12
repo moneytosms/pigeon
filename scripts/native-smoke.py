@@ -123,12 +123,17 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--headless", action="store_true")
     mode.add_argument("--graphical", action="store_true")
+    mode.add_argument("--paired", action="store_true")
     args = parser.parse_args()
-    if args.graphical:
+    if args.graphical or args.paired:
         require(os.environ.get("GDK_BACKEND") == "x11" and os.environ.get("DISPLAY")
                 and os.environ.get("XAUTHORITY") and not os.environ.get("WAYLAND_DISPLAY"),
                 "use the dedicated Xvfb wrapper")
         require(not os.environ.get("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS"),
                 "WebKit sandbox must remain enabled")
     with tempfile.TemporaryDirectory(prefix="pigeon-native-") as directory:
-        run(args, Path(directory))
+        if args.paired:
+            from native_pair import check_pair
+            check_pair(args.desktop, Path(directory), text_from_png, stop)
+        else:
+            run(args, Path(directory))

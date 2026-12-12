@@ -37,3 +37,12 @@ unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS
 export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1
 timeout 100s xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' \
     dbus-run-session -- python3 scripts/native-smoke.py "$cli" "$desktop" --graphical
+
+# Verify the feature-gated binary separately; default builds must stay isolated.
+cargo clippy --locked --manifest-path "$manifest" --features paired --all-targets -- -D warnings
+cargo test --locked --manifest-path "$manifest" --features paired
+cargo build --locked --manifest-path "$manifest" --features paired
+# An exclusive test display ensures codes never touch the desktop clipboard.
+timeout 160s xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' \
+    dbus-run-session -- env PIGEON_PRIVATE_XVFB=1 \
+    python3 -B scripts/native-smoke.py "$cli" "$desktop" --paired

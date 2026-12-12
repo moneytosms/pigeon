@@ -12,6 +12,8 @@ on:
       - 'pnpm-*.yaml'
       - 'scripts/check-native.sh'
       - 'scripts/native-smoke.py'
+      - 'scripts/native_pair.py'
+      - 'spikes/iroh/**'
 
 permissions:
   contents: read
@@ -38,8 +40,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev \
-            xvfb xauth xdotool dbus-x11 imagemagick tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
-      - name: Build and check a synthetic read-only channel
+            xvfb xauth xdotool xclip dbus-x11 imagemagick tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
+      - name: Check snapshot and paired native windows on disposable displays
         run: |
           rustup show active-toolchain
           npm install -g --ignore-scripts pnpm@11.25.0
