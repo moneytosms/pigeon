@@ -200,3 +200,31 @@ test('nine guests and one host: repeated fan-out, reconnect, cursor cleanup and 
   tick(1)
   await Promise.all([owner,...guests].map(peer=>poll(peer,0,403)))
 })
+
+test('renewed host room survives the old cutoff; stale invitations and disconnected hosts do not',async t=>{
+  const {create,join,invite,approve,poll,tick,send,api} = await fixture(t)
+  const host = await create(), guest = await join(host)
+  assert.equal(host.expires,0)
+  assert.equal(guest.expires,0)
+  await approve(host,guest)
+  const oldCode = await invite(host)
+  // Two hours of valid authenticated polls, no wall-clock sleeps.
+  for (let i=1;i<=360;i++) {
+    tick(20_000)
+    assert.equal((await poll(host)).expires,0)
+    assert.equal((await poll(guest)).members.length,2)
+    if (i===6) await join(oldCode,403)
+  }
+  const late = await join(await invite(host))
+  await approve(host,late)
+  await send(late,host)
+  assert.equal((await poll(host)).messages[0].from,late.member)
+  await send(host,guest)
+  assert.equal((await poll(guest)).messages[0].from,host.member)
+  tick(29_999)
+  await poll(guest)
+  tick(1)
+  await poll(host,0,403)
+  await poll(guest,0,403)
+  await api('invite',{},host,403)
+})

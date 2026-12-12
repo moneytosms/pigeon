@@ -13,7 +13,7 @@ Imagine Mina creates a room and invites Raj and Jo. When Raj sends “Can I merg
 3. **Mina’s tab reads it** and prepares a separately encrypted copy for Jo. Mina is a participant, not a blind forwarder. A compromised host or app origin could expose plaintext.
 4. **If Mina disconnects**, the relay cannot take her place. Each guest needs a fresh encrypted response within 20 seconds. The relay retires the room after 30 seconds without a host check-in. There is no offline inbox.
 
-The [device-hosted preview](browser-relay.md) supports up to ten people including the host for at most 30 minutes. Everyone connects outward. It still needs a separately operated relay; the project website is not one.
+The [device-hosted preview](browser-relay.md) supports up to ten people including the host and stays open while the host maintains its liveness lease. Everyone connects outward. It still needs a separately operated relay; the project website is not one.
 
 **Different local builds:** `pnpm room:live` starts [Tab and Server rooms](live-room-preview.md). A Tab room uses a direct WebRTC data channel. A Server room lets previously approved guests continue through an in-memory mailbox after the owner leaves. Neither starts the relay pictured here.
 

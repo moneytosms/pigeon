@@ -44,8 +44,7 @@ export async function startRtc(
   const start = performance.now();
   const wall = Date.now();
   const now = () => Math.max(Date.now(), wall + performance.now() - start);
-  let deadline = wall + 1800000,
-    lease = wall + 20000;
+  let lease = wall + 20000;
   let room = "",
     me = "",
     token = "",
@@ -103,7 +102,6 @@ export async function startRtc(
       now() >=
         Math.min(
           lease,
-          deadline,
           pendingUntil,
           state.phase === "open" ? Infinity : wall + 120000,
         )
@@ -220,7 +218,7 @@ export async function startRtc(
     if (
       p.mode !== "host" ||
       p.owner !== (host ? me : other) ||
-      p.expires !== deadline
+      p.expires !== 0
     )
       throw Error();
     const self = p.members.find((m) => m.member === me);
@@ -311,10 +309,7 @@ export async function startRtc(
     check();
     room = info.room;
     me = info.member;
-    deadline = info.expires;
-    if (deadline > wall + 1810000) throw Error();
-    check();
-    state.expires = Math.floor(deadline / 1000);
+    if (info.expires !== 0) throw Error();
     if ("invite" in info) {
       secret = randomKey();
       state.code = [room, info.invite, secret].join(".");

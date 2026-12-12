@@ -23,3 +23,12 @@ test("disabled and noncanonical destinations are rejected without network contac
   ];
   for (const input of invalid) assert.equal(validRelayOrigin(input), false, String(input));
 });
+
+
+test("only an explicit IPv4 loopback companion can use a pinned HTTPS relay", () => {
+  assert.equal(validRelayOrigin("https://relay.example", "http://127.0.0.1:4317", true), true);
+  assert.equal(validRelayOrigin("https://relay.example", "http://localhost:4317", true), false);
+  assert.equal(validRelayOrigin("https://relay.example", "http://127.0.0.2:4317", true), false);
+  assert.equal(validRelayOrigin("https://relay.example", "https://public-site.example", true), false);
+  assert.equal(validRelayOrigin("https://relay.example", "http://127.0.0.1:4317"), false);
+});

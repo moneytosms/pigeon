@@ -97,13 +97,14 @@ const encoded = (s: unknown, limit: number) =>
 const positive = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
 
 function validate(name: Endpoint, v: unknown) {
+  // Fixed marker in the authenticated context; liveness is renewed separately.
   if (name === "create" || name === "join") {
     fields(v, name === "create" ? "room member token invite expires" : "room member token owner ownerKey mode expires");
-    check(id(v.room) && id(v.member) && id(v.token) && positive(v.expires));
+    check(id(v.room) && id(v.member) && id(v.token) && v.expires === 0);
     check(name === "create" ? id(v.invite) : id(v.owner) && encoded(v.ownerKey, 4096) && mode(v.mode));
   } else if (name === "poll") {
     fields(v, "mode owner expires status members messages");
-    check(mode(v.mode) && id(v.owner) && positive(v.expires) && status(v.status));
+    check(mode(v.mode) && id(v.owner) && v.expires === 0 && status(v.status));
     check(Array.isArray(v.members) && v.members.length <= 10);
     check(Array.isArray(v.messages) && v.messages.length <= 16);
     const unique = new Set<string>();

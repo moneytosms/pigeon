@@ -349,7 +349,7 @@ async fn host<T>(
         owner_id: device.member,
         owner_key: device.key.verifying_key().to_bytes(),
         epoch: 1,
-        expires_at: start + SESSION_SECS,
+        expires_at: start.checked_add(SESSION_SECS).ok_or(Error::Expired)?,
     };
     let initial = Roster::new(room, device.device(), &device.key, start)?;
     let mut data = Scratch::create(&initial, file_handoff)?;

@@ -1,0 +1,202 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { request } from "node:http";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { mkdtemp, mkdir, writeFile, symlink, rm } from "node:fs/promises";
+import { startBridge } from "../pigeon-bridge.mjs";
+
+const approved = { question: "What failed?", approved: true };
+const executable = process.execPath;
+const runProvider = async () => ({ provider: "codex", text: "Review me" });
+
+async function makeRoot(t) {
+  const root = await mkdtemp(join(tmpdir(), "pigeon-bridge-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(
+    join(root, "index.html"),
+    '<script src="./assets/app.js"></script>',
+  );
+  await writeFile(join(root, "private.txt"), "not for the web");
+  return root;
+}
+
+async function fixture(t, options = {}) {
+  const webRoot = await makeRoot(t);
+  await mkdir(join(webRoot, "assets"));
+  await writeFile(join(webRoot, "assets/app.js"), "ok");
+  const bridge = await startBridge({
+    webRoot,
+    executable,
+    runProvider,
+    ...options,
+  });
+  t.after(bridge.close);
+  const { origin, capability } = bridge;
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.match(capability, /^[\w-]{43}$/);
+  return ({
+    method = "POST",
+    path = "/api/pigeon/draft",
+    data = approved,
+    headers = {},
+    signal,
+  } = {}) => {
+    const body = method === "POST" ? JSON.stringify(data) : "";
+    const merged = {
+      origin,
+      "x-pigeon-capability": capability,
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(body),
+      ...headers,
+    };
+    return new Promise((ok, fail) => {
+      const req = request(
+        origin,
+        { method, path, headers: merged, signal },
+        (res) => {
+          let text = "";
+          res.on("data", (chunk) => (text += chunk));
+          res.on("end", () => {
+            assert.equal(res.headers["access-control-allow-origin"], undefined);
+            assert.ok(!text.includes(capability));
+            ok([res.statusCode, text]);
+          });
+        },
+      );
+      req.on("error", fail);
+      req.end(body);
+    });
+  };
+}
+
+test("only exact same-origin activated calls and explicit approvals reach the provider", async (t) => {
+  const seen = [];
+  const send = await fixture(t, {
+    runProvider: async (input) => {
+      seen.push(input);
+      return runProvider();
+    },
+  });
+  for (const headers of [
+    { origin: "null" },
+    { origin: "" },
+    { origin: "https://example.com" },
+    { host: "localhost" },
+    { "sec-fetch-site": "cross-site" },
+    { "x-pigeon-capability": "" },
+    { "x-pigeon-capability": "x".repeat(43) },
+  ]) {
+    assert.equal((await send({ headers }))[0], 403);
+  }
+  assert.equal((await send({ method: "OPTIONS" }))[0], 404);
+  for (const data of [
+    null,
+    {},
+    { question: "ok" },
+    { ...approved, approved: false },
+    { ...approved, command: "no" },
+    { ...approved, question: "🤔".repeat(251) },
+    { ...approved, question: "x".repeat(9000) },
+    { ...approved, question: "\0" },
+    { ...approved, evidence: { passed: 2, failed: 1, skipped: 0 } },
+    {
+      ...approved,
+      evidenceApproved: true,
+      evidence: { passed: -1, failed: 0, skipped: 1 },
+    },
+  ]) {
+    assert.equal((await send({ data }))[0], 400);
+  }
+  assert.equal(seen.length, 0);
+  assert.deepEqual(await send(), [200, '{"draft":"Review me"}']);
+  assert.equal(seen[0].evidence, undefined);
+  const evidence = { passed: 2, failed: 1, skipped: 0 };
+  await send({ data: { ...approved, evidence, evidenceApproved: true } });
+  assert.deepEqual(seen[1].evidence, evidence);
+  assert.equal(seen[1].question, approved.question);
+});
+
+test("only exact static assets in the startup snapshot are served", async (t) => {
+  const send = await fixture(t);
+  assert.deepEqual(await send({ method: "GET", path: "/assets/app.js" }), [
+    200,
+    "ok",
+  ]);
+  for (const path of [
+    "/private.txt",
+    "/assets/../private.txt",
+    "//index.html",
+    "/%",
+    "/index.html?x",
+    "/assets/%2e%2e/private.txt",
+    "/api/pigeon/draft",
+    "/assets/%00",
+    "/assets\\app.js",
+  ]) {
+    assert.equal((await send({ method: "GET", path }))[0], 404);
+  }
+});
+
+test(
+  "symlink directory forbidden",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const webRoot = await makeRoot(t);
+    await writeFile(join(webRoot, "app.js"), "injected");
+    await symlink(webRoot, join(webRoot, "assets"));
+    await assert.rejects(
+      startBridge({ webRoot, executable, runProvider }),
+      /Unsafe/,
+    );
+  },
+);
+
+test("provider failure is never reflected into the page", async (t) => {
+  const send = await fixture(t, {
+    runProvider: async () => {
+      throw Error("private provider details");
+    },
+  });
+  const [status, body] = await send();
+  assert.equal(status, 502);
+  assert.ok(!body.includes("private provider details"));
+});
+
+test("timer cancels worker even when it never responds", async (t) => {
+  let worker;
+  const send = await fixture(t, {
+    timeoutMs: 30,
+    runProvider: ({ signal }) => {
+      worker = signal;
+      return new Promise(() => {});
+    },
+  });
+  assert.equal((await send())[0], 504);
+  assert.ok(worker.aborted);
+});
+
+test(
+  "disconnect cancels the worker and concurrent attempts cannot start another",
+  { timeout: 5000 },
+  async (t) => {
+    const started = Promise.withResolvers(),
+      stopped = Promise.withResolvers();
+    const send = await fixture(t, {
+      runProvider: ({ signal }) => {
+        signal.addEventListener("abort", () => stopped.resolve());
+        started.resolve();
+        return new Promise(() => {});
+      },
+    });
+    const controller = new AbortController();
+    const call = assert.rejects(send({ signal: controller.signal }), {
+      name: "AbortError",
+    });
+    await started.promise;
+    assert.equal((await send())[0], 409);
+    controller.abort();
+    await call;
+    await stopped.promise;
+  },
+);

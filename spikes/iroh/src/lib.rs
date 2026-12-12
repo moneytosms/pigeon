@@ -26,10 +26,10 @@ use zeroize::Zeroizing;
 
 // Do not negotiate the old temporary-file receipt contract. Either side of
 // this disposable profile may use a volatile store. No protocol fallback.
-const JOIN: &[u8] = b"pigeon/session-pair/admit/2";
-const CHAT: &[u8] = b"pigeon/session-pair/message/2";
+const JOIN: &[u8] = b"pigeon/session-pair/admit/3";
+const CHAT: &[u8] = b"pigeon/session-pair/message/3";
 const CHANNEL: Id = [0x43; 16];
-const SESSION_SECS: u64 = 1800;
+const SESSION_SECS: u64 = pigeon_store::PAIR_WINDOW;
 const IO: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,11 +77,19 @@ impl From<pigeon_admission::Error> for Error {
 }
 type Result<T> = std::result::Result<T, Error>;
 
+#[cfg(test)]
+thread_local! { static OFFSET: std::cell::Cell<u64> = const {std::cell::Cell::new(0)}; }
 fn now() -> Result<u64> {
+    #[cfg(test)]
+    let offset = OFFSET.get();
+    #[cfg(not(test))]
+    let offset = 0;
+
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|t| t.as_secs())
-        .map_err(|_| Error::Expired)
+        .ok()
+        .and_then(|t| t.as_secs().checked_add(offset))
+        .ok_or(Error::Expired)
 }
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
@@ -269,6 +277,8 @@ async fn accept(ep: &Endpoint, protocol: &[u8]) -> Result<(Connection, u16)> {
 struct Scratch {
     db: Store,
     dir: Option<TempDir>,
+    expires: u64,
+    deadline: tokio::time::Instant,
 }
 impl Scratch {
     fn create(roster: &Roster, file_handoff: bool) -> Result<Self> {
@@ -287,7 +297,12 @@ impl Scratch {
         db.create_room(room.room_id, "Local pair", room.expires_at, now()?)?;
         db.add_channel(room.room_id, CHANNEL, "general", now()?)?;
         db.install_roster(roster, now()?)?;
-        Ok(Self { db, dir })
+        Ok(Self {
+            db,
+            dir,
+            expires: room.expires_at,
+            deadline: Self::until(room.expires_at, now()?)?,
+        })
     }
 }
 

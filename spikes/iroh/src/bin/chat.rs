@@ -242,12 +242,12 @@ Commands: /help   /pending   /retry   /leave";
             _ => return Err(USAGE),
         };
         if route.is_some() {
-            println!("People only · Iroh relay only · 30 minutes maximum");
+            println!("People only · Iroh relay only · renews while both peers stay connected");
             println!(
                 "The relay sees IP and traffic metadata. Peer receipts can be memory-only. Use /leave for cleanup."
             );
         } else {
-            println!("People only · same computer and OS account · 30 minutes maximum");
+            println!("People only · same computer and OS account · renews while both peers stay connected");
             println!("Temporary local storage. Use /leave for cleanup. No agents or public relay.");
         }
         // Do not race the terminal reader after the admission handoff.

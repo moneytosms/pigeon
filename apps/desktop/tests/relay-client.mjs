@@ -40,15 +40,15 @@ async function fixture(t) {
     delete globalThis.location;
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
   });
-  async function enter(code = "") {
+  async function enter(code = "", displayName) {
     const view = {};
-    const session = await startRelay(code ? "guest" : "host", code, s => Object.assign(view, s), relay);
+    const session = await startRelay(code ? "guest" : "host", code, s => Object.assign(view, s), relay, displayName);
     sessions.push(session);
     return { view, session };
   }
   const host = await enter();
-  async function approve() {
-    const guest = await enter(host.view.code);
+  async function approve(name) {
+    const guest = await enter(host.view.code, name);
     await until(() => host.view.phase === "verify");
     assert.equal(host.view.code, "");
     guest.session.verify(host.view.pin);
@@ -135,4 +135,92 @@ test("a stale relay roster and repeated old host packets cannot renew a guest le
   } finally {
     Date.now = now;
   }
+});
+
+test("an active browser pair keeps its keys and can chat after 30 minutes", {timeout: 35_000}, async t => {
+  // Only drive relay poll timers; fetch, crypto and watchdog still run normally.
+  const realTimeout = globalThis.setTimeout;
+  const realNow = Date.now;
+  let elapsed = 0;
+  const pending = [];
+  Date.now = () => realNow() + elapsed;
+  globalThis.setTimeout = (callback, ms, ...args) => {
+    if (ms !== 650) return realTimeout(callback, ms, ...args);
+    pending.push(callback);
+    return undefined;
+  };
+  try {
+    const {host, enter} = await fixture(t);
+    const guest = await enter(host.view.code);
+    async function pollBoth() {
+      assert.equal(pending.length,2);
+      for (const poll of pending.splice(0)) poll();
+      for (let i=0; i<2000 && pending.length < 2; i++) await wait(1);
+      assert.equal(pending.length,2);
+    }
+    await pollBoth();
+    guest.session.verify(host.view.pin);
+    host.session.verify(guest.view.pin);
+    await until(()=>host.view.code !== "");
+    for (let i=0; i<5; i++) await pollBoth();
+    assert.equal(guest.view.phase,"open");
+    const firstInvite = host.view.code;
+    for (let i=0; i<460; i++) {
+      elapsed += 4_000;
+      await pollBoth();
+    }
+    assert.notEqual(host.view.code,firstInvite);
+    assert.equal(host.view.expires,null);
+    assert.equal(guest.view.expires,null);
+    await guest.session.send("Still here");
+    await pollBoth();
+    assert.equal(host.view.messages.at(-1)?.body,"Still here");
+    await host.session.close();
+    await assert.rejects(guest.session.send("Room closed"));
+  } finally {
+    globalThis.setTimeout = realTimeout;
+    Date.now = realNow;
+  }
+});
+
+test("an explicit tag reaches the selected key, with one attributed response and no feedback loop", { timeout: 25_000 }, async t => {
+  const { host, approve, cursor, enter } = await fixture(t);
+  await assert.rejects(enter(host.view.code.replace("relay02", "relay01")));
+  await assert.rejects(enter(host.view.code, "spoof\u202e"));
+  const a = await approve("Arjun");
+  const b = await approve("Arjun");
+  await until(() => a.view.members.length === 3);
+  assert.notEqual(a.view.selfId, b.view.selfId);
+  assert.equal(a.view.members.filter(m => m.name === "Arjun").length, 2);
+  await a.session.send("@Arjun just pasted");
+  await until(() => b.view.messages.length === 1);
+  assert.equal(b.view.messages[0].targetId, undefined);
+  await assert.rejects(a.session.send("bad", { targetId: a.view.selfId }));
+  await assert.rejects(a.session.send("bad", { targetId: "unknown" }));
+  await a.session.send("Ready to integrate?", { targetId: b.view.selfId });
+  await until(() => b.view.messages.length === 2);
+  const question = b.view.messages.at(-1);
+  assert.equal(question.targetId, b.view.selfId);
+  assert.equal(question.authorId, a.view.selfId);
+  assert.equal(question.id, a.view.messages.at(-1).id);
+  assert.equal(question.origin, "human");
+  const response = { origin: "pigeon", replyTo: question.id };
+  await assert.rejects(host.session.send("impersonation", response));
+  await assert.rejects(b.session.send("bot loop", { ...response, targetId: a.view.selfId }));
+  await b.session.send("Waiting on tests.", response);
+  await until(() => a.view.messages.length === 3);
+  const reply = a.view.messages.at(-1);
+  assert.equal(reply.origin, "pigeon");
+  assert.equal(reply.authorId, b.view.selfId);
+  assert.equal(reply.replyTo, question.id);
+  assert.equal(reply.targetId, undefined);
+  await assert.rejects(b.session.send("duplicate", response));
+  await assert.rejects(a.session.send("loop", { origin: "pigeon", replyTo: reply.id }));
+  assert(!cursor.wire.some(text => /Arjun|Ready to integrate|Waiting on tests/.test(text)));
+  await b.session.close();
+  await until(() => a.view.members.length === 2);
+  await assert.rejects(a.session.send("stale tag", { targetId: question.targetId }));
+  await host.session.send("Still here", { targetId: a.view.selfId });
+  await until(() => a.view.messages.length === 4);
+  assert.equal(a.view.messages.at(-1).authorId, host.view.selfId);
 });

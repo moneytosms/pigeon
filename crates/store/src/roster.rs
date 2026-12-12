@@ -446,3 +446,64 @@ impl Store {
         Ok(r)
     }
 }
+
+/// Explicit rolling policy for active two-device chat only. Generic room
+/// expiry and install_roster remain immutable. No new invite or admission.
+pub const PAIR_WINDOW: u64 = 1800;
+impl Roster {
+    pub fn roll_pair(&self, host: &SigningKey, now: u64) -> Result<Self> {
+        self.active(now)?;
+        if self.members.len() != 2 || self.deadline - now > PAIR_WINDOW / 2 {
+            return Err(Error::Invalid);
+        }
+        let mut room = self.room;
+        room.expires_at = now.checked_add(PAIR_WINDOW).ok_or(Error::Invalid)?;
+        Self::issue(
+            room,
+            self.revision.checked_add(1).ok_or(Error::Invalid)?,
+            self.members.clone(),
+            host,
+            now,
+            None,
+        )
+    }
+}
+impl Store {
+    /// An untrusted caller cannot extend a deadline with an unsigned time:
+    /// the complete next roster must be owner-signed, contiguous, fresh and
+    /// bind exactly the current pair. Never invalidate unacknowledged wires.
+    pub fn advance_pair(&mut self, next: &Roster, now: u64) -> Result<()> {
+        next.active(now)?;
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let room = next.room;
+        let old = load_active(&tx, room.room_id, now)?.ok_or(Error::Unavailable)?;
+        if old.members.len() != 2
+            || old.members != next.members
+            || old.room.owner_id != room.owner_id
+            || old.room.owner_key != room.owner_key
+            || old.room.epoch != room.epoch
+            || old.revision.checked_add(1) != Some(next.revision)
+            || next.issued < old.issued
+            || next.issued >= old.deadline
+            || old.deadline - next.issued > PAIR_WINDOW / 2
+            || next.issued.checked_add(PAIR_WINDOW) != Some(room.expires_at)
+            || next.deadline != room.expires_at
+            || room.expires_at <= old.room.expires_at
+            || tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM deliveries WHERE room=?)",
+                [room.room_id],
+                |row| row.get::<_, bool>(0),
+            )?
+        {
+            return Err(Error::Conflict);
+        }
+        tx.execute(
+            "UPDATE rooms SET expires=?,roster=?,roster_clock=? WHERE room=?",
+            params![sql(room.expires_at)?, &next.bytes, sql(now)?, room.room_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+}

@@ -7,8 +7,11 @@ export { startRelay } from "./relay.ts";
 import { bodyOk } from "./message.ts";
 
 type Phase = "starting" | "waiting" | "verify" | "open" | "closed" | "blocked";
-type Message = { mine: boolean; body: string; delivered: boolean; sender: string };
+export type Address = { origin?: "human" | "pigeon"; targetId?: string; replyTo?: string };
+type Message = Address & { id?: string; authorId?: string; createdAt?: number; mine: boolean; body: string; delivered: boolean; sender: string };
 export type HostedState = {
+  selfId?: string;
+  members?: { id: string; name: string }[];
   phase: Phase;
   pin: string;
   code: string;
@@ -21,7 +24,7 @@ export type HostedState = {
 export type HostedSession = {
   verify(pin: string): void;
   deny(): Promise<void>;
-  send(body: string): Promise<void>;
+  send(body: string, address?: Address): Promise<void>;
   close(): Promise<void>;
   end(): Promise<void>;
 };
@@ -55,26 +58,28 @@ export async function startHosted(
   const { room, member, token, expires } = creds;
   const owner = "owner" in creds ? creds.owner : member;
   const ownerKey = "ownerKey" in creds ? creds.ownerKey : key;
-  const remaining = expires - Date.now();
+
   const root = await (async () => {
     try {
       const root = await peerKeys(ownerKey);
       if ("mode" in creds) {
         ensure(room === target && creds.mode === "server" && owner !== member && root.fingerprint === expected);
       }
-      ensure(remaining > 0 && remaining <= 1_800_000);
+      ensure(expires === 0);
       return root;
     } catch {
       await request(host ? "close" : "leave", {}, token).catch(() => {});
       throw Error("Room setup failed");
     }
   })();
-  const deadline = performance.now() + remaining;
+  const start = performance.now(), wall = Date.now();
+  const now = () => Math.max(performance.now() - start, Date.now() - wall);
+  let validUntil = 120_000;
   const secret = host ? randomKey() : salt;
   const encode = (invite: string) => ["pigeon1", room, invite, root.fingerprint, secret].join(".");
   const state: HostedState = {
     ...empty("waiting"), pin: self.pin, code: "invite" in creds ? encode(creds.invite) : "",
-    expires: Math.floor(expires / 1000),
+    expires: null,
   };
   const controller = new AbortController();
   const { signal } = controller;
@@ -94,7 +99,7 @@ export async function startHosted(
   let stopped = false;
 
   function live() {
-    ensure(!stopped && Date.now() < expires && performance.now() < deadline);
+    ensure(!stopped && now() < validUntil);
   }
   function publish() {
     live();
@@ -106,7 +111,7 @@ export async function startHosted(
   function append(m: Message) {
     state.messages = [...state.messages.slice(-39), m];
   }
-  const expiryTimer = setTimeout(() => void stop("closed"), remaining);
+  const expiryTimer = setInterval(() => { if (now() >= validUntil) void stop("closed"); }, 500);
   const guestTimer = host ? undefined : setTimeout(() => {
     if (!certificate) void stop("blocked");
   }, 120_000);
@@ -114,7 +119,7 @@ export async function startHosted(
     if (stopped) return;
     stopped = true;
     clearTimeout(timer);
-    clearTimeout(expiryTimer);
+    clearInterval(expiryTimer);
     clearTimeout(guestTimer);
     controller.abort();
     peers.clear();
@@ -192,12 +197,14 @@ export async function startHosted(
     }
   }
   async function poll() {
+    const sent = now();
     const p = await request("poll", { after: cursor }, token, signal);
     live();
     ensure(p.mode === "server" && p.owner === owner && p.expires === expires);
     ensure(p.members.some(m => m.member === member && m.key === key && m.status === p.status));
     if (host || certificate) ensure(p.status === "approved");
     else ensure(p.members.some(m => m.member === owner && m.status === "approved" && m.key === ownerKey));
+    validUntil = sent + 120_000;
     for (const id of peers.keys()) {
       if (!p.members.some(m => m.member === id)) {
         peers.delete(id);

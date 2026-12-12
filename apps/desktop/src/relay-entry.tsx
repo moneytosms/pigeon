@@ -1,4 +1,4 @@
-// Static relay entry. No same-origin coordinator, WebRTC, or native bridge.
+// Relay entry. Only opt-in companion builds can reach their own loopback bridge.
 import { createRoot } from "react-dom/client";
 import { Live, inviteMode } from "./live.tsx";
 import { startRelay } from "./relay.ts";
@@ -28,7 +28,8 @@ window.addEventListener("hashchange", () => {
 });
 
 const ready =
-  validRelayOrigin(endpoint, location.origin) && window.isSecureContext;
+  validRelayOrigin(endpoint, location.origin, __PIGEON_COMPANION__) &&
+  window.isSecureContext;
 const root = createRoot(document.getElementById("root")!);
 if (ready && invitation !== null) {
   root.render(
@@ -39,8 +40,8 @@ if (ready && invitation !== null) {
         invitation = "";
         return value;
       }}
-      startSession={() => (role, code, notify) =>
-        startRelay(role, code, notify, endpoint)
+      startSession={() => (role, code, notify, name) =>
+        startRelay(role, code, notify, endpoint, name)
       }
     />,
   );

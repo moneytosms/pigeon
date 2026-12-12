@@ -58,7 +58,7 @@ const contracts = new Map([
   ['acp', null],
 ])
 
-function trustedFile(path, provider) {
+export function trustedFile(path, provider) {
   if (!isAbsolute(path) || normalize(path) !== path || basename(path) !== provider ||
       path.length > 4096 || /[\x00-\x1f\x7f]/u.test(path) || realpathSync(path) !== path) return false
   const uid = process.getuid()

@@ -104,7 +104,7 @@ function Welcome({
             </div>
             <small>
               {relayed && "The relay sees network metadata. No agents. "}
-              Up to 30 minutes. This window keeps chat in memory only.
+              Keep both clients connected to renew automatically. Chat stays in memory.
             </small>
           </>
         ) : state.phase === "idle" || review ? (
@@ -289,8 +289,8 @@ function Room({ state, act, busy }: { state: Pair; act: Act; busy: boolean }) {
           <Hash />
           general
         </h1>
-        <small title={new Date(expires).toLocaleString()}>
-          {mins} min left
+        <small title={`Current lease: ${mins} min remaining. Renews while connected.`}>
+          Auto-renewing
         </small>
         <div className="pair-buttons">
           {state.owner && (

@@ -40,7 +40,7 @@ one room member. Keep it private. Do not run a proxy that records headers.
 
 | Service limit | What happens |
 | --- | --- |
-| 8 rooms, up to 30 minutes each | Absolute expiry wins over polling. Service restart drops all rooms. |
+| 8 concurrent rooms | No fixed duration. A detached server room closes when the last approved guest leaves or stops polling. Service restart drops all rooms. |
 | 2 people in a tab room; 10 in a server room, including owner | Pending slots count. Up to 128 admissions over a room's life. |
 | 120 seconds for an invite or pending approval | Rotating a code supersedes the old one. Unapproved requests time out. |
 | 30 seconds without an owner heartbeat | Tab room closes. Server room detaches the owner and rejects new joins until the owner returns. |
@@ -78,13 +78,13 @@ the service, do not assume the other tabs have stopped.
 
 In the [server-room client](../apps/desktop/src/hosted.ts), a pin covers
 both ephemeral P-256 public keys. The host signs an admission binding the
-guest's public keys and member ID to the room, owner and expiry. That is
+guest's public keys and member ID to the room, owner and the fixed session marker. That is
 **not** a signature on every chat message. Each sender and recipient derive
 directional keys from ECDH and HKDF-SHA-256, using a secret salt carried in
 the invite. The salt alone is not a decryption key. The
 [envelope helpers](../apps/desktop/src/room-api.ts) use AES-GCM with a
 fresh random 96-bit IV and 128-bit tag. Associated data binds the protocol,
-room, owner, expiry, sender and recipient. The receiving tab compares an
+room, owner, session marker, sender and recipient. The receiving tab compares an
 authenticated counter with the sender's high-water mark; the service's
 queue cursor alone does not establish freshness.
 
@@ -117,10 +117,10 @@ record raw request/response bodies, tokens or SDP as evidence.
   themselves. Switching to a new identity requires fresh approval.
 - **Integrity:** malformed, oversized, duplicate or wrongly addressed packets
   never appear as genuine text. Changing the ciphertext, recipient, room,
-  author, approval or expiry invalidates the affected message. Replaying
+  author, approval or session marker invalidates the affected message. Replaying
   valid contents under a fresh queue number must not duplicate display.
 - **Lifecycle:** test explicit leave versus end, a failed end request, tab
-  suspension, host crash, backwards clock changes, idle expiry, absolute
+  suspension, host crash, backwards clock changes, idle expiry, lease
   expiry during a pending operation, and a page restored from history.
   Stale asynchronous work must not repopulate a closed room. Verify that
   one tab cannot renew another's lease.

@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url'
 
 const LOOPBACK = '127.0.0.1'
 const ROOT = fileURLToPath(new URL('../apps/desktop/dist-live', import.meta.url))
-const TTL = 1_800_000
 const LEASE = 30_000
 const MAX_INPUT = 70_000
 const routes = {
@@ -62,7 +61,7 @@ function coordinator(relay) {
   }
   function sweep(now) {
     for (const r of rooms.values()) {
-      if (now >= r.expires || (r.mode !== 'server' && now >= r.lease)) {
+      if (r.mode !== 'server' && now >= r.lease) {
         close(r)
         continue
       }
@@ -70,6 +69,8 @@ function coordinator(relay) {
       for (const m of r.members.values()) {
         if (m.member !== r.owner && now >= m.until) remove(r,m)
       }
+      // A detached server room only exists while approved guests are live.
+      if (!r.lease && r.members.size === 1) close(r)
     }
   }
   function add(r, key, status, now) {
@@ -98,7 +99,7 @@ function coordinator(relay) {
         requireThat(relay ? body.mode === 'relay' : ['host','server'].includes(body.mode))
         requireThat(rooms.size < 8,'full')
         const r = {room:id(),mode:body.mode,members:new Map(),seq:0,admissions:0,
-          expires:now + TTL,lease:now + LEASE}
+          expires:0,lease:now + LEASE}
         const owner = add(r,body.key,'approved',now)
         r.owner = owner.member
         rooms.set(r.room,r)
@@ -119,7 +120,7 @@ function coordinator(relay) {
       m.read(now)
       requireThat(Number.isSafeInteger(body.after) && body.after >= 0)
       // The authenticated reader advances the relay cursor. No archive after
-      // the next poll acknowledges these packets, even within the room TTL.
+      // the next poll acknowledges these packets, even while the room is active.
       if (relay) {
         requireThat(body.after <= (m.offered ?? 0))
         m.mail = m.mail.filter(x => x.seq > body.after)
@@ -146,7 +147,9 @@ function coordinator(relay) {
       // Only the local preview may drop the oldest packet. On the relay,
       // return backpressure rather than evicting an unread packet.
       // Up to 8 rooms x 10 members, bounded independently of box count.
-      requireThat(r.seq < 100_000,'full')
+      // Heartbeats are packets too. Do not exhaust a healthy live room after
+      // a few hours; rate limits and bounded recipient queues still apply.
+      requireThat(r.seq < Number.MAX_SAFE_INTEGER,'full')
       let size = to.mail.reduce((n,p)=>n+p.box.length,body.box.length)
       if (relay) requireThat(size <= 1_048_576 && to.mail.length < 64,'full')
       while (size > 1_048_576) size -= to.mail.shift().box.length

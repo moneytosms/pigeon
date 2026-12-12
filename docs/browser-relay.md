@@ -4,10 +4,30 @@ The person who starts the room keeps its keys and approves guests in their
 browser. Everyone makes outbound requests to a shared relay. No participant
 has to publish their computer, run a server or own a domain.
 
-This is a **human-only development preview**, not a deployed chat service.
+This is a development preview, not a deployed chat service.
 The app distributor supplies static files. A separate operator supplies the
 relay. The local exercise below runs both roles on one computer to test
 their separation. No public endpoint ships with Pigeon.
+
+## Chat without an agent
+
+For a separate, strictly human-only local room run `pnpm room:live`.
+Choose **Tab room** for a two-person direct channel that ends when the
+host disconnects, or **Server room** for a group that can stay after the
+owner leaves. In the latter, the service must be running and at least one
+approved guest must keep polling. **End room** closes it for everyone.
+Neither mode loads agent routes. [Local setup and limits](live-room-preview.md).
+
+No provider, agent login, companion process or API key is required to talk
+to people. The static browser build below cannot run a local provider.
+Choose a display name, create a room and pass the one-time invitation
+privately. Check identity pins: a familiar display name alone does not
+authenticate your friend.
+
+On a companion-enabled build, **Human chat only on this device** keeps
+your own agent out of the conversation. **Pause pigeon** stops new local
+requests without ending the room. These device controls are not a promise
+about what someone else does with a message after receiving it.
 
 ## Try it on one computer
 
@@ -76,8 +96,18 @@ delivery receipt or room recovery after a restart.
 Keep the host tab awake. Closing it, losing connectivity or browser sleep
 ends forwarding. Guests independently require a fresh encrypted response
 from the host and close their chat after the 20-second client lease lapses.
-The relay also expires a room after 30 seconds without a host check-in. Rooms last at most 30 minutes and allow up to ten people
-including the host. Start a fresh room with fresh invites if access is lost.
+There is no fixed session duration. End the room when you are done.
+The relay drops the room after 30 seconds without a valid host poll.
+Single-use invites rotate every two minutes while awaiting a new guest;
+this does not disconnect approved members. A room supports ten people
+including the host. After 127 guest admissions (including rejected requests),
+existing participants can continue but new guests need a fresh room.
+Start a fresh room with fresh invites if access is lost.
+
+Upgrade the app and relay together. The relay uses `expires: 0` as a stable
+value bound into signatures and encryption, not a renewable wall-clock date.
+The app rejects a mismatched relay rather than silently accepting an old cap.
+Local preview modes also rely on renewable leases, not a session timer.
 
 ## Before any cross-network trial
 

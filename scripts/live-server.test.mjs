@@ -144,3 +144,21 @@ test('bounded rolling mailbox, per-sender rate and cursor; expired invite reject
   await join(stale,403)
   await call('poll',pending,guest,403)
 })
+
+test('local modes outlive 30 minutes, then relinquish idle slots and credentials',async t=>{
+  const {create,join,approve,call,tick}=await fixture(t)
+  for (const mode of ['host','server']) {
+    const owner=await create(mode), guest=await join(owner)
+    await approve(owner,guest)
+    for(let i=0;i<100;i++) {
+      tick(20_000)
+      assert.equal((await call('poll',pending,owner)).expires,0)
+      await call('poll',pending,guest)
+    }
+    await call('send',{to:owner.member,box:random()},guest)
+    assert.equal((await call('poll',pending,owner)).messages.length,1)
+    tick(120_000)
+    await call('poll',pending,owner,403)
+    await call('poll',pending,guest,403)
+  }
+})

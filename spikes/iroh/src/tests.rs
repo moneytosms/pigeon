@@ -367,9 +367,19 @@ async fn relay_pair() {
     );
     assert_eq!(b.send("Reply\nരണ്ട്").await, Ok(Delivery::Delivered));
     assert_eq!(read(&mut a).await, "Reply\nരണ്ട്");
+    let initial = a.expires_at();
+    for elapsed in [930, 1860] {
+        OFFSET.set(elapsed);
+        assert_eq!(b.send("renewed via relay").await, Ok(Delivery::Delivered));
+        assert_eq!(read(&mut a).await, "renewed via relay");
+        assert_eq!(a.expires_at(), b.expires_at());
+        assert!(a.expires_at() > initial);
+    }
+    assert!(now().unwrap() > initial);
     a.revoke().unwrap();
     assert_eq!(a.send("after revoke").await, Err(Error::Closed));
     tokio::join!(a.close(), b.close());
+    OFFSET.set(0);
     #[cfg(unix)]
     {
         // Native code and terminal handoffs use exactly the same signed bytes.
@@ -434,4 +444,47 @@ async fn relay_pair() {
         assert!(!path.exists());
     }
     server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "two disposable local endpoints with accelerated wall clock"]
+async fn rolling_pair() {
+    let (mut owner, mut guest) = pair().await;
+    let first = owner.expires_at();
+    for i in 1..=4 {
+        OFFSET.set(i * 930);
+        let previous = guest.expires_at();
+        if i == 1 {
+            // Idle terminal or desktop: a pending receive renews without a keystroke.
+            assert!(
+                timeout(Duration::from_millis(800), guest.receive())
+                    .await
+                    .is_err()
+            );
+            assert!(guest.expires_at() > previous);
+        }
+        if i == 2 {
+            owner.drop_ack.store(true, Ordering::SeqCst);
+            assert!(guest.send("not committed").await.is_err());
+            assert_eq!(guest.pending(), Ok(0));
+            assert_eq!(guest.expires_at(), previous);
+            assert!(owner.expires_at() > previous);
+        }
+        assert_eq!(guest.send("next interval").await, Ok(Delivery::Delivered));
+        assert_eq!(read(&mut owner).await, "next interval");
+        assert_eq!(guest.expires_at(), owner.expires_at());
+        assert!(
+            guest.expires_at() > previous && guest.expires_at() <= now().unwrap() + SESSION_SECS
+        );
+        assert_eq!(owner.send("still here").await, Ok(Delivery::Delivered));
+        assert_eq!(read(&mut guest).await, "still here");
+    }
+    assert!(now().unwrap() > first);
+    owner.revoke().unwrap();
+    assert_eq!(owner.pending(), Err(Error::Closed));
+    OFFSET.set(4 * 930 + SESSION_SECS + 2);
+    assert_eq!(guest.send("late").await, Err(Error::Expired));
+    OFFSET.set(0);
+    owner.close().await;
+    guest.close().await;
 }

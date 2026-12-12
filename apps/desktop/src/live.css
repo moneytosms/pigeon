@@ -64,3 +64,68 @@
     flex: auto;
   }
 }
+.relay .ask-pigeon,
+.relay .pigeon-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.relay .ask-pigeon select,
+.relay .pigeon-request :is(input, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: inherit;
+  font: inherit;
+  padding: 8px;
+  border-radius: 8px;
+}
+.relay .pigeon-request {
+  margin-top: 10px;
+  padding: 12px;
+  background: var(--sidebar);
+  border-radius: 12px;
+  border-inline-start: 3px solid var(--accent);
+}
+.relay .pigeon-request :is(p, input, textarea) {
+  width: 100%;
+  margin: 0;
+}
+.relay .pigeon-request p {
+  font-size: 14px;
+}
+.relay .pigeon-tag {
+  font-style: normal;
+  color: var(--accent);
+}
+.relay .pigeon-mode,
+.relay .pigeon-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 16px;
+}
+.relay .pair-intro .pigeon-switch {
+  justify-content: flex-start;
+  padding-inline: 0;
+}
+.relay .pair-intro .pigeon-switch input {
+  width: auto;
+  margin: 0;
+}
+.relay .pigeon-request .pigeon-switch input {
+  width: auto;
+}
+.relay .pigeon-counts {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.relay .pigeon-counts small {
+  grid-column: 1 / -1;
+}

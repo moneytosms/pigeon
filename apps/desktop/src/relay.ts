@@ -2,6 +2,7 @@
 // All pairs include the owner. Guests cannot continue through a stale roster
 // when the owner leaves; no guest has another guest's channel key.
 import { identity, peerKeys, signature } from "./browser-identity.ts";
+import { BadPacket, check, chatProtocol, nameOk, roster, type Contact } from "./relay-chat.ts";
 import { bodyOk } from "./message.ts";
 import { RelayRefusal, from64, open, randomKey, relayRequest, seal, to64, type Box, type Member } from "./room-api.ts";
 import type { HostedState, HostedSession } from "./hosted.ts";
@@ -10,33 +11,32 @@ const utf8 = new TextEncoder();
 const lease = 20_000;
 const interval = 6_000;
 const pendingTTL = 120_000;
-const ttl = 1_800_000;
+const hostLease = 30_000;
 const stamp = () => ({ tick: performance.now(), wall: Date.now() });
 type Stamp = ReturnType<typeof stamp>;
 const age = (s: Stamp) => Math.max(performance.now() - s.tick, Date.now() - s.wall);
 type Peer = Member & {
-  pin: string; incoming: string; outgoing: string; seen: number;
+  contact: Contact; rosterSent?: string; pin: string; incoming: string; outgoing: string; seen: number;
   // Only local approval, not a relay's "approved" field, sets this.
   granted: boolean; active: boolean; lastPulse?: Stamp;
 };
-class BadPacket extends Error {}
-function check(value: unknown): asserts value {
-  if (!value) throw new BadPacket("Relay room verification failed");
-}
 const blank = (phase: HostedState["phase"]): HostedState => ({
   phase, pin: "", code: "", review: null, count: 0, messages: [], expires: null, sending: false,
 });
 
 export async function startRelay(
-  role: "host" | "guest", code: string, notify: (s: HostedState) => void, relayOrigin: string,
+  role: "host" | "guest", code: string, notify: (s: HostedState) => void, relayOrigin: string, displayName?: string,
 ): Promise<HostedSession> {
   const request = relayRequest(relayOrigin);
   const host = role === "host";
-  check(host ? code === "" : /^relay01(?:\.[\w-]{43}){4}$/.test(code));
+  check(host ? code === "" : /^relay02(?:\.[\w-]{43}){4}$/.test(code));
   const [, target, invitation, expected, salt] = code.split(".");
   if (!host) for (const s of [target, invitation, expected, salt]) check(from64(s).length === 32);
   const local = await identity();
   const self = await peerKeys(local.key);
+  const name = displayName?.trim().normalize("NFC") || (host ? "Host" : "Guest " + self.pin.slice(0, 10));
+  check(nameOk(name));
+  const me: Contact = { key: local.key, id: self.fingerprint, sign: self.sign, name };
   const started = stamp();
   const creds = host
     ? await request("create", { mode: "relay", key: local.key })
@@ -49,23 +49,24 @@ export async function startRelay(
     try {
       const root = await peerKeys(ownerKey);
       check(host || (room === target && owner !== member && root.fingerprint === expected));
-      // Allow clock skew but never let a reply extend our own hard deadline.
-      check(expires > Date.now() && expires <= started.wall + ttl + 60_000);
+      check(expires === 0);
       return root;
     } catch {
       await release();
       throw Error("Room setup failed");
     }
   })();
-  const maxAge = Math.min(ttl, expires - started.wall);
+  let hostCheckIn = started;
   const context = (...xs: string[]) =>
-    JSON.stringify(["pigeon/relay/1", relayOrigin, room, owner, expires, ...xs]);
+    JSON.stringify(["pigeon/relay/2", relayOrigin, room, owner, expires, ...xs]);
+  const chat = chatProtocol(context, me, local.sign);
+  let directory: Contact[] = [me];
   const proof = (id: string, key: string) => utf8.encode(context("grant", id, key));
   let secret = host ? randomKey() : salt;
-  const encode = (invite: string) => ["relay01", room, invite, root.fingerprint, secret].join(".");
+  const encode = (invite: string) => ["relay02", room, invite, root.fingerprint, secret].join(".");
   const state: HostedState = {
     ...blank("waiting"), pin: self.pin, code: "invite" in creds ? encode(creds.invite) : "",
-    expires: Math.floor((started.wall + maxAge) / 1000),
+    expires: null,
   };
   const controller = new AbortController();
   const { signal } = controller;
@@ -82,7 +83,7 @@ export async function startRelay(
   let timer: ReturnType<typeof setTimeout>;
   const watchdog = setInterval(() => { if (!valid()) void stop("closed"); }, 500);
   function valid() {
-    return !signal.aborted && age(started) < maxAge &&
+    return !signal.aborted && (!host || age(hostCheckIn) < hostLease) &&
       (host || (fresh ? age(fresh) < lease : age(started) < pendingTTL)) &&
       (!challenge || age(challenge.issued) < lease);
   }
@@ -91,9 +92,12 @@ export async function startRelay(
   function publish() {
     live();
     state.review = host ? pending?.member ?? null : checked ? null : owner;
-    if (host) state.count = 1 + active().length;
+    if (host) directory = [me, ...active().map(p => p.contact)];
+    state.selfId = me.id;
+    state.members = directory.map(({ id, name }) => ({ id, name }));
+    state.count = directory.length;
     state.phase = state.review ? "verify" : active().length ? "open" : "waiting";
-    notify({ ...state, messages: [...state.messages] });
+    notify({ ...state, messages: state.messages.map(m => ({ ...m })) });
   }
   async function stop(phase: "closed" | "blocked") {
     if (signal.aborted) return;
@@ -116,9 +120,9 @@ export async function startRelay(
     queue = result.catch(() => { if (!signal.aborted) void stop("blocked"); });
     return result;
   }
-  function append(body: string, sender: string, mine = false) {
+  function append(message: HostedState["messages"][number]) {
     live();
-    state.messages = [...state.messages.slice(-39), { body, sender, mine, delivered: !mine }];
+    state.messages = [...state.messages.slice(-39), message];
   }
   async function bind(m: Member): Promise<Peer> {
     const remote = await peerKeys(m.key);
@@ -132,7 +136,7 @@ export async function startRelay(
       );
       return to64(new Uint8Array(raw));
     }
-    return { ...m, pin: remote.pin, incoming: await derive(m.member, member),
+    return { ...m, contact: { key: m.key, name: "", id: remote.fingerprint, sign: remote.sign }, pin: remote.pin, incoming: await derive(m.member, member),
       outgoing: await derive(member, m.member), seen: 0, active: false, granted: false };
   }
   async function transmit(peer: Peer, kind: string, ...data: (string | number)[]) {
@@ -168,7 +172,22 @@ export async function startRelay(
   }
   async function pulse(peer: Peer) {
     challenge = { nonce: randomKey(), issued: stamp() };
-    await transmit(peer, "challenge", challenge.nonce);
+    await transmit(peer, "challenge", challenge.nonce, name);
+  }
+  // Deliver the authenticated directory before forwarding a new member's
+  // first message. Guests never rely on relay-supplied names or counts.
+  function current() {
+    return host ? [me, ...active().map(p => p.contact)] : directory;
+  }
+  function list() {
+    return JSON.stringify(current().map(c => [c.key, c.name]));
+  }
+  async function syncRoster() {
+    if (!host) return;
+    const snapshot = list();
+    for (const peer of active()) if (peer.rosterSent !== snapshot) {
+      if (await route(peer, "members", snapshot)) peer.rosterSent = snapshot;
+    }
   }
   async function receive(packet: Box) {
     const peer = peers.get(packet.from);
@@ -192,32 +211,39 @@ export async function startRelay(
       peer.granted = true;
       await pulse(peer);
     } else if (kind === "challenge") {
-      check(host && row.length === 3 && /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value));
+      check(host && nameOk(extra) && /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value));
+      check(!peer.active || peer.contact.name === extra);
+      check(!active().some(p => p !== peer && p.contact.id === peer.contact.id));
+      peer.contact.name = extra;
       peer.active = true;
       peer.lastPulse = stamp();
-      await route(peer, "alive", value, 1 + active().length);
+      const snapshot = list();
+      if (await route(peer, "alive", value, snapshot)) peer.rosterSent = snapshot;
+      await syncRoster();
     } else if (kind === "alive") {
-      check(!host && challenge && challenge.nonce === value && peer.granted);
-      check(Number.isInteger(extra) && extra >= 2 && extra <= 10);
+      check(!host && challenge && challenge.nonce === value && peer.granted && typeof extra === "string");
+      directory = await roster(extra, me, root.fingerprint, directory);
       // Measure from creation, NOT receipt. Delayed responses can't extend a lease.
       fresh = challenge.issued;
       challenge = undefined;
       peer.active = true;
-      state.count = extra;
+    } else if (kind === "members") {
+      check(!host && peer.active && row.length === 3);
+      directory = await roster(value, me, root.fingerprint, directory);
     } else {
-      check(kind === "chat" && peer.active && bodyOk(value));
+      check(kind === "chat" && peer.active && row.length === 3);
+      const message = await chat.read(value, current(), state.messages, host ? peer.contact.id : undefined);
+      if (!message) return;
+      append(message);
       if (host) {
-        check(row.length === 3);
-        const sender = "Guest " + peer.pin.slice(0, 10);
-        append(value, sender);
-        for (const other of active()) if (other !== peer) await route(other, "chat", value, sender);
-      } else {
-        check(typeof extra === "string" && /^(Host|Guest [0-9a-f]{10})$/.test(extra));
-        append(value, extra);
+        for (const other of active()) if (other !== peer) await route(other, "chat", value);
       }
     }
   }
   async function rotate() {
+    // The bounded anti-replay set allows 127 guest identities per room.
+    // Stop advertising invitations when exhausted; existing chats stay live.
+    if (seenIds.size >= 127) { state.code = ""; return; }
     const { invite } = await request("invite", {}, token, signal);
     live();
     secret = randomKey();
@@ -226,12 +252,14 @@ export async function startRelay(
   }
   async function poll() {
     live();
+    const sent = stamp();
     const p = await request("poll", { after: cursor }, token, signal);
     live();
     check(p.mode === "relay" && p.owner === owner && p.expires === expires);
     check(p.members.some(m => m.member === owner && m.status === "approved" && m.key === ownerKey));
     check(p.members.some(m => m.member === member && m.key === local.key && m.status === p.status));
     if (host || fresh) check(p.status === "approved");
+    if (host) hostCheckIn = sent;
     for (const [id, peer] of peers) {
       if (!p.members.some(m => m.member === id)) {
         peers.delete(id);
@@ -285,6 +313,7 @@ export async function startRelay(
         await remove(packet.from);
       }
     }
+    await syncRoster();
     if (!host && fresh && !challenge && age(fresh) >= interval) {
       const peer = peers.get(owner);
       check(peer);
@@ -338,9 +367,13 @@ export async function startRelay(
       }
     },
     deny: () => decide(false),
-    async send(body) {
+    async send(body, options = {}) {
       live();
       check(!busy && state.phase === "open" && bodyOk(body));
+      const { origin = "human", targetId, replyTo } = options;
+      check(origin === "human" ? replyTo === undefined && (targetId === undefined || (targetId !== me.id &&
+        current().some(c => c.id === targetId))) : origin === "pigeon" && targetId === undefined &&
+        typeof replyTo === "string" && state.messages.some(m => m.id === replyTo && m.targetId === me.id));
       busy = true;
       state.sending = true;
       publish();
@@ -348,11 +381,19 @@ export async function startRelay(
         let queued = false;
         await serialize(async () => {
           await poll();
-          for (const peer of active()) {
-            const accepted = host ? await route(peer, "chat", body, "Host") : await route(peer, "chat", body);
+          const text = await chat.create(body, { origin, targetId, replyTo });
+          const message = await chat.read(text, current(), state.messages, me.id);
+          if (!message) return;
+          // For a targeted post the host must queue to the chosen device first.
+          const destination = targetId ?? state.messages.find(m => m.id === replyTo)?.authorId;
+          const routes = active().sort((a, b) =>
+            Number(b.contact.id === destination) - Number(a.contact.id === destination));
+          for (const peer of routes) {
+            const accepted = await route(peer, "chat", text);
+            if (!accepted && peer.contact.id === destination) return;
             if (accepted) queued = true;
           }
-          if (queued) append(body, "You", true);
+          if (queued) append(message);
         });
         // Missing recipients are not a session error. Keep the caller's draft.
         check(queued);

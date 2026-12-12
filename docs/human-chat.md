@@ -64,7 +64,7 @@ or real cross-network test is included.
    attempt. The host cannot erase other people's copies.
 4. Independently verify the full pins and explicitly approve as above.
    Failure or timeout means start over. The two-minute invite, 20-second
-   approval and 30-minute room limits still apply. Both clients must stay
+   approval and identity checks still apply. Both clients must stay
    online to exchange messages; an offline peer can leave a pending send.
    No history is queued at the relay. The signed receipt confirms a write
    to the peer's session store, not a read or restart guarantee. Desktop
@@ -111,7 +111,7 @@ and works with pipes.
 - `/revoke` lets the host invalidate access locally and exit. It cannot
   delete the guest's copy or immediately notify a disconnected guest.
 - Type `/leave` or `/quit` in **both** terminals. Ctrl+C also stops a
-  session. The room lasts at most 30 minutes. Closing drops unconfirmed
+  session. Closing drops unconfirmed
   messages and removes that process's temporary files on normal exit.
 
 This is not a privacy boundary against other processes in the account.
@@ -128,3 +128,20 @@ cargo test --locked --manifest-path spikes/iroh/Cargo.toml --test chat_cli -- --
 
 The second command opts into automated two-process loopback tests. They
 use disposable directories and drive both terminals through pipes.
+
+### Staying connected
+
+There is no fixed session duration for a connected pair. Use updated clients
+on both sides (pair protocol 3). While both clients are running, the guest
+asks the host for another signed 30-minute lease halfway through the current
+one, even during idle chat. No new invite or approval is needed. Only the
+same two approved identities and devices can renew. The host can revoke
+access at any time.
+
+Both outboxes must be settled before renewal. Retry pending messages while
+the peer is online. A lost renewal response can be requested again, but
+a long network interruption, sleep or unresolved queue can exhaust the
+last signed lease. Start a fresh room if that happens. Closing the host
+stops new renewals; an offline guest may retain its view until lease expiry.
+Renewal does not reset capacity guards (50,000 events or 64 MiB of signed
+messages per session, eight unconfirmed sends per peer).

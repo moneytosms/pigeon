@@ -15,11 +15,12 @@ do not use the Tauri bridge, terminal chat or providers.
 | Mode | What runs after the owner leaves | What the server handles |
 | --- | --- | --- |
 | Browser-hosted | The owner's tab needs to stay reachable. If it leaves or its lease expires, the room ends. | Join requests and encrypted connection setup. Actual messages use a WebRTC data channel. |
-| Server-hosted | Previously approved members can keep chatting until the room expires while the service is running. New guests still need approval. | Join requests and a bounded in-memory queue of encrypted messages. The server does not keep plaintext chat history. |
+| Server-hosted | Previously approved members can keep chatting while the service runs and they stay connected. New guests still need approval. | Join requests and a bounded in-memory queue of encrypted messages. The server does not keep plaintext chat history. |
 
 Create a room, copy a fresh one-time invite link or code privately, and compare identity
 pins independently before approving. Keep invite content out of logs and
-public channels. The room expires; ending a room cannot erase a recipient's
+public channels. Invites expire after two minutes, not the conversation. There is no fixed
+session length. Ending a room cannot erase a recipient's
 copies or screenshots. Server-hosted here does not mean offline persistence,
 automatic recovery after restarting the service, or a public service.
 

@@ -63,6 +63,72 @@ pub fn valid_message(body: &str) -> bool {
     true
 }
 
+// A request is only a prompt on an already authenticated pair connection.
+// Only a new, owner-signed, exact-successor roster conveys authority.
+const ROLL: &[u8; 8] = b"PGROLL03";
+impl Scratch {
+    pub(super) fn until(expires: u64, t: u64) -> Result<Instant> {
+        let remaining = expires
+            .checked_sub(t)
+            .filter(|s| (1..=SESSION_SECS).contains(s))
+            .ok_or(Error::Expired)?;
+        Instant::now()
+            .checked_add(Duration::from_secs(remaining))
+            .ok_or(Error::Expired)
+    }
+    fn live_until(&self, t: u64) -> Result<Instant> {
+        if t >= self.expires || Instant::now() >= self.deadline {
+            return Err(Error::Expired);
+        }
+        Ok(self.deadline)
+    }
+    fn advance(&mut self, next: &Roster, t: u64) -> Result<()> {
+        self.live_until(t)?;
+        let deadline = Self::until(next.valid_until(), t)?;
+        self.db.advance_pair(next, t)?;
+        self.expires = next.valid_until();
+        self.deadline = deadline;
+        Ok(())
+    }
+    fn answer(
+        &mut self,
+        room: Room,
+        peer: Peer,
+        key: &SigningKey,
+        request: &[u8],
+    ) -> Result<Vec<u8>> {
+        let t = now()?;
+        self.live_until(t)?;
+        let current = self.db.roster(room.room_id, t)?;
+        if key.verifying_key().to_bytes() != room.owner_key
+            || current.room().epoch != room.epoch
+            || !current
+                .members()
+                .iter()
+                .any(|m| m.member == peer.member && m.device == peer.endpoint)
+        {
+            return Err(Error::Denied);
+        }
+        let rev = u64::from_be_bytes(request.try_into().map_err(|_| Error::Invalid)?);
+        let response = if rev == current.revision()
+            && self.expires - t <= SESSION_SECS / 2
+            && self.db.pending(room.room_id, peer.member, 1, t)?.is_empty()
+        {
+            let next = current.roll_pair(key, t)?;
+            self.advance(&next, t)?;
+            next
+        } else if rev == current.revision() || rev.checked_add(1) == Some(current.revision()) {
+            // Lost response, clock skew or unsettled owner outbox.
+            current
+        } else {
+            return Err(Error::Denied);
+        };
+        let mut bytes = response.valid_until().to_be_bytes().to_vec();
+        bytes.extend(response.encode());
+        Ok(bytes)
+    }
+}
+
 struct Inbox {
     data: Shared,
     local: Id,
@@ -76,16 +142,16 @@ struct Inbox {
 }
 
 impl Inbox {
-    async fn run(mut self, ep: Endpoint, until: Instant) {
+    async fn run(mut self, ep: Endpoint) {
         // One handler at a time. A failed handshake or a stalled reader
         // releases the slot; an expired room permanently closes the endpoint.
-        while Instant::now() < until && now().is_ok_and(|t| t < self.room.expires_at) {
+        while let Ok(until) = self.data.lock().and_then(|d| d.live_until(now()?)) {
             let result = timeout_at(until, async {
                 let (conn, _) = accept(&ep, CHAT).await?;
                 bounded(IO, self.handle(&ep, conn)).await
             })
             .await;
-            if matches!(result, Err(_) | Ok(Err(Error::Closed))) {
+            if matches!(result, Ok(Err(Error::Closed))) {
                 break;
             }
             if result.is_ok_and(|r| r.is_err()) {
@@ -107,9 +173,10 @@ impl Inbox {
         };
         let attempt = self.gate.begin(remote).map_err(|_| Error::Full)?;
         let roster = self.data.lock()?.db.roster(self.room.room_id, now()?)?;
+        let active = roster.room();
         let permit = attempt
             .admit(&link, now()?, |_| {
-                view(&roster, &self.room, self.local, self.peer.member)
+                view(&roster, &active, self.local, self.peer.member)
             })
             .map_err(|_| Error::Denied)?;
         let (mut send, mut recv) = conn.accept_bi().await.map_err(|_| Error::Offline)?;
@@ -117,9 +184,32 @@ impl Inbox {
             .read_to_end(MAX_FRAME)
             .await
             .map_err(|_| Error::Invalid)?;
+        if let Some(request) = bytes.strip_prefix(ROLL) {
+            let response = permit
+                .accept_with(&bytes, |_| {
+                    self.data
+                        .lock()?
+                        .answer(self.room, self.peer, &self.key, request)
+                })
+                .map_err(|_| Error::Timeout)??;
+            #[cfg(test)]
+            if self
+                .drop_ack
+                .swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
+                conn.close(0u32.into(), b"");
+                return Ok(());
+            }
+            send.write_all(&response)
+                .await
+                .map_err(|_| Error::Offline)?;
+            send.finish().map_err(|_| Error::Offline)?;
+            conn.closed().await;
+            return Ok(());
+        }
         let event = link
             .receive(&bytes, now()?, |_| {
-                view(&roster, &self.room, self.local, self.peer.member)
+                view(&roster, &active, self.local, self.peer.member)
             })
             .map_err(|_| Error::Denied)?;
         let e = event.event();
@@ -168,7 +258,6 @@ pub struct Chat {
     incoming: mpsc::Receiver<String>,
     task: JoinHandle<()>,
     seq: u64,
-    deadline: Instant,
     closed: bool,
     #[cfg(test)]
     pub(super) drop_ack: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -184,7 +273,7 @@ impl Chat {
         if !(1..=SESSION_SECS).contains(&seconds) {
             return Err(Error::Expired);
         }
-        let deadline = Instant::now() + Duration::from_secs(seconds);
+
         let (messages, incoming) = mpsc::channel(INBOX);
         #[cfg(test)]
         let drop_ack = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -200,7 +289,7 @@ impl Chat {
             #[cfg(test)]
             drop_ack: drop_ack.clone(),
         };
-        let task = tokio::spawn(inbox.run(device.ep.clone(), deadline));
+        let task = tokio::spawn(inbox.run(device.ep.clone()));
         Ok(Self {
             device,
             peer,
@@ -209,7 +298,6 @@ impl Chat {
             incoming,
             task,
             seq: 0,
-            deadline,
             closed: false,
             #[cfg(test)]
             drop_ack,
@@ -227,24 +315,72 @@ impl Chat {
         self.device.ep.route.is_some()
     }
     pub fn expires_at(&self) -> u64 {
-        self.room.expires_at
+        self.data.lock().map_or(0, |d| d.expires)
     }
     fn live(&self) -> Result<()> {
-        if now()? >= self.expires_at() || Instant::now() >= self.deadline {
-            return Err(Error::Expired);
-        }
+        self.data.lock()?.live_until(now()?)?;
         if self.closed || self.task.is_finished() {
             return Err(Error::Closed);
         }
         Ok(())
     }
+    // Only the guest actor originates renewals. Its single &mut reference
+    // serializes requests with enqueue. Cancellation during a lost response
+    // always retries the same revision before the next guest send.
+    async fn refresh(&mut self) -> Result<()> {
+        self.live()?;
+        if self.device.member == self.room.owner_id
+            || self.expires_at().saturating_sub(now()?) > SESSION_SECS / 2
+            || self.pending()? != 0
+        {
+            return Ok(());
+        }
+        let old = self.data.lock()?.db.roster(self.room.room_id, now()?)?;
+        let bytes = bounded(IO, async {
+            let conn = self.peer.dial(&self.device.ep, CHAT).await?;
+            let (mut tx, mut rx) = conn.open_bi().await.map_err(|_| Error::Offline)?;
+            let mut request = ROLL.to_vec();
+            request.extend(old.revision().to_be_bytes());
+            tx.write_all(&request).await.map_err(|_| Error::Offline)?;
+            tx.finish().map_err(|_| Error::Offline)?;
+            let bytes = rx.read_to_end(2048).await.map_err(|_| Error::Offline)?;
+            conn.close(0u32.into(), b"");
+            Ok(bytes)
+        })
+        .await?;
+        self.live()?;
+        let (expires, encoded) = bytes.split_first_chunk::<8>().ok_or(Error::Invalid)?;
+        let t = now()?;
+        let next = Roster::decode(
+            encoded,
+            Room {
+                expires_at: u64::from_be_bytes(*expires),
+                ..self.room
+            },
+            t,
+        )?;
+        if next.encode() != old.encode() {
+            self.data.lock()?.advance(&next, t)?;
+        }
+        Ok(())
+    }
     pub async fn receive(&mut self) -> Result<String> {
-        self.live()?;
-        let next = timeout_at(self.deadline, self.incoming.recv())
+        loop {
+            self.live()?;
+            // A temporarily unreachable owner is not proof of renewal.
+            // Keep receiving until the previously signed deadline, then stop.
+            let _ = self.refresh().await;
+            let end = self.data.lock()?.live_until(now()?)?;
+            if let Ok(next) = timeout_at(
+                end.min(Instant::now() + Duration::from_secs(15)),
+                self.incoming.recv(),
+            )
             .await
-            .map_err(|_| Error::Expired)?;
-        self.live()?;
-        next.ok_or(Error::Closed)
+            {
+                self.live()?;
+                return next.ok_or(Error::Closed);
+            }
+        }
     }
     pub fn pending(&self) -> Result<usize> {
         self.live()?;
@@ -260,48 +396,44 @@ impl Chat {
         if !valid_message(body) {
             return Err(Error::Invalid);
         }
+        self.refresh().await?;
         let waiting = self.pending()?;
         if waiting >= OUTBOX {
             return Err(Error::Full);
         }
         let room = self.room.room_id;
-        let roster = self.data.lock()?.db.roster(room, now()?)?;
-        let lease = roster.lease(self.device.member).ok_or(Error::Denied)?;
-        let lamport = self
-            .data
-            .lock()?
-            .db
-            .recent(room, CHANNEL, 1, now()?)?
-            .last()
-            .map_or(1, |m| m.lamport.saturating_add(1));
-        if lamport > 50_000 {
-            return Err(Error::Full);
-        }
-        let event = Event {
-            room_id: room,
-            channel_id: CHANNEL,
-            author_id: self.device.member,
-            device: self.device.device(),
-            event_id: random()?,
-            author_seq: self.seq + 1,
-            lamport,
-            epoch: self.room.epoch,
-            created_at: now()?,
-            body: body.to_owned(),
-            reply_to: None,
-        };
-        let signed = self
-            .room
-            .seal(lease, &self.device.key, event, now()?)
-            .map_err(|_| Error::Denied)?;
-        if self
-            .data
-            .lock()?
-            .db
-            .enqueue(&signed, &[self.peer.member], now()?)?
-            != Receipt::Inserted
         {
-            return Err(Error::Storage);
+            let mut data = self.data.lock()?;
+            let roster = data.db.roster(room, now()?)?;
+            let lease = roster.lease(self.device.member).ok_or(Error::Denied)?;
+            let lamport = data
+                .db
+                .recent(room, CHANNEL, 1, now()?)?
+                .last()
+                .map_or(1, |m| m.lamport.saturating_add(1));
+            if lamport > 50_000 {
+                return Err(Error::Full);
+            }
+            let event = Event {
+                room_id: room,
+                channel_id: CHANNEL,
+                author_id: self.device.member,
+                device: self.device.device(),
+                event_id: random()?,
+                author_seq: self.seq + 1,
+                lamport,
+                epoch: self.room.epoch,
+                created_at: now()?,
+                body: body.to_owned(),
+                reply_to: None,
+            };
+            let signed = roster
+                .room()
+                .seal(lease, &self.device.key, event, now()?)
+                .map_err(|_| Error::Denied)?;
+            if data.db.enqueue(&signed, &[self.peer.member], now()?)? != Receipt::Inserted {
+                return Err(Error::Storage);
+            }
         }
         self.seq += 1;
         if waiting > 0 {
@@ -318,7 +450,11 @@ impl Chat {
     /// One invocation has an overall deadline, even if all eight rows are due.
     pub async fn retry(&mut self) -> Result<usize> {
         self.live()?;
-        let until = self.deadline.min(Instant::now() + RETRY_BUDGET);
+        let until = self
+            .data
+            .lock()?
+            .live_until(now()?)?
+            .min(Instant::now() + RETRY_BUDGET);
         let mut settled = 0;
         while settled < OUTBOX && Instant::now() < until {
             self.live()?;
@@ -370,8 +506,9 @@ impl Chat {
         // Do not rely on admission at enqueue time or before an awaited dial.
         self.live()?;
         let roster = self.data.lock()?.db.roster(self.room.room_id, now()?)?;
+        let active = roster.room();
         link.outbound(wire, now()?, |_| {
-            view(&roster, &self.room, self.device.member, self.peer.member)
+            view(&roster, &active, self.device.member, self.peer.member)
         })
         .map_err(|_| Error::Denied)?;
         send.write_all(wire).await.map_err(|_| Error::Offline)?;
@@ -397,9 +534,15 @@ impl Chat {
         if self.device.member != self.room.owner_id {
             return Err(Error::Denied);
         }
-        let roster = self.data.lock()?.db.roster(self.room.room_id, now()?)?;
-        let reduced = roster.revoke(self.peer.member, &self.device.key, now()?)?;
-        self.data.lock()?.db.install_roster(&reduced, now()?)?;
+        {
+            // Serialise revocation with a concurrent request for renewal.
+            let mut data = self.data.lock()?;
+            let t = now()?;
+            data.live_until(t)?;
+            let roster = data.db.roster(self.room.room_id, t)?;
+            let reduced = roster.revoke(self.peer.member, &self.device.key, t)?;
+            data.db.install_roster(&reduced, t)?;
+        }
         self.closed = true;
         self.task.abort();
         Ok(())
@@ -415,6 +558,6 @@ impl Chat {
 #[cfg(test)]
 impl Chat {
     pub(super) fn expire_for_test(&mut self) {
-        self.deadline = Instant::now();
+        self.data.lock().unwrap().deadline = Instant::now();
     }
 }

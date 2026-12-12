@@ -37,7 +37,7 @@ run_cases() {
 }
 
 run_cases processes approved_retry_and_revoke refused_before_roster
-run_cases lib tests::local_burst tests::interrupted_receipt tests::offline_queue \
+run_cases lib tests::local_burst tests::rolling_pair tests::interrupted_receipt tests::offline_queue \
   tests::decline_and_pin tests::interrupted_join tests::code_pair tests::relay_pair
 cargo test --locked --manifest-path "$manifest" --lib -- --exact pair::code_requires_live_invite_and_owner_pin tests::paired_text_limits tests::relay_origin_boundaries
 cargo test --locked --manifest-path "$manifest" --bin chat

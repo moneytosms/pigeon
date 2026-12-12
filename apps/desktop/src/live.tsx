@@ -9,11 +9,16 @@ import {
   Plus,
 } from "lucide-react";
 import { Carrier } from "./carrier.tsx";
+import { usePigeonMentions } from "./pigeon-mentions.tsx";
 import { useEmoji } from "./emoji.tsx";
 import { bodyOk } from "./message.ts";
 import "./style.css";
 import "./paired.css";
 import "./live.css";
+import { PigeonRequest, companion } from "./pigeon-request.tsx";
+import type { Address } from "./hosted.ts";
+type Member = { id: string; name: string };
+type SendMessage = (body: string, address?: Address) => Promise<boolean>;
 
 type Mode = "Tab room" | "Server room" | "Relay room";
 type Role = "host" | "guest";
@@ -24,17 +29,22 @@ type State = {
   expires: number | null;
   count?: number;
   review?: string | null;
-  messages: {
+  selfId?: string;
+  members?: Member[];
+  messages: (Address & {
+    id?: string;
+    authorId?: string;
+    createdAt?: number;
     mine: boolean;
     body: string;
     delivered: boolean;
     sender?: string;
-  }[];
+  })[];
   sending: boolean;
 };
 type Session = {
   verify: (pin: string) => void;
-  send: (body: string) => void | Promise<void>;
+  send: (body: string, address?: Address) => void | Promise<void>;
   close: () => void | Promise<void>;
   deny?: () => void | Promise<void>;
   end?: () => void | Promise<void>;
@@ -69,7 +79,7 @@ function Secret({
 }
 
 export function inviteMode(value: string): Mode | null {
-  if (/^relay01(?:\.[\w-]{43}){4}$/.test(value)) return "Relay room";
+  if (/^relay02(?:\.[\w-]{43}){4}$/.test(value)) return "Relay room";
   if (/^[\w-]{43}(?:\.[\w-]{43}){2}$/.test(value)) return "Tab room";
   if (/^pigeon1(?:\.[\w-]{43}){4}$/.test(value)) return "Server room";
   return null;
@@ -158,27 +168,92 @@ function Check({
 function Compose({
   disabled,
   send,
+  members,
 }: {
   disabled: boolean;
-  send: (s: string) => Promise<boolean>;
+  send: SendMessage;
+  members?: Member[];
 }) {
+  const [target, pick] = useState("");
   const [draft, set] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
   const emoji = useEmoji(field, draft, set);
-  const ready = !disabled && bodyOk(draft);
+  const caret = useRef<number | null>(null);
+  const mention = usePigeonMentions(
+    disabled ? undefined : members,
+    draft,
+    (id, body, cursor) => {
+      pick(id);
+      set(body);
+      caret.current = cursor;
+    },
+  );
+  useLayoutEffect(() => {
+    if (caret.current === null) return;
+    field.current?.focus();
+    field.current?.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
+  }, [draft]);
+  function closeSuggestions() {
+    emoji.close();
+    mention.close();
+  }
+  const missing = !!target && !members?.some((m) => m.id === target);
+  const tooLong = !!target && new TextEncoder().encode(draft).length > 1000;
+  const ready = !disabled && !missing && !tooLong && bodyOk(draft);
   async function submit() {
     if (!ready) return;
-    if (await send(draft)) set((s) => (s === draft ? "" : s));
+    if (await send(draft, target ? { targetId: target } : undefined)) {
+      set((s) => (s === draft ? "" : s));
+      pick("");
+    }
     field.current?.focus();
   }
   return (
     <div className="pair-compose">
+      {members && (
+        <div className="ask-pigeon">
+          <select
+            aria-label="Ask a pigeon"
+            value={target}
+            disabled={disabled}
+            onChange={(e) => {
+              pick(e.target.value);
+              field.current?.focus();
+            }}
+          >
+            <option value="">@ Ask a pigeon</option>
+            {missing && (
+              <option disabled value={target}>
+                Member left
+              </option>
+            )}
+            {members.map((m) => (
+              <option key={m.id} value={m.id}>
+                @{m.name}
+                {members.some((x) => x.name === m.name && x.id !== m.id)
+                  ? " · " + m.id.slice(0, 8)
+                  : ""}
+              </option>
+            ))}
+          </select>
+          <small>
+            {missing
+              ? "Choose another person or clear the request."
+              : tooLong
+                ? "Questions can be up to 1,000 UTF-8 bytes."
+                : target
+                  ? "Visible to everyone · Owner approval required"
+                  : "Type @ to ask a teammate’s agent"}
+          </small>
+        </div>
+      )}
       {draft.trim() && !bodyOk(draft) && (
         <small role="alert">
           Use up to 16 lines and 4,096 UTF-8 bytes without control characters.
         </small>
       )}
-      {emoji.menu}
+      {mention.menu || emoji.menu}
       <div className="pair-entry">
         <textarea
           aria-label="Message #general"
@@ -190,15 +265,21 @@ function Compose({
           autoComplete="off"
           spellCheck={false}
           aria-autocomplete="list"
-          aria-controls={emoji.controls}
-          aria-activedescendant={emoji.selected}
-          onBlur={emoji.close}
-          onClick={emoji.close}
+          aria-controls={mention.controls ?? emoji.controls}
+          aria-activedescendant={mention.selected ?? emoji.selected}
+          onBlur={closeSuggestions}
+          onClick={closeSuggestions}
           onChange={(e) => {
+            mention.change(e);
             if (!emoji.change(e)) set(e.target.value.replace(/\r\n?/g, "\n"));
           }}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229 || emoji.key(e))
+            if (
+              e.nativeEvent.isComposing ||
+              e.keyCode === 229 ||
+              mention.key(e) ||
+              emoji.key(e)
+            )
               return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -229,16 +310,31 @@ function Messages({
   owner,
   server,
   relay,
+  send,
+  paused,
 }: {
+  paused: boolean;
+  send: SendMessage;
   state: State;
   owner: boolean;
   server: boolean;
   relay: boolean;
 }) {
   const log = useRef<HTMLDivElement>(null);
+  // A capability cannot outlive this room; pausing also unmounts all active drafts.
+  const [activation, remember] = useState("");
+  useLayoutEffect(() => {
+    if (paused) remember("");
+  }, [paused]);
   const sticky = useRef(true);
   const [unread, notify] = useState(false);
   const last = state.messages.at(-1);
+  const roster = new Map(state.members?.map((m) => [m.id, m.name]));
+  const duplicate = (id?: string) =>
+    id && state.members?.some((m) => m.id !== id && m.name === roster.get(id));
+  const answered = new Set(
+    state.messages.filter((m) => m.origin === "pigeon").map((m) => m.replyTo),
+  );
   function bottom() {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
     sticky.current = true;
@@ -276,10 +372,60 @@ function Messages({
             ? "You"
             : m.sender || (owner ? "Guest" : "Host");
           return (
-            <article key={i} aria-label={author}>
+            <article
+              key={m.id ?? i}
+              aria-label={m.origin === "pigeon" ? author + " · pigeon" : author}
+            >
               <span aria-hidden="true">{author[0]}</span>
-              <strong>{author}</strong>
+              <strong>
+                {author}
+                {duplicate(m.authorId) && " · " + m.authorId?.slice(0, 8)}
+                {m.origin === "pigeon" && (
+                  <em className="pigeon-tag"> · pigeon</em>
+                )}
+              </strong>
+              {m.targetId && (
+                <small>
+                  Asked @{roster.get(m.targetId) ?? "former member"}’s pigeon
+                </small>
+              )}
+              {m.replyTo && (
+                <small>
+                  In reply to:{" "}
+                  {state.messages
+                    .find((x) => x.id === m.replyTo)
+                    ?.body.slice(0, 100) ?? "Earlier question"}
+                </small>
+              )}
               <div dir="auto">{m.body}</div>
+              {relay &&
+                m.id &&
+                m.authorId &&
+                m.createdAt &&
+                !m.mine &&
+                m.origin === "human" &&
+                m.targetId &&
+                m.targetId === state.selfId &&
+                !answered.has(m.id) &&
+                (paused ? (
+                  <small>Pigeon paused</small>
+                ) : state.phase === "open" &&
+                  roster.has(m.authorId) &&
+                  state.messages.length - i <= 40 ? (
+                  <PigeonRequest
+                    key={Array.from(roster.keys()).sort().join(".")}
+                    activation={activation}
+                    remember={remember}
+                    question={m.body}
+                    deadline={m.createdAt + 900000}
+                    disabled={state.sending}
+                    reply={(body) =>
+                      send(body, { origin: "pigeon", replyTo: m.id })
+                    }
+                  />
+                ) : (
+                  <small>Request unavailable</small>
+                ))}
               {m.mine && (
                 <small>
                   {relay
@@ -306,6 +452,7 @@ type Start = (
   role: Role,
   code: string,
   notify: (next: State) => void,
+  name?: string,
 ) => Promise<Session>;
 
 // Entrypoints inject only their own transports. A link cannot enable another
@@ -321,6 +468,13 @@ export function Live({
 }) {
   const relay = !!relayOrigin;
   const initialMode = relay ? "Relay room" : null;
+  const [paused, pause] = useState(false);
+  const [name, rename] = useState("");
+  const display = name.trim().normalize("NFC");
+  const validName =
+    !relay ||
+    !display ||
+    /^(?=.{1,32}$)[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'-]*$/u.test(display);
   const [code, edit] = useState(takeCode);
   const [mode, choose] = useState<Mode | null>(
     () => initialMode ?? inviteMode(code),
@@ -360,6 +514,7 @@ export function Live({
   }
   function reset(end = false) {
     stop(end);
+    pause(false);
     ask(null);
     edit("");
     join(false);
@@ -389,7 +544,7 @@ export function Live({
     else dialog.current?.close();
   }, [confirm]);
   async function start(role: Role) {
-    if (state || !mode) return;
+    if (state || !mode || !validName) return;
     const seq = ++version.current;
     host(role === "host");
     join(false);
@@ -412,6 +567,7 @@ export function Live({
           if (seq === version.current)
             show({ ...next, messages: [...next.messages] });
         },
+        relay && display ? display : undefined,
       );
       if (seq !== version.current) {
         await active.close();
@@ -451,7 +607,7 @@ export function Live({
       warn("Could not decline the request.");
     }
   }
-  async function send(body: string) {
+  async function send(body: string, address?: Address) {
     const active = session.current,
       seq = version.current;
     if (
@@ -459,14 +615,13 @@ export function Live({
       state?.phase !== "open" ||
       sending.current ||
       state.sending ||
-      !expires ||
-      Date.now() >= expires
+      (expires !== null && Date.now() >= expires)
     )
       return false;
     sending.current = true;
     warn("");
     try {
-      await active.send(body);
+      await active.send(body, address);
       return seq === version.current;
     } catch {
       if (seq === version.current)
@@ -533,6 +688,16 @@ export function Live({
                 : "Ends when the host leaves"
               : "Local experiment"}
           </div>
+          {relay && companion && (
+            <div className="pigeon-mode">
+              <small>
+                {paused ? "Human chat only" : "Pigeon · Ask before each draft"}
+              </small>
+              <button onClick={() => pause(!paused)}>
+                {paused ? "Resume pigeon" : "Pause pigeon"}
+              </button>
+            </div>
+          )}
           {server && owner && (
             <section className="live-tools pair-intro">
               {review ? (
@@ -549,8 +714,23 @@ export function Live({
               )}
             </section>
           )}
-          <Messages state={state} owner={owner} server={server} relay={relay} />
-          <Compose disabled={state.sending || review} send={send} />
+          <Messages
+            state={state}
+            owner={owner}
+            server={server}
+            relay={relay}
+            send={send}
+            paused={paused}
+          />
+          <Compose
+            disabled={state.sending || review}
+            send={send}
+            members={
+              relay
+                ? state.members?.filter((m) => m.id !== state.selfId)
+                : undefined
+            }
+          />
           <dialog
             ref={dialog}
             aria-labelledby="live-confirm"
@@ -566,8 +746,8 @@ export function Live({
                 ? "Everyone will lose access. If the relay is unreachable, the room ends when the host connection times out."
                 : owner
                   ? server && confirm !== "end"
-                    ? "Other approved members can continue until expiry. You cannot rejoin as host."
-                    : "This requests an end for everyone. If unreachable, other guests may continue until expiry."
+                    ? "Other approved members can continue while connected. You cannot rejoin as host."
+                    : "This requests an end for everyone. If unreachable, other guests may continue while connected."
                   : "You’ll need a new approval to return."}{" "}
               Copies already received cannot be erased.
             </p>
@@ -630,7 +810,7 @@ export function Live({
                 </button>
                 <small>
                   The local service holds encrypted messages in memory. Approved
-                  guests can stay after the host leaves, until expiry.
+                  guests can stay after the host leaves.
                 </small>
               </>
             ) : !state ? (
@@ -642,9 +822,39 @@ export function Live({
                     </h1>
                     <p>
                       The host approves each guest and forwards the
-                      conversation. Keep the host tab open and awake. Rooms last
-                      up to 30 minutes.
+                      conversation. The room stays open while the host tab is
+                      awake and connected.
                     </p>
+                    <label>
+                      Display name
+                      <input
+                        aria-label="Display name"
+                        autoComplete="off"
+                        value={name}
+                        placeholder={joining ? "Guest" : "Host"}
+                        onChange={(e) => rename(e.target.value)}
+                      />
+                    </label>
+                    {!validName && (
+                      <small role="alert">
+                        Use up to 32 characters, starting with a letter or
+                        number.
+                      </small>
+                    )}
+                    <p>
+                      Chat without AI or select a teammate to ask their pigeon.
+                      Only the owner can approve a reply.
+                    </p>
+                    {companion && (
+                      <label className="pigeon-switch">
+                        <input
+                          type="checkbox"
+                          checked={paused}
+                          onChange={(e) => pause(e.target.checked)}
+                        />{" "}
+                        Human chat only on this device
+                      </label>
+                    )}
                     <div className="relay-route">
                       <ShieldCheck aria-hidden />
                       <div>
@@ -661,8 +871,8 @@ export function Live({
                   <>
                     <h1>{mode}</h1>
                     <p>
-                      Up to 30 minutes. Check pins directly with each other.
-                      Reloading loses your access.{" "}
+                      Check pins directly with each other. Reloading loses your
+                      access.{" "}
                       {!server &&
                         "WebRTC may share network addresses with your peer."}
                     </p>
@@ -694,7 +904,7 @@ export function Live({
                       </button>
                       <button
                         className="primary"
-                        disabled={inviteMode(code) !== mode}
+                        disabled={!validName || inviteMode(code) !== mode}
                       >
                         Request to join
                       </button>
@@ -705,6 +915,7 @@ export function Live({
                     <div className="pair-buttons">
                       <button
                         className="primary"
+                        disabled={!validName}
                         onClick={() => void start("host")}
                       >
                         <Plus />

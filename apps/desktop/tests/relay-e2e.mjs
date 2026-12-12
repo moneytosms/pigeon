@@ -143,6 +143,9 @@ async function ended(page) {
 async function create() {
   stage = "create";
   const owner = await visit();
+  await field(owner, "Display name").fill("/not-a-name");
+  assert(await button(owner, "Create a room").isDisabled());
+  await field(owner, "Display name").fill("Arjun");
   await button(owner, "Create a room").click();
   await button(owner, "Reveal invite").waitFor();
   return owner;
@@ -154,7 +157,7 @@ async function request(owner, linked) {
   if (await summary.isVisible()) await summary.click();
   await button(owner, "Reveal invite").click();
   const code = await invite(owner).inputValue();
-  assert.match(code, /^relay01(?:\.[\w-]{43}){4}$/);
+  assert.match(code, /^relay02(?:\.[\w-]{43}){4}$/);
   secrets.add(code.split(".").at(-1));
   const ownerPin = await field(owner, "Your pin").inputValue();
   const before = count("join");
@@ -289,6 +292,32 @@ async function conversation() {
     assert(valid, "sender or receipt constrained to avatar column");
   }
   await Promise.all([ephemeral(owner), ephemeral(guest)]);
+  stage = "signed human request without a companion";
+  await draft(guest).fill("@Arjun plain text");
+  await draft(guest).press("Enter");
+  await log(owner).getByText("@Arjun plain text").waitFor();
+  assert.equal(await log(owner).getByText("Your pigeon was asked").count(), 0);
+  const picker = field(guest, "Ask a pigeon");
+  await draft(guest).fill("@Arjun");
+  assert.equal(await picker.inputValue(), "");
+  await draft(guest).fill("");
+  await draft(guest).pressSequentially("@Ar");
+  await guest.getByRole("listbox", {name:"Teammates"}).waitFor();
+  await draft(guest).press("Escape");
+  assert.equal(await picker.inputValue(), "");
+  await draft(guest).pressSequentially("j");
+  await draft(guest).press("ArrowDown");
+  await draft(guest).press("Enter");
+  assert.equal(await draft(guest).inputValue(), "");
+  assert.equal(await picker.locator("option:checked").textContent(), "@Arjun");
+  await draft(guest).fill("What changed?");
+  await draft(guest).press("Enter");
+  await log(owner).getByText("Your pigeon was asked").waitFor();
+  await log(owner).getByText(/Agent offline/).waitFor();
+  assert.equal(await field(owner, "Activation code").count(), 0);
+  assert.equal(await button(guest, "Decline request").count(), 0);
+  await button(owner, "Decline request").click();
+  await log(owner).getByText("Declined locally").waitFor();
   stage = "cancel and end room";
   await button(owner, "End room").click();
   await button(owner, "Cancel").click();

@@ -77,7 +77,7 @@ test("no chat through signaling, no offer before approval, no ACK before a tab a
   const peers = [],
     members = [],
     packets = [],
-    expires = Date.now() + 1800000;
+    expires = 0;
   const room = randomKey(),
     invite = randomKey();
   const ids = [randomKey(), randomKey()],

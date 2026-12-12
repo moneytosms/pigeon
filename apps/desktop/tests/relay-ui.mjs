@@ -9,7 +9,7 @@ import config from "../vite.relay.config.mjs";
 const root = "https://app.example.test";
 const path = "/preview/pigeon/";
 const endpoint = "https://relay.example.test:7443";
-const code = "relay01." + Array(4).fill("a".repeat(43)).join(".");
+const code = "relay02." + Array(4).fill("a".repeat(43)).join(".");
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 const original = process.env.VITE_PIGEON_RELAY_ORIGIN;
 try {
@@ -84,11 +84,11 @@ try {
       await button("Back").click();
       await button("Join a room").click();
       assert.equal(await invite.inputValue(), "");
-      await invite.fill(code.replace("relay01", "pigeon1"));
+      await invite.fill(code.replace("relay02", "pigeon1"));
       assert(await button("Request to join").isDisabled());
       for (const suffix of [
         "#join=bad",
-        "#join=" + code.replace("relay01", "pigeon1"),
+        "#join=" + code.replace("relay02", "pigeon1"),
         "?relay=x#join=" + code,
       ]) {
         await open(suffix);

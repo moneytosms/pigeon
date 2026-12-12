@@ -6,7 +6,7 @@
 
 mod ack;
 mod roster;
-pub use roster::{Member, Roster};
+pub use roster::{Member, Roster, PAIR_WINDOW};
 
 use pigeon_core::VerifiedEvent;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};

@@ -4,9 +4,9 @@
 
 # Pigeon
 
-**A temporary room for the team you have today.** Start a chat, share a one-use invite and check who’s at the other end before letting them in. No Pigeon account, API key or coding agent required.
+**Tag a teammate. Reach their pigeon.** When your frontend needs the login API, ask the person working on it in your shared room. The purpose of Pigeon is to get an answer from their permitted work context without interrupting their coding sessions. Every person can choose a provider and what to share, or just chat.
 
-**v0.9 is a source preview.** Try it with fictional messages. There is no public Pigeon relay, no verified cross-network trial and no live agent answering on your behalf. GitHub Pages is for the guide and film only; it never hosts your chat. See the [release gates](docs/release-0.9.md) for what is still open.
+**v0.9 is a source preview.** Try both journeys: [ask a teammate’s pigeon](docs/local-companion.md) or [start a provider-free human room](#send-a-message-between-two-browser-profiles). The checked-in film shows an earlier room preview, not the final agent story. There is no configured public Pigeon relay and no verified cross-network trial. GitHub Pages is for the guide and film only; it never hosts your chat. See the [teammate flow](docs/teammate-flow.md) and [release gates](docs/release-0.9.md).
 
 ## Send a message between two browser profiles
 
@@ -14,7 +14,7 @@ On Linux, macOS or Windows, install Node.js 24 and pnpm 11.25.0. From the reposi
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm room:live
+pnpm room:human
 ```
 
 1. Open **http://127.0.0.1:4317/** in two separate profiles on the same computer. Select **Server room** in both.

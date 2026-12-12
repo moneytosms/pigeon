@@ -315,6 +315,7 @@ async fn exchange(
     state: &State,
 ) -> std::result::Result<(), Error> {
     loop {
+        update(state, |s| s.view.expires = Some(room.expires_at()))?;
         tokio::select! {
             biased;
             action = input.recv() => match action {
@@ -342,7 +343,8 @@ async fn exchange(
                 Some(Action::Revoke {}) => return room.revoke(),
                 _ => return Err(Error::Closed),
             },
-            text = room.receive() => {
+            text = tokio::time::timeout(std::time::Duration::from_secs(20), room.receive()) => {
+                let Ok(text) = text else {continue;};
                 let body = text?;
                 update(state, |s| s.view.push(body, false, true))?;
             }
