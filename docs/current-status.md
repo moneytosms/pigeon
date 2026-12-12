@@ -7,11 +7,13 @@ has passed yet.** Green tests cover the preview, not the full product.
 
 | If you want to… | Start here | Boundary |
 | --- | --- | --- |
-| Explore the interface | [Browser demo](../README.md#explore-the-browser-demo) or [Tauri desktop window](../apps/desktop/src-tauri/README.md) | Both use the [same React sample](../apps/desktop/src/main.tsx). The optional guide teaches sample interactions. Reload clears them. |
+| Explore the interface | [Browser-only build](../README.md#explore-the-browser-demo) or [Tauri desktop window](../apps/desktop/src-tauri/README.md) | Both use the same React sample. Browser builds exclude native pairing and snapshot entry points. Reload clears the sample. |
 | Read saved messages in a window | [Native snapshot](../apps/desktop/src-tauri/src/main.rs) | A pipe supplies a single read-only channel snapshot. No live updates or replies. |
 | Write, search and reopen local history | [Main CLI](../crates/cli/src/main.rs), `pigeon local` and `pigeon history` | One writer, not peer chat. Local SQLite contents are not encrypted. |
 | Pair two desktop windows | [Experimental Tauri paired mode](../apps/desktop/src-tauri/README.md#opt-in-to-live-local-pairing) | Explicitly opt in at launch. One human-only, same-computer room, temporary keys, verified pins and no provider. No WAN or agent control. |
 | Exchange real messages in a terminal | [Two-terminal instructions](human-chat.md) for the [separate chat executable](../spikes/iroh/src/bin/chat.rs) | Two disposable identities on one Unix account and computer, explicit approval, encrypted loopback. Plain terminal or opt-in `--tui`; neither connects to the desktop. |
+
+The Windows native sample does not access local room files or join a real room. See the [Windows pairing gate](windows-pairing.md) and [browser live-chat options](browser-transport.md) before treating either as a full chat client.
 
 ## What is still missing?
 
