@@ -5,6 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+ed25519-dalek = "2.2"
 pigeon-core = { path = "../core" }
 rusqlite = { version = "0.41", features = ["bundled"] }
 
@@ -12,5 +13,4 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
-ed25519-dalek = "2.2"
 tempfile = "3"

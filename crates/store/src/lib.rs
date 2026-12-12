@@ -4,6 +4,9 @@
 //! Keep the database under a trusted OS app-data parent; no encryption here.
 #![forbid(unsafe_code)]
 
+mod roster;
+pub use roster::{Member, Roster};
+
 use pigeon_core::VerifiedEvent;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::path::Path;
@@ -165,8 +168,12 @@ impl Store {
         }
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         match tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? {
-            0 => tx.execute_batch(include_str!("schema.sql"))?,
-            1 => (),
+            0 => {
+                tx.execute_batch(include_str!("schema.sql"))?;
+                tx.execute_batch(include_str!("roster.sql"))?;
+            }
+            1 => tx.execute_batch(include_str!("roster.sql"))?,
+            2 => (),
             _ => return Err(Error::Schema),
         }
         tx.commit()?;
@@ -245,6 +252,10 @@ impl Store {
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         live(&tx, e.room, now)?;
+        if let Some(roster) = roster::load_active(&tx, e.room, now)? {
+            roster.authorize(&e, peers, now)?;
+            roster::observe(&tx, e.room, now)?;
+        }
         let existing = tx
             .query_row(
                 "SELECT wire FROM messages WHERE room=? AND event=?",
