@@ -43,3 +43,49 @@ supported platform with disposable credentials and no real user secrets.
 
 Run `cargo test --locked -p pigeon-identity`. These tests cover the contract
 and fail-closed public entry point only, not OS persistence.
+
+## Platform validation runbook
+
+**Runs today, without a login or vault access.** From the repo root on each
+CI host (Ubuntu 24.04 and macOS 15), run:
+
+```sh
+cargo test --locked -p pigeon-identity --lib
+cargo test --locked -p pigeon-identity --test identity no_backend_means_no_keys -- --exact
+```
+
+Expect four synthetic contract tests and one public-path test, with no
+prompts. The race is between two threads in a mock, not OS processes.
+A green result is not permission to enable either adapter.
+
+**Next: disposable platform trials, not implemented.** Run outside normal
+PR jobs, in a fresh test account or VM with no user credentials. Use a
+dedicated test-only service namespace and a random scope per run. Only
+access the exact item created for this run. Do not enumerate accounts or
+change the default vault, search list or lock state of a real session.
+
+- **macOS:** Use a signed test host with its own verified access group.
+  Target the [data protection keychain](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)
+  explicitly, with synchronization disabled and a device-only accessibility
+  class. Use a generic-password item with fixed service and scope as account.
+  Use insertion only: map [duplicate item](https://developer.apple.com/documentation/security/errSecDuplicateItem)
+  to conflict, never update. Disable authentication UI. An unsigned runner
+  test or temporary legacy file keychain does not verify app isolation.
+- **Linux:** Start an isolated session bus and disposable test collection,
+  never the desktop's default service. Require a documented atomic
+  create-if-absent guarantee and app isolation from the selected backend.
+  [Secret Service CreateItem](https://specifications.freedesktop.org/secret-service/latest/org.freedesktop.Secret.Collection.html)
+  gives a replacement flag, not a portable uniqueness guarantee. Searching
+  then inserting races; do not ship on that basis. Reject any returned
+  [prompt](https://specifications.freedesktop.org/secret-service/latest/prompts.html)
+  without interacting. No suitable provider means unavailable.
+
+**Pass criteria for each backend:** Race two independently launched test
+processes for one scope. Exactly one must create it, the other must get a
+conflict, and a fresh process must reopen the winning public pin. Stop the
+creator after insertion but before read-back and verify a pinned retry,
+not replacement. Check a locked or denied test store, an unrelated test
+app, malformed lengths and an unavailable service: none may return an
+identity, prompt, mutate the record or switch backends. Destroy only the
+test item or discard the VM. Record OS, adapter version, signing/isolation
+mode and pass/fail per case, never the record, keys or account identifiers.
