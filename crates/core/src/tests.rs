@@ -221,3 +221,133 @@ fn total_order_does_not_depend_on_wall_time() {
     later.lamport = 1;
     assert!(later.order_key() < e.order_key());
 }
+
+// Deterministic wire corpus. Run with: cargo test --locked -p pigeon-core corpus
+#[test]
+fn corpus_prefixes_versions_and_corruption() {
+    let (room, lease, mut event) = fixture();
+    event.body = "x".into();
+    let seed = frame(room, lease, event.clone());
+    let read = |bytes: &[u8]| room.open(bytes, lease.device, event.channel_id, 110);
+    assert!(read(&seed).unwrap().event() == &event);
+    let mut rejected = 0;
+    for n in 0..seed.len() {
+        assert!(read(&seed[..n]).is_err(), "prefix {n}");
+        rejected += 1;
+    }
+    for n in 0..LEASE_LEN {
+        assert_eq!(
+            room.verify_lease(&seed[9..9 + n], lease.device, 110),
+            Err(Error::Size)
+        );
+        rejected += 1;
+    }
+    // Both versions must be rejected independently, before body parsing.
+    for version in (0..=u8::MAX).filter(|v| *v != VERSION) {
+        for offset in [8, 17] {
+            let mut bytes = seed.clone();
+            bytes[offset] = version;
+            assert!(matches!(read(&bytes), Err(Error::Version)));
+            rejected += 1;
+        }
+    }
+    for offset in (0..seed.len())
+        .step_by(17)
+        .chain([seed.len() - 65, seed.len() - 1])
+    {
+        let mut bytes = seed.clone();
+        bytes[offset] ^= 0x80;
+        assert!(read(&bytes).is_err(), "corruption at {offset}");
+        rejected += 1;
+    }
+    for n in [1, 64, MAX_FRAME - seed.len(), MAX_FRAME + 1 - seed.len()] {
+        let mut bytes = seed.clone();
+        bytes.resize(seed.len() + n, 0);
+        assert!(read(&bytes).is_err());
+        rejected += 1;
+    }
+    assert_eq!(rejected, 1061);
+}
+
+#[test]
+fn corpus_signed_shape_and_identifier_boundaries() {
+    let (room, lease, mut event) = fixture();
+    event.reply_to = Some([8; 16]);
+    event.body = "🐦".into();
+    let seed = frame(room, lease, event.clone());
+    let channel = 9 + LEASE_LEN + 2;
+    let id = channel + 16;
+    let seq = id + 16;
+    let reply = seq + 3 * 8 + 1;
+    let len = reply + 16;
+    let mut rejected = 0;
+    // Re-sign with the fixture member. This exercises schema checks even
+    // when authenticity is valid, not just a signature failure.
+    let mut check = |start: usize, replacement: &[u8], expected: Error| {
+        let mut payload = seed[..seed.len() - 64].to_vec();
+        payload[start..start + replacement.len()].copy_from_slice(replacement);
+        let signed = sign(payload, &identity(3));
+        let result = room.open(&signed, lease.device, event.channel_id, 110);
+        assert_eq!(result.err(), Some(expected), "field at {start}");
+        rejected += 1;
+    };
+    for n in [0u32, 3, 5, MAX_TEXT as u32, MAX_TEXT as u32 + 1, u32::MAX] {
+        check(len, &n.to_be_bytes(), Error::Size);
+    }
+    for offset in [seq, seq + 8] {
+        for n in [0u64, i64::MAX as u64, u64::MAX] {
+            check(offset, &n.to_be_bytes(), Error::Counter);
+        }
+    }
+    for n in [lease.issued_at - 1, 111, u64::MAX] {
+        check(seq + 16, &n.to_be_bytes(), Error::Stale);
+    }
+    for offset in [channel, id, reply] {
+        check(offset, &[0; 16], Error::Scope);
+    }
+    check(reply, &event.event_id, Error::Scope);
+    check(len + 4, &[0xf0, 0x9f, 0x90, 0], Error::Body);
+    assert_eq!(rejected, 20);
+}
+
+#[test]
+fn corpus_exact_utf8_limits_and_half_open_lease() {
+    let (room, lease, mut event) = fixture();
+    let cert = room.issue(lease, &identity(1), lease.issued_at).unwrap();
+    event.created_at = lease.issued_at;
+    event.lamport = i64::MAX as u64 - 1;
+    event.author_seq = i64::MAX as u64 - 1;
+    let mut accepted = 0;
+    let mut rejected = 0;
+    for suffix in ["x", "é", "ത", "🐦", "e\u{301}", "👩🏽‍💻"] {
+        event.body = "x".repeat(MAX_TEXT - suffix.len()) + suffix;
+        let bytes = frame(room, lease, event.clone());
+        for time in [lease.issued_at, lease.expires_at - 1] {
+            let decoded = room
+                .open(&bytes, lease.device, event.channel_id, time)
+                .unwrap();
+            assert!(decoded.event() == &event);
+            assert_eq!(decoded.encode(), bytes);
+            accepted += 1;
+        }
+        for time in [
+            lease.issued_at - 1,
+            lease.expires_at,
+            room.expires_at,
+            u64::MAX,
+        ] {
+            assert!(matches!(
+                room.open(&bytes, lease.device, event.channel_id, time),
+                Err(Error::Stale)
+            ));
+            rejected += 1;
+        }
+        event.body.push('x');
+        assert!(matches!(
+            room.seal(&cert, &identity(3), event.clone(), 110),
+            Err(Error::Size)
+        ));
+        rejected += 1;
+    }
+    assert_eq!((accepted, rejected), (12, 30));
+}
