@@ -77,8 +77,8 @@ signed in.
 - [Codex app-server](https://developers.openai.com/codex/app-server/) exposes
   typed dynamic tool requests. Pigeon uses a fixed allowlist in a
   no-environment thread, and refuses all unregistered requests and approval
-  attempts. The [model profile](provider-profiles.md) only forwards validated,
-  provider-advertised settings.
+  attempts. [Per-room settings](provider-profiles.md) only forward typed
+  preferences and verify advertised model/effort before prompting.
 
 This is defense in depth, not a claim of RCE immunity or an independent audit.
 The app assumes an owner-trusted local binary, browser profile, and checkout.

@@ -234,3 +234,30 @@ test("background status needs local approval, a matching room, and one fresh add
   assert.equal((await send({ path: "/api/pigeon/disarm", data: {} }))[0], 200);
   assert.deepEqual(await send({ path: poll, data: { ...event, id: "f".repeat(43) } }), [200, '{"text":null}']);
 });
+
+test("room profiles apply to one approved draft and cannot change process arguments", async t => {
+  const captured = [];
+  const defaults = { model: "companion-model", effort: "medium", verbosity: "low" };
+  const send = await fixture(t, { profile: defaults, runProvider: async input => {
+    captured.push(input.profile);
+    return runProvider();
+  } });
+  for (const roomProfile of [null, [], { args: ["--dangerously-bypass-approvals-and-sandbox"] },
+    { sandbox: "unrestricted" }, { model: "--help" }, { summary: "unlimited" },
+    { verbosity: "extreme" }, JSON.parse('{"__proto__":{"exec":"forbidden"}}')]) {
+    assert.equal((await send({ data: { ...approved, roomProfile } }))[0], 400);
+  }
+  assert.equal(captured.length, 0);
+  assert.equal((await send({ data: { ...approved, roomProfile: {
+    model: "first-room-model", effort: "high", summary: "none",
+  } } }))[0], 200);
+  assert.equal((await send({ data: { ...approved, roomProfile: {
+    model: "second-room-model", verbosity: "high",
+  } } }))[0], 200);
+  assert.equal((await send())[0], 200);
+  assert.deepEqual(captured, [
+    { model: "first-room-model", effort: "high", verbosity: "low", summary: "none" },
+    { model: "second-room-model", verbosity: "high" },
+    { model: "companion-model", effort: "medium", verbosity: "low" },
+  ]);
+});

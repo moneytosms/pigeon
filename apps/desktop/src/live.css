@@ -129,3 +129,13 @@
 .relay .pigeon-counts small {
   grid-column: 1 / -1;
 }
+
+.pigeon-room-profile select {
+  color: var(--text);
+  background: var(--panel, #101f37);
+  border: 1px solid var(--line, #43556d);
+  border-radius: .4rem;
+  padding: .3rem .5rem;
+  max-width: 100%;
+}
+.pigeon-room-profile form > label { margin: .45rem 0; }

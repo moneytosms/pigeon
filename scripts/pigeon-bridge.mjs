@@ -6,6 +6,7 @@ import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { validateProfile } from "./pigeon-profiles.mjs";
 
 const defaultRoot = fileURLToPath(
   new URL("../apps/desktop/dist-relay", import.meta.url),
@@ -96,6 +97,11 @@ function consent(input) {
   if (input?.approved !== true || !validText(input.question, 1000))
     return false;
   const keys = ["question", "approved"];
+  if (Object.hasOwn(input, "roomProfile")) {
+    if (!input.roomProfile || Object.getPrototypeOf(input.roomProfile) !== Object.prototype)
+      return false;
+    keys.push("roomProfile");
+  }
   if (Object.hasOwn(input, "sessionApproved")) {
     if (input.sessionApproved !== true) return false;
     keys.push("sessionApproved");
@@ -241,6 +247,19 @@ export async function startBridge({
 
     if (!consent(input))
       return reply(400, "Review the question and approve before generating.");
+    let selectedProfile = profile;
+    if (input.roomProfile) {
+      try {
+        if (provider !== "codex") throw Error();
+        const override = input.roomProfile;
+        const settings = { ...profile, ...override };
+        if (Object.hasOwn(override, "model") && override.model !== profile?.model &&
+            !Object.hasOwn(override, "effort")) delete settings.effort;
+        selectedProfile = validateProfile(provider, settings);
+      } catch {
+        return reply(400, "Unsupported room profile. Check model, effort and reply settings.");
+      }
+    }
     if (res.destroyed) return;
     if (active) return reply(409, "Another draft is in progress.");
     const now = Date.now();
@@ -263,7 +282,7 @@ export async function startBridge({
           executable,
           question: input.question,
           evidence: input.evidence,
-          profile,
+          profile: selectedProfile,
           readTools: input.sessionApproved ? makeReadTools() : undefined,
           signal,
         }),
@@ -323,7 +342,7 @@ if (import.meta.main) {
   try {
     if (!process.stdout.isTTY) throw Error();
     const args = process.argv.slice(2), settings = new Map();
-    const supported = new Set(["--port", "--codex", "--project", "--observe", "--model", "--effort", "--share-check-counts", "--allow-draft-reads"]);
+    const supported = new Set(["--port", "--codex", "--project", "--observe", "--model", "--effort", "--summary", "--verbosity", "--share-check-counts", "--allow-draft-reads"]);
     if (args.length % 2) throw Error();
     for (let i = 0; i < args.length; i += 2) {
       const [flag, value] = [args[i], args[i+1]];
@@ -333,11 +352,12 @@ if (import.meta.main) {
     const port = settings.get("--port"), executable = settings.get("--codex");
     const project = settings.get("--project"), observed = settings.get("--observe");
     const model = settings.get("--model"), effort = settings.get("--effort");
+    const summary = settings.get("--summary"), verbosity = settings.get("--verbosity");
     const shareChecks = settings.get("--share-check-counts");
     const allowDraftReads = settings.get("--allow-draft-reads");
     if (!/^\d{1,5}$/.test(port ?? "") || (!executable && !project) ||
         (!!project !== !!observed) || (observed && !["codex","claude","agy"].includes(observed)) ||
-        ((model || effort) && !executable) || (shareChecks && (shareChecks !== "yes" || !project)) ||
+        ((model || effort || summary || verbosity) && !executable) || (shareChecks && (shareChecks !== "yes" || !project)) ||
         (allowDraftReads && (allowDraftReads !== "yes" || !project || !executable))) throw Error();
     let background, profile, makeReadTools;
     if (project) {
@@ -360,9 +380,11 @@ if (import.meta.main) {
       const { createReadTools } = await import("./pigeon-read-tools.mjs");
       makeReadTools = () => createReadTools({project, provider: observed});
     }
-    if (model || effort) {
-      const { validateProfile } = await import("./pigeon-profiles.mjs");
-      profile = validateProfile("codex", { ...(model && {model}), ...(effort && {effort}) });
+    if (model || effort || summary || verbosity) {
+      profile = validateProfile("codex", {
+        ...(model && {model}), ...(effort && {effort}),
+        ...(summary && {summary}), ...(verbosity && {verbosity}),
+      });
     }
     const bridge = await startBridge({ port: Number(port), executable, background, presenceOnly: !executable, profile, makeReadTools });
     console.log(

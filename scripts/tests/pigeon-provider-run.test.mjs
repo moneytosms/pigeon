@@ -55,6 +55,7 @@ int main(int argc,char **argv){
     if(n==3)puts("{\"id\":3,\"result\":{\"data\":[]}}");
     if(n==4) {
       if(!strstr(line,"\"environments\":[]"))return 3;
+      if(MODE==5 && !strstr(line,"\"model_verbosity\":\"high\""))return 4;
       printf("{\"id\":4,\"result\":{\"thread\":{\"id\":\"t\",\"ephemeral\":true,\"cliVersion\":\"0.170.0\",\"cwd\":\"%s\",\"environments\":%s,\"turns\":[]},\"cwd\":\"%s\",\"runtimeWorkspaceRoots\":[],\"instructionSources\":[],\"approvalPolicy\":\"never\",\"sandbox\":{\"type\":\"readOnly\",\"networkAccess\":false},\"modelProvider\":\"openai\"}}\n",cwd,MODE==1?"[{}]":"[]",cwd);
     }
     if(n==5 && MODE>=5 && MODE<=6){
@@ -73,7 +74,7 @@ int main(int argc,char **argv){
       puts("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"t\",\"turn\":{\"id\":\"r\",\"status\":\"completed\"}}}");continue;
     }
     if((n==5 && (MODE<5||MODE>=7))||(n==7 && MODE==5)){
-      if(MODE==5 && (!strstr(line,"fixture-astra-model")||!strstr(line,"high")))return 4;
+      if(MODE==5 && (!strstr(line,"fixture-astra-model")||!strstr(line,"high")||!strstr(line,"\"summary\":\"none\"")))return 4;
       if(!strstr(line,"\"environments\":[]")||!strstr(line,"Owner reviewed?")||!strstr(line,"passed\\\":7"))return 3;
       printf("{\"id\":%d,\"result\":{\"turn\":{\"id\":\"r\"}}}\n",n);
       if(MODE>=7){
@@ -92,7 +93,7 @@ int main(int argc,char **argv){
       execFileSync('cc', ['-x', 'c', '-', '-o', executable, '-DMODE=' + mode], {
         input: mock,
       })
-      const profile = mode === 5 || mode === 6 ? { model: 'fixture-astra-model', effort: 'high' } : undefined
+      const profile = mode === 5 || mode === 6 ? { model: 'fixture-astra-model', effort: 'high', summary: 'none', verbosity: 'high' } : undefined
       let reads = 0
       const readTools = mode >= 7 ? {
         tools: [{ name: 'pigeon_find', description: 'inspect scoped status', inputSchema: {type:'object',additionalProperties:false} }],

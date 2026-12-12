@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { validateProfile, codexTurnOptions, claudeProfileArgs, agyProfileArgs } from './pigeon-profiles.mjs'
+import { codexThreadOptions, validateProfile, codexTurnOptions, claudeProfileArgs, agyProfileArgs } from './pigeon-profiles.mjs'
 
 test('no profile leaves all provider defaults alone', () => {
   assert.deepEqual(codexTurnOptions(), {})
@@ -45,5 +45,34 @@ test('invalid inputs, flags, paths, non-data options, and inherited fields fail 
     for (const model of ['', '--help', 'a b', 'a;b', 'a\n', 'a\0', '../x', 'a..b', '$x', 'a'.repeat(97)]) {
       assert.throws(() => validateProfile(provider, { model }))
     }
+  }
+})
+
+test('Codex sends only the documented fields at the correct RPC boundary', () => {
+  assert.deepEqual(codexThreadOptions(), {})
+  for (const summary of ['auto', 'concise', 'detailed', 'none']) {
+    for (const verbosity of ['low', 'medium', 'high']) {
+      const profile = { summary, verbosity }
+      assert.deepEqual(codexTurnOptions(profile), { summary })
+      const options = codexThreadOptions(profile)
+      assert.deepEqual(options, { config: { model_verbosity: verbosity } })
+      assert.ok(Object.isFrozen(options.config))
+    }
+  }
+  const p = { model: 'test', effort: 'medium', summary: 'none', verbosity: 'high' }
+  const models = [{ model: 'test', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }] }]
+  assert.deepEqual(codexTurnOptions(p, models), { model: 'test', effort: 'medium', summary: 'none' })
+  assert.throws(() => codexTurnOptions(p, []))
+})
+
+test('Codex preferences are closed enums and not generic flags or provider overrides', () => {
+  for (const raw of [{ summary: 'high' }, { verbosity: 'detailed' }, { verbosity: ['low'] },
+    { summary: 'auto\n--help' }, { config: { model_verbosity: 'high' } }, { model_verbosity: 'high' }]) {
+    assert.throws(() => codexThreadOptions(raw))
+    assert.throws(() => codexTurnOptions(raw))
+  }
+  for (const validate of [claudeProfileArgs, agyProfileArgs]) {
+    assert.throws(() => validate({ summary: 'none' }))
+    assert.throws(() => validate({ verbosity: 'low' }))
   }
 })

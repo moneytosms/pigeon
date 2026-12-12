@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { RoomPigeonProfile } from "./pigeon-room-profile.tsx";
 import { bodyOk } from "./message.ts";
 
 declare const __PIGEON_COMPANION__: boolean;
@@ -7,6 +8,7 @@ export const companion =
 
 export function PigeonRequest({
   activation,
+  roomProfile,
   remember,
   question,
   deadline,
@@ -14,6 +16,7 @@ export function PigeonRequest({
   reply,
 }: {
   activation: string;
+  roomProfile: RoomPigeonProfile;
   remember: (code: string) => void;
   question: string;
   deadline: number;
@@ -88,6 +91,7 @@ export function PigeonRequest({
         body: JSON.stringify({
           question,
           approved: true,
+          ...(Object.keys(roomProfile).length ? { roomProfile } : {}),
           ...(includeSessions ? { sessionApproved: true } : {}),
           ...(includeCounts
             ? {

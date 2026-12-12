@@ -5,6 +5,13 @@ const rules = new Map([
   ['agy', [/^gemini-[a-z0-9]+(?:-[a-z0-9]+)*$/, []]],
 ])
 
+// The pinned v2 protocol uses ReasoningSummary on turn/start, but
+// Verbosity belongs to thread/start config. Never accept a free-form config.
+const codexPreferences = new Map([
+  ['summary', ['auto', 'concise', 'detailed', 'none']],
+  ['verbosity', ['low', 'medium', 'high']],
+])
+
 export function validateProfile(provider, raw = {}) {
   const rule = rules.get(provider)
   if (!rule) throw new Error('Unsupported profile provider')
@@ -15,11 +22,12 @@ export function validateProfile(provider, raw = {}) {
   const profile = {}
   for (const key of Reflect.ownKeys(raw)) {
     const field = Object.getOwnPropertyDescriptor(raw, key)
+    const choices = key === 'effort' ? rule[1] : provider === 'codex' && codexPreferences.get(key)
     if (!field.enumerable || !Object.hasOwn(field, 'value') ||
-        (key !== 'model' && key !== 'effort')) throw new Error('Unsupported provider profile option')
+        (key !== 'model' && !choices)) throw new Error('Unsupported provider profile option')
     const value = field.value
     if (typeof value !== 'string' || value.length > 96 ||
-        (key === 'model' ? !rule[0].test(value) || value.includes('..') : !rule[1].includes(value))) {
+        (key === 'model' ? !rule[0].test(value) || value.includes('..') : !choices.includes(value))) {
       throw new Error('Unsupported provider profile value for ' + key)
     }
     profile[key] = value
@@ -30,9 +38,15 @@ export function validateProfile(provider, raw = {}) {
   return Object.freeze(profile)
 }
 
+export function codexThreadOptions(raw) {
+  const { verbosity } = validateProfile('codex', raw)
+  return Object.freeze(verbosity ? { config: Object.freeze({ model_verbosity: verbosity }) } : {})
+}
+
 // Supply model/list result.data from this signed-in app-server, not a static catalog.
 export function codexTurnOptions(raw, models) {
-  const profile = validateProfile('codex', raw)
+  const { verbosity: _threadOnly, ...turn } = validateProfile('codex', raw)
+  const profile = Object.freeze(turn)
   if (!profile.model) return profile
   const matches = Array.isArray(models)
     ? models.filter(row => row?.model === profile.model && row.hidden !== true) : []

@@ -15,6 +15,7 @@ import { bodyOk } from "./message.ts";
 import "./style.css";
 import "./paired.css";
 import "./live.css";
+import { PigeonRoomProfile, type RoomPigeonProfile } from "./pigeon-room-profile.tsx";
 import { BackgroundPigeon } from "./pigeon-background.tsx";
 import { PigeonRequest, companion } from "./pigeon-request.tsx";
 import type { Address } from "./hosted.ts";
@@ -24,6 +25,7 @@ type SendMessage = (body: string, address?: Address) => Promise<boolean>;
 type Mode = "Tab room" | "Server room" | "Relay room";
 type Role = "host" | "guest";
 type State = {
+  roomId?: string;
   phase: "starting" | "waiting" | "verify" | "open" | "closed" | "blocked";
   pin: string;
   code: string;
@@ -315,8 +317,10 @@ function Messages({
   relay,
   send,
   paused,
+  roomProfile,
 }: {
   paused: boolean;
+  roomProfile: RoomPigeonProfile;
   send: SendMessage;
   state: State;
   owner: boolean;
@@ -417,6 +421,7 @@ function Messages({
                   roster.has(m.authorId) &&
                   state.messages.length - i <= 40 ? (
                   <PigeonRequest
+                    roomProfile={roomProfile}
                     key={Array.from(roster.keys()).sort().join(".")}
                     activation={activation}
                     remember={remember}
@@ -474,6 +479,7 @@ export function Live({
   const relay = !!relayOrigin;
   const initialMode = relay ? "Relay room" : null;
   const [paused, pause] = useState(false);
+  const [roomProfile, setRoomProfile] = useState<RoomPigeonProfile>({});
   const [name, rename] = useState("");
   const display = name.trim().normalize("NFC");
   const validName =
@@ -505,6 +511,7 @@ export function Live({
     state?.phase === "open" ||
     (review && owner && server && (state?.count ?? 0) > 1);
   function stop(end = false) {
+    setRoomProfile({});
     version.current++;
     sending.current = false;
     const active = session.current;
@@ -733,7 +740,11 @@ export function Live({
           {relay && companion && !state.humanOnly && (
             <BackgroundPigeon state={state} paused={paused} send={send} />
           )}
+          {relay && companion && !paused && state.humanOnly === false && (
+            <PigeonRoomProfile key={state.roomId} profile={roomProfile} apply={setRoomProfile} />
+          )}
           <Messages
+            roomProfile={roomProfile}
             state={state}
             owner={owner}
             server={server}

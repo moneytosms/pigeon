@@ -9,7 +9,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { codexTurnOptions, validateProfile } from './pigeon-profiles.mjs'
+import { codexThreadOptions, codexTurnOptions, validateProfile } from './pigeon-profiles.mjs'
 import { trustedFile } from './provider-status.mjs'
 
 const disabled =
@@ -168,6 +168,7 @@ function protocol(send, cwd, home, version, text, profile, readTools, signal) {
             sandbox: 'read-only',
             modelProvider: 'openai',
             baseInstructions: instructions,
+            config: codexThreadOptions(profile).config,
           })
         case 4: {
           const t = r.thread
@@ -191,7 +192,7 @@ function protocol(send, cwd, home, version, text, profile, readTools, signal) {
             listing = true
             return rpc('model/list', { limit: 100 })
           }
-          return startTurn()
+          return startTurn(codexTurnOptions(profile, []))
         }
         default:
           throw Error()

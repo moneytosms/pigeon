@@ -85,7 +85,7 @@ try {
     let data = "";
     req.on("data", chunk => { if (data.length < 20000) data += chunk; });
     req.on("end", () => {
-      for (const marker of [question, answer, declined, bridge.capability]) {
+      for (const marker of [question, answer, declined, bridge.capability, "arjun-room-fixture"]) {
         if (data.includes(marker) || JSON.stringify(req.headers).includes(marker)) {
           networkErrors.add("private marker visible to relay");
         }
@@ -149,13 +149,14 @@ try {
     background,
     makeReadTools: () => createReadTools({ project, provider: "codex" }),
     webRoot: dist, port, executable: "/fixture/codex",
-    runProvider: async ({ question: input, evidence, readTools }) => {
+    runProvider: async ({ question: input, evidence, readTools, profile }) => {
       calls.push({ input, evidence });
       assert.deepEqual(evidence, { passed: 42, failed: 1, skipped: 0 });
       const scoped = await readTools.call("pigeon_find", {});
       assert.equal(scoped.ok, true);
       assert.equal(scoped.session.provider, "codex");
       assert.equal((await readTools.call("shell", {})).ok, false);
+      assert.deepEqual(profile, {model: "arjun-room-fixture", effort: "medium", summary: "none", verbosity: "high"});
       return { text: answer, provider: "codex" };
     },
   });
@@ -169,6 +170,14 @@ try {
   await b(host, "Create a room").click();
   await admit(host, arjun);
   await admit(host, maya);
+  await arjun.getByText("Your pigeon in this room", { exact: true }).click();
+  await field(arjun, "Codex model").fill("arjun-room-fixture");
+  await field(arjun, "Reasoning effort").selectOption("medium");
+  await field(arjun, "Reasoning summary").selectOption("none");
+  await field(arjun, "Reply detail").selectOption("high");
+  await b(arjun, "Apply room settings").click();
+  await arjun.getByText("Saved for this room. Applies to the next Codex draft.").waitFor();
+  await arjun.getByText("Your pigeon in this room", { exact: true }).click();
 
   // A literal @mention in ordinary text cannot cause agent activity.
   await draft(host).fill("@Arjun literal text only");
@@ -234,7 +243,7 @@ try {
   await b(arjun, "Start over").waitFor({ timeout: 40000 });
   await b(maya, "Start over").waitFor({ timeout: 40000 });
   assert.deepEqual([...networkErrors], []);
-  console.log(`Three-browser teammate mention, consent, private draft, scoped background status, labeled reply and room closure passed with fixture provider via ${pin ? "test HTTPS relay" : "loopback HTTP relay"}.`);
+  console.log(`Three-browser teammate mention, consent, private per-room draft settings, scoped background status, labeled reply and room closure passed with fixture provider via ${pin ? "test HTTPS relay" : "loopback HTTP relay"}.`);
 } finally {
   await browser?.close();
   if (reservation?.listening) reservation.close();
