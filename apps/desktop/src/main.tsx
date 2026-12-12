@@ -30,6 +30,8 @@ import { Composer } from "./composer.tsx";
 import "./style.css";
 import { takeSnapshot } from "./snapshot.ts";
 import { SnapshotView } from "./snapshot-view.tsx";
+import { Paired } from "./paired.tsx";
+import { paired } from "./pair.ts";
 
 type Panel =
   | "Demo guide"
@@ -486,5 +488,5 @@ function App({ api }: { api: ChatAdapter }) {
 }
 const snapshot = takeSnapshot();
 createRoot(document.getElementById("root")!).render(
-  snapshot === undefined ? <App api={demo()} /> : <SnapshotView data={snapshot} />,
+  snapshot === undefined ? (paired ? <Paired /> : <App api={demo()} />) : <SnapshotView data={snapshot} />,
 );
