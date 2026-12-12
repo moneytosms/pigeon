@@ -1,8 +1,23 @@
-#![cfg(unix)]
-use pigeon_core::{Event, Id, Room, SigningKey, VerifiedEvent};
-use pigeon_store::{Error, Member, Receipt, Roster, Store};
+//! Signed roster verification is portable. Only persistence requires an audited filesystem.
+#[cfg(unix)]
+use pigeon_core::{Event, VerifiedEvent};
+use pigeon_core::{Id, Room, SigningKey};
+#[cfg(unix)]
+use pigeon_store::Receipt;
+use pigeon_store::Store;
+use pigeon_store::{Error, Member, Roster};
+#[cfg(unix)]
 use rusqlite::{params, Connection};
 use tempfile::TempDir;
+
+#[cfg(not(unix))]
+#[test]
+fn unsupported_storage_refuses_before_creating_any_files() {
+    let parent = TempDir::new().unwrap();
+    let dir = parent.path().join("state");
+    assert!(matches!(Store::open(&dir), Err(Error::Permissions)));
+    assert!(parent.path().read_dir().unwrap().next().is_none());
+}
 
 const ROOM: Id = [4; 16];
 const CH: Id = [5; 16];
@@ -35,6 +50,7 @@ fn start() -> Roster {
 fn pair() -> Roster {
     start().admit(member(2), &sk(1), 2).unwrap()
 }
+#[cfg(unix)]
 fn state() -> (TempDir, Store) {
     let d = tempfile::tempdir().unwrap();
     let mut s = Store::open(&d.path().join("state")).unwrap();
@@ -42,6 +58,7 @@ fn state() -> (TempDir, Store) {
     s.add_channel(ROOM, CH, "general", 1).unwrap();
     (d, s)
 }
+#[cfg(unix)]
 fn event(r: &Roster, who: u8, n: u8, now: u64) -> VerifiedEvent {
     let author = member(who);
     r.room()
@@ -146,6 +163,7 @@ fn only_owner_can_issue_and_no_duplicate_member_or_key_can_join() {
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn atomic_revoke_removes_deliveries_and_refuses_old_grants_across_restart() {
     let (d, mut s) = state();
@@ -181,6 +199,7 @@ fn atomic_revoke_removes_deliveries_and_refuses_old_grants_across_restart() {
     assert!(s.roster(ROOM, 4).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn no_history_for_newcomers_and_fail_closed_on_fork_or_replaced_owner() {
     let (_d, mut s) = state();
@@ -211,6 +230,7 @@ fn no_history_for_newcomers_and_fail_closed_on_fork_or_replaced_owner() {
     assert!(s.pending(ROOM, [3; 16], 1, 3).unwrap().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn lease_expiry_requires_live_owner_renewal_never_revives_expired_room() {
     let (d, mut s) = state();
@@ -242,6 +262,7 @@ fn lease_expiry_requires_live_owner_renewal_never_revives_expired_room() {
     assert!(s.roster(ROOM, 3601).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn migration_keeps_local_history_private_and_detects_corrupt_state() {
     let d = tempfile::tempdir().unwrap();
@@ -282,6 +303,7 @@ fn migration_keeps_local_history_private_and_detects_corrupt_state() {
     assert!(s.persist(&event(&r, 1, 2, 2), 2).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn admission_cas_and_redeemed_tag_survive_reopen() {
     let (d, mut s) = state();
@@ -314,6 +336,7 @@ fn admission_cas_and_redeemed_tag_survive_reopen() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn admission_and_revocation_roll_back_completely_when_commit_fails() {
     let (d, mut s) = state();
@@ -337,4 +360,27 @@ fn admission_and_revocation_roll_back_completely_when_commit_fails() {
     assert_eq!(s.pending(ROOM, MEMBER, 1, 3).unwrap().len(), 1);
     s.admit_once(&r, member(3), &sk(1), 3, &[11; 64]).unwrap();
     assert_eq!(s.pending(ROOM, MEMBER, 1, 3).unwrap().len(), 1);
+}
+
+// Guard against treating two anonymous in-memory handles as an equivalent
+// substitute for Scratch's shared file, WAL and durable commit receipts.
+#[test]
+fn memory_connections_cannot_supply_the_pair_store_contract() {
+    let sender = rusqlite::Connection::open_in_memory().unwrap();
+    let inbox = rusqlite::Connection::open_in_memory().unwrap();
+    let mode: String = sender
+        .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode, "memory");
+    sender
+        .execute_batch("CREATE TABLE probe (n INTEGER)")
+        .unwrap();
+    let seen: bool = inbox
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='probe')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!seen);
 }
