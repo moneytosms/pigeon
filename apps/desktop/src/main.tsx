@@ -10,7 +10,6 @@ import {
   Settings,
   X,
   ChevronDown,
-  PauseCircle,
   Command,
 } from "lucide-react";
 import {
@@ -26,6 +25,7 @@ import {
 import { Avatar, Timeline } from "./timeline.tsx";
 import { Carrier } from "./carrier.tsx";
 import { DemoGuide } from "./demo-guide.tsx";
+import { ProviderGuide } from "./provider-guide.tsx";
 import { Composer } from "./composer.tsx";
 import "./style.css";
 import { takeSnapshot } from "./snapshot.ts";
@@ -383,15 +383,7 @@ function App({ api }: { api: ChatAdapter }) {
               <small>
                 Shift + Enter inserts a line. Ctrl / ⌘ + Enter always sends.
               </small>
-              <h3>My pigeon</h3>
-              <strong>
-                <PauseCircle /> Paused · No provider connected
-              </strong>
-              <p>
-                This local demo uses sample people and messages. Mentions never
-                wake a provider. Reload to reset all rooms, messages and
-                settings.
-              </p>
+              <ProviderGuide />
             </>
           )}
           {panel === "New room" && (

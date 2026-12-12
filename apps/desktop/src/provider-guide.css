@@ -1,0 +1,55 @@
+.provider-guide {
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.provider-guide p {
+  margin: 8px 0;
+}
+.provider-guide small {
+  margin-top: 8px;
+}
+.provider-guide > strong svg {
+  color: var(--warning);
+}
+.provider-guide summary {
+  min-height: 36px;
+  margin: 0;
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--accent);
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: 6px;
+}
+.provider-guide .provider-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  background: var(--rail);
+  border-radius: 8px;
+}
+.provider-guide .provider-choices button {
+  flex: 1 1 auto;
+  width: auto;
+  justify-content: center;
+  padding: 4px 8px;
+  min-height: 36px;
+  font-size: 13px;
+}
+.provider-guide button[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--selected);
+}
+.provider-guide code {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--rail);
+  color: var(--text);
+  font-size: 13px;
+  user-select: all;
+}
