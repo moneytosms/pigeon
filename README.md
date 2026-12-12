@@ -42,6 +42,16 @@ cargo run --locked -p pigeon-cli -- history "$HOME/.pigeon-preview" ROOM_ID gene
 
 Each session creates a fresh signing identity and a one-hour room. History shows up to 50 recent messages for an unexpired room, not a way to resume that identity. Expiry maintenance runs on access; it does not guarantee secure erasure. Local database contents are not proof of authorship.
 
+### Remove one local preview early
+
+After quitting, replace **both** placeholders with the same lowercase room ID printed at startup. This is optional and cannot be undone.
+
+```sh
+cargo run --locked -p pigeon-cli -- forget-local "$HOME/.pigeon-preview" ROOM_ID --confirm ROOM_ID
+```
+
+This removes that preview's channels, messages, search entries and pending deliveries in one transaction. It refuses unmarked older rooms and peer rooms. It never sends a wipe request. Already open snapshots, terminal scrollback, backups and disk remnants can outlive deletion. Private file permissions do not protect against another process running as your OS user.
+
 ## Explore the browser demo
 
 Use Node.js 24 and pnpm 11.25.0:

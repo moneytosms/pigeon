@@ -182,6 +182,16 @@ impl LocalSession {
             .search(self.room_id(), channel.id(), query, 50, time)?)
     }
 }
+/// Remove only the confirmed, marked preview. Unlike history, this must not
+/// run general expiry maintenance or create a database for a mistyped path.
+pub fn forget_local(dir: &Path, room: Id, confirmation: Id) -> Result<()> {
+    if room != confirmation || !dir.join("pigeon.sqlite").is_file() {
+        return Err(Error::Rejected);
+    }
+    Store::open(dir)?.forget_local_preview(room, confirmation)?;
+    Ok(())
+}
+
 /// Local owner explicitly selected one preview room and channel. Keep IDs,
 /// signatures, paths, device details, and all other channels out of the pipe.
 pub fn preview(dir: &Path, room: Id, channel: Channel) -> Result<(u64, Vec<String>)> {

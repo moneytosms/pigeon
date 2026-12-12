@@ -9,7 +9,7 @@ use std::{
 };
 
 const HELP: &str = "/switch general|frontend|backend|integration   /recent   /search WORDS   /quit\nType a message to save locally. Start with // to send a literal slash.";
-const USAGE: &str = "pigeon demo | pigeon local PRIVATE_DIR | pigeon history PRIVATE_DIR ROOM_ID CHANNEL | pigeon snapshot PRIVATE_DIR ROOM_ID CHANNEL (pipe only)";
+const USAGE: &str = "pigeon demo | pigeon local PRIVATE_DIR | pigeon history PRIVATE_DIR ROOM_ID CHANNEL | pigeon snapshot PRIVATE_DIR ROOM_ID CHANNEL (pipe only) | pigeon forget-local PRIVATE_DIR ROOM_ID --confirm ROOM_ID";
 fn channel(name: &str) -> Option<Channel> {
     Channel::ALL.into_iter().find(|c| c.name() == name)
 }
@@ -161,6 +161,23 @@ fn execute() -> Result<(), String> {
                     .map_err(|_| "Cannot write snapshot".into());
             }
             show(history(Path::new(path), id, ch).map_err(|e| format!("Cannot read: {e:?}"))?);
+            Ok(())
+        }
+        [cmd, path, id, flag, confirmation] if cmd == "forget-local" && flag == "--confirm" => {
+            let exact = |s: &std::ffi::OsStr| {
+                s.to_str()
+                    .filter(|text| !text.bytes().any(|b| b.is_ascii_uppercase()))
+                    .and_then(parse_id)
+            };
+            let room = exact(id).ok_or(USAGE)?;
+            let check = exact(confirmation).ok_or(USAGE)?;
+            if room != check {
+                return Err("Room IDs differ. Nothing removed.".into());
+            }
+            pigeon_daemon::forget_local(Path::new(path), room, check).map_err(
+                |_| "Cannot remove this local preview. Check the directory and room ID.",
+            )?;
+            println!("Removed one local preview and its messages. Other copies may remain.");
             Ok(())
         }
         [cmd] if cmd == "--help" => {
