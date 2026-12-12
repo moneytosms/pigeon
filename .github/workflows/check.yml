@@ -67,4 +67,5 @@ jobs:
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/preview.mjs
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/guide-smoke.mjs
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/brand-smoke.mjs
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/paired.mjs
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/provider-guide-smoke.mjs
