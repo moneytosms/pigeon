@@ -334,7 +334,11 @@ impl Store {
                 Ok(Message {
                     event_id: r.get(0)?,
                     author_id: r.get(1)?,
-                    lamport: r.get(2)?,
+                    lamport: {
+                        let value: i64 = r.get(2)?;
+                        u64::try_from(value)
+                            .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(2, value))?
+                    },
                     body: r.get(3)?,
                 })
             })?

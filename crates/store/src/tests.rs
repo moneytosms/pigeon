@@ -206,3 +206,13 @@ fn signed_replay_and_collision_through_public_api() {
     assert_eq!(store.persist(&verified, 60), Err(Error::Unavailable));
     assert_eq!(store.recent(ROOM, CH, 10, 3).unwrap()[0].body, "one");
 }
+
+#[test]
+fn sqlite_meets_wal_security_floor() {
+    // RUSTSEC-2026-0459: verify what actually gets linked, not just the lockfile.
+    assert!(
+        rusqlite::version_number() >= 3_054_000,
+        "SQLite {}",
+        rusqlite::version()
+    );
+}
