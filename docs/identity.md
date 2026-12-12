@@ -54,9 +54,10 @@ cargo test --locked -p pigeon-identity --lib
 cargo test --locked -p pigeon-identity --test identity no_backend_means_no_keys -- --exact
 ```
 
-Expect four synthetic contract tests and one public-path test, with no
+Expect five synthetic contract tests and one public-path test, with no
 prompts. The race is between two threads in a mock, not OS processes.
-A green result is not permission to enable either adapter.
+A green result is not permission to enable either adapter. Run the separate
+[offline Iroh key-format check](device-field-gate.md) before a field trial.
 
 **Next: disposable platform trials, not implemented.** Run outside normal
 PR jobs, in a fresh test account or VM with no user credentials. Use a

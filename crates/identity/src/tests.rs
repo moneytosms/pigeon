@@ -241,3 +241,36 @@ fn typed_signing_uses_only_its_pinned_transport_identity() {
             .is_err()
     );
 }
+
+mod vector;
+
+#[test]
+fn reopen_v1_record_with_the_public_pin_used_by_iroh() {
+    // Use the literal v1 layout, independent of the current encoder offsets.
+    let scope = Scope::new([8; 16]).unwrap();
+    let expected = Pin {
+        scope,
+        signing: vector::SIGN_PUBLIC,
+        transport: vector::DEVICE_PUBLIC,
+    };
+    let mut record = Zeroizing::new([0u8; 91]);
+    record[..9].copy_from_slice(b"PGVAULT\0\x01");
+    record[9..25].copy_from_slice(&scope.id());
+    record[25] = 1;
+    record[26..58].copy_from_slice(&vector::SIGN_SEED);
+    record[58] = 2;
+    record[59..].copy_from_slice(&vector::DEVICE_SEED);
+    let memory = Memory::default();
+    memory.0.lock().unwrap().record = Some((scope, record));
+    assert_eq!(memory.vault().open(expected).unwrap().pin(), expected);
+    // A store that returns another device's valid record must fail closed.
+    let wrong_scope = Scope::new([9; 16]).unwrap();
+    memory.0.lock().unwrap().record.as_mut().unwrap().0 = wrong_scope;
+    assert!(matches!(
+        memory.vault().open(Pin {
+            scope: wrong_scope,
+            ..expected
+        }),
+        Err(Error::Invalid)
+    ));
+}
