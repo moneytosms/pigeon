@@ -63,6 +63,25 @@ Open the loopback URL printed by Vite. Stop it with Ctrl+C. Don't expose this se
 
 After installing both toolchains and the locked UI dependencies, run `sh scripts/check.sh` for formatting, Clippy, Rust and frontend tests, type-checking and the browser build. The transport experiment runs separately. See [Contributing](CONTRIBUTING.md).
 
+### Optional checks
+
+- [Security boundaries and open risks](docs/security.md) describe what these tests do and do not establish.
+- [Local delivery test](spikes/iroh/tests/delivery.rs): one owner and one guest on loopback exercised admission and approval. After reopening both SQLite stores, retrying a committed message produced a duplicate receipt and left one copy. The test coordinates queue cleanup locally. **No delivery acknowledgement travels over the wire.**
+- [Native source preview](apps/desktop/src-tauri/README.md): follow the separate build and test instructions for Tauri. The window runs the same disposable UI without daemon IPC. A graphical session is needed to test it. The source checks do not certify runtime behavior on Linux or macOS, and there is no installer.
+
+To run the optional browser smoke test, use an external installation of `playwright-core` and a compatible Chromium executable. No change to the workspace dependencies is needed. In one terminal:
+
+```sh
+pnpm build
+pnpm --filter @pigeon/desktop run preview --port 4203 --strictPort
+```
+
+In another terminal at the repository root, substitute the paths on your machine:
+
+```sh
+NODE_PATH=/path/to/external/node_modules CHROMIUM=/path/to/chromium node apps/desktop/tests/smoke.cjs
+```
+
 ## What counts as ready?
 
 These are acceptance criteria, **not** a list of shipped features.
