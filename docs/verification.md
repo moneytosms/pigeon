@@ -13,6 +13,23 @@ Install the [workspace prerequisites](../README.md#verify-the-workspace) first. 
 | `sh scripts/check-loopback.sh` | Direct or isolated HTTPS-relay transport proof fails, or the explicit independent process approval/retry/revoke or refusal tests are absent or fail. See [their boundaries](../spikes/iroh/README.md). |
 | `CHROMIUM=/absolute/path/to/chromium node apps/desktop/tests/preview.mjs` | After `pnpm build`, the disposable browser demo cannot complete its keyboard, mention, search or responsive-layout flow, the read-only fixture becomes interactive or stays visible past expiry, or the page tries to fetch a nonlocal resource. This is not a native window test. |
 
+For the browser checks below, build once with `pnpm build` and set
+`CHROMIUM` to an installed Chromium or Chrome executable. Each row states
+what a user should experience, not a claim that the full product ships.
+
+| Try this | Expected outcome | Check |
+| --- | --- | --- |
+| Send a mention before opening settings | Chat needs no login. The sample response count stays unchanged. Provider instructions do not activate a tool, request credentials or contact a service. | `node apps/desktop/tests/provider-guide-smoke.mjs` |
+| Skip or replay the demo guide | Keyboard navigation, draft preservation and focus restoration work, including narrow layouts. The guide never opens over a read-only snapshot. | `node apps/desktop/tests/guide-smoke.mjs` |
+| Turn on reduced motion | The carrier stays still. With motion enabled it greets once, without obscuring channel controls. | `node apps/desktop/tests/brand-smoke.mjs` |
+| Approve or decline a [human chat](human-chat.md) in two terminals | On one Unix account, only peers that pass pin checks and explicit admission can exchange messages. Interrupted receipt and queue recovery are separate library checks. | `sh scripts/check-loopback.sh` |
+| Paste a burst or stop the CLI just after a save | A fresh history process finds exactly the expected lines. The [local stress run](local-stress.md) also reports latency tails. | `python3 scripts/stress-local.py target/release/pigeon` after a release build |
+
+Before release, repeat keyboard navigation and reduced motion in each supported
+native window with a screen reader and 200% scaling. Verify that the paused
+state is announced and that every action works without the greeting. These
+are manual checks, not established by headless browser tests.
+
 Workspace jobs target Linux and macOS. Loopback jobs run separately on Linux and macOS; browser and graphical Tauri smoke run on Linux. The browser job uses the runner's installed Chrome, reports its version and closes the temporary preview. Check [the workflow](../.github/workflows/check.yml) for the actual job outcomes. A passing browser job is not a VoiceOver, WebKit, two-person, latency or privacy result.
 
 ## Field trial: pending, not run by CI
