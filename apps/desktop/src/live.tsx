@@ -61,7 +61,7 @@ function Secret({
         autoCapitalize="off"
         spellCheck={false}
         value={value}
-        maxLength={label === "Invite code" ? 1025 : 65}
+        maxLength={label === "Invite code" ? 184 : 65}
         onChange={(e) => change?.(e.target.value.trim())}
         onFocus={(e) => {
           if (!change) e.currentTarget.select();
@@ -71,7 +71,25 @@ function Secret({
   );
 }
 
+function inviteMode(value: string): Mode | null {
+  if (/^[\w-]{43}(?:\.[\w-]{43}){2}$/.test(value)) return "Tab room";
+  if (/^pigeon1(?:\.[\w-]{43}){4}$/.test(value)) return "Server room";
+  return null;
+}
+
 function Invite({ code }: { code: string }) {
+  const [notice, note] = useState("");
+  async function copy() {
+    if (!inviteMode(code)) return;
+    try {
+      await navigator.clipboard.writeText(location.origin + "/#join=" + code);
+      note(
+        "Link copied. Share privately with the other window on this computer.",
+      );
+    } catch {
+      note("Clipboard unavailable. Reveal and copy the code manually.");
+    }
+  }
   const [visible, reveal] = useState(false);
   useEffect(() => {
     if (!visible) return;
@@ -84,9 +102,11 @@ function Invite({ code }: { code: string }) {
       <button onClick={() => reveal(!visible)}>
         {visible ? "Hide invite" : "Reveal invite"}
       </button>
+      <button onClick={() => void copy()}>Copy invite link</button>
+      {notice && <small role="status">{notice}</small>}
       <small>
-        Single use · Up to two minutes. Share privately, never in a URL. Wait
-        for review before inviting someone else.
+        Single use · Up to two minutes. The link contains a secret. Keep it
+        private and check pins separately.
       </small>
     </div>
   );
@@ -277,9 +297,13 @@ function Messages({
 }
 
 function Live() {
-  const [mode, choose] = useState<Mode | null>(null);
-  const [joining, join] = useState(false),
-    [code, edit] = useState("");
+  const [code, edit] = useState(() => {
+    const value = invitation ?? "";
+    invitation = "";
+    return value;
+  });
+  const [mode, choose] = useState<Mode | null>(() => inviteMode(code));
+  const [joining, join] = useState(!!code);
   const [owner, host] = useState(false);
   const [state, show] = useState<State | null>(null);
   const [error, warn] = useState("");
@@ -581,11 +605,16 @@ function Live() {
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (/^[a-zA-Z0-9_.-]{1,1024}$/.test(code))
-                        void start("guest");
+                      if (inviteMode(code) === mode) void start("guest");
                     }}
                   >
                     <Secret label="Invite code" value={code} change={edit} />
+                    {code && inviteMode(code) !== mode && (
+                      <small role="alert">
+                        Check the room type and paste the complete invite code,
+                        not the link.
+                      </small>
+                    )}
                     <div className="pair-buttons">
                       <button
                         type="button"
@@ -598,7 +627,7 @@ function Live() {
                       </button>
                       <button
                         className="primary"
-                        disabled={!/^[a-zA-Z0-9_.-]{1,1024}$/.test(code)}
+                        disabled={inviteMode(code) !== mode}
                       >
                         Request to join
                       </button>
@@ -631,7 +660,9 @@ function Live() {
                       ? "Preparing the room…"
                       : owner
                         ? "Waiting for a guest"
-                        : "Waiting for approval"}
+                        : server && state.count === 1
+                          ? "No other members connected"
+                          : "Waiting for approval"}
                 </h1>
                 {expiry}
                 {owner && state.code && !review && (
@@ -649,19 +680,37 @@ function Live() {
   );
 }
 
-const allowed =
-  location.origin === "http://127.0.0.1:4317" &&
-  window.top === window &&
-  !location.hash &&
-  !location.search;
-if (!allowed && (location.hash || location.search))
-  history.replaceState(null, "", "/");
+// Never ask the server to interpret a secret, including on refresh. A link
+// fills the form only; opening it does not consume the one-use invitation.
+function takeInvite(): string | null {
+  const { hash, origin, pathname, search, username, password } = new URL(
+    location.href,
+  );
+  if (hash || search) history.replaceState(null, "", "/");
+  if (
+    !/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(origin) ||
+    window.top !== window ||
+    username ||
+    password ||
+    search ||
+    pathname !== "/"
+  )
+    return null;
+  if (!hash) return "";
+  if (hash.length > 189 || !hash.startsWith("#join=")) return null;
+  const code = hash.slice(6);
+  return inviteMode(code) ? code : null;
+}
+let invitation = takeInvite();
+window.addEventListener("hashchange", () => {
+  if (location.hash) history.replaceState(null, "", "/");
+});
 createRoot(document.getElementById("root")!).render(
-  allowed ? (
+  invitation !== null ? (
     <Live />
   ) : (
     <p>
-      Open the local service at http://127.0.0.1:4317/ without any invite in the
+      Check the invitation or open the local service without any invite in the
       URL.
     </p>
   ),

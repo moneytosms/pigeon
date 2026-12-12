@@ -6,9 +6,11 @@ import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
 import config from "../vite.live.config.mjs";
 
+const tabCode = Array(3).fill("a".repeat(43)).join(".");
+const hostedCode = "pigeon1." + Array(4).fill("a".repeat(43)).join(".");
 const testTransport = `
-  async function start(role,code,emit) {
-    const s={phase:role==="host"?"waiting":"verify",pin:"a".repeat(64),code:role==="host"?"fixture":"",messages:[],sending:false,count:1,expires:Math.floor(Date.now()/1000)+1800};
+  async function start(invite,role,code,emit) {
+    const s={phase:role==="host"?"waiting":"verify",pin:"a".repeat(64),code:role==="host"?invite:"",messages:[],sending:false,count:1,expires:Math.floor(Date.now()/1000)+1800};
     window.requestGuest=()=>{ s.phase="verify";emit(s); };
     emit(s);
     return {
@@ -17,7 +19,7 @@ const testTransport = `
        close(){},end(){},deny(){s.phase="waiting";emit(s)}
     };
   }
-  export { start as startRtc, start as startHosted };
+  export const startRtc=start.bind(null,"${tabCode}"), startHosted=start.bind(null,"${hostedCode}");
 `;
 const { output } = await build({
   ...config,
@@ -44,7 +46,7 @@ files.set(
   "/pigeon.svg",
   await readFile(new URL("../public/pigeon.svg", import.meta.url)),
 );
-const origin = "http://127.0.0.1:4317";
+const origin = "http://127.0.0.1:49157";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
   const page = await browser.newPage({
@@ -74,15 +76,47 @@ try {
   });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const field = (name) => page.getByLabel(name, { exact: true });
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value) => {
+          window.fixtureLink = value;
+        },
+      },
+    }),
+  );
   await page.goto(origin + "/?unexpected=1");
   await page.getByText(/without any invite/).waitFor();
   assert.equal(page.url(), origin + "/");
+  for (const suffix of [
+    "#join=bad",
+    "#join=" + "a".repeat(2048),
+    "?bad=1#join=" + tabCode,
+  ]) {
+    await page.goto("about:blank");
+    await page.goto(origin + "/" + suffix);
+    await page.getByText(/without any invite/).waitFor();
+    assert.equal(page.url(), origin + "/");
+    assert.equal(await field("Invite code").count(), 0);
+  }
   for (const mode of ["Tab room", "Server room"]) {
-    await page.goto(origin);
+    const code = mode === "Tab room" ? tabCode : hostedCode;
+    await page.goto("about:blank");
+    await page.goto(origin + "/#join=" + code);
+    await button("Request to join").waitFor();
+    assert.equal(page.url(), origin + "/");
+    assert.equal(await field("Invite code").inputValue(), code);
+    assert.equal(await field("Host pin").count(), 0);
+    await page.reload();
     await button(mode).click();
     await button("Create a room").click();
     await button("Reveal invite").click();
-    assert.equal(await field("Invite code").inputValue(), "fixture");
+    assert.equal(await field("Invite code").inputValue(), code);
+    await button("Copy invite link").click();
+    assert.equal(
+      await page.evaluate(() => window.fixtureLink),
+      origin + "/#join=" + code,
+    );
     await page.evaluate(() => window.requestGuest());
     await field("Guest pin").waitFor();
     assert.equal(await field("Invite code").count(), 0);
@@ -105,7 +139,7 @@ try {
     await button("Join a room").click();
     await field("Invite code").fill("https://invalid.test/code");
     assert(await button("Request to join").isDisabled());
-    await field("Invite code").fill("fixture");
+    await field("Invite code").fill(code);
     await button("Request to join").click();
     await field("Host pin").fill("b".repeat(64));
     await button("Verify host").click();
