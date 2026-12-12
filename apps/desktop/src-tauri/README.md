@@ -99,3 +99,17 @@ This uses synthetic data in a private temporary directory. It checks the
 production frontend at 1320, 680 and 340 pixels against an in-memory
 fixture origin, not Tauri itself. Remove the temporary test directory after
 use. The native window still needs platform checks with the sandbox intact.
+
+### Linux native integration check
+
+With the prerequisites in [the Linux job](../../../.github/workflows/native-preview.yml)
+and the locked pnpm dependencies installed, run `sh scripts/check-native.sh`
+at the root. Use `--headless` to stop after compilation, tests, and the
+actual CLI-to-native validation pipe without launching any window.
+
+The full check uses a new Xvfb display and D-Bus session, a temporary home
+and synthetic room. It checks the viewer's window pixels with local OCR,
+then filters with Ctrl+F and clears with Escape. It does not save or upload
+screenshots. A missing display, broken webview sandbox or unreadable test
+text fails this check; do not disable the sandbox to force a pass. It is
+not a macOS, live chat, or authenticated IPC test.
