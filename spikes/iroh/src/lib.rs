@@ -12,7 +12,7 @@ use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr,
     endpoint::{Connection, IncomingAddr, PortmapperConfig, presets},
 };
-pub use pair::{Guest, Pending, Session};
+pub use pair::{CodeSession, Guest, Pending, Session};
 use pigeon_core::{Id, Key, Room, SigningKey};
 use pigeon_store::{Roster, Store};
 use std::{

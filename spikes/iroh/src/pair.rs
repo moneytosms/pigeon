@@ -1,6 +1,7 @@
-//! Only a public key pin and file location are shown. A single-use secret
+//! The CLI exposes a private file path. Desktop uses a one-shot code which
 //! never travels in argv, logs, URIs, terminal input or the guest's proof.
 use super::*;
+use ed25519_dalek::{Signature, Signer, VerifyingKey};
 use pigeon_admission::{Invite, OwnerAdmission};
 use pigeon_net::Link;
 use rustix::fs::{Mode, OFlags, open};
@@ -57,13 +58,15 @@ fn offer(dir: &TempDir, room: Room, port: u16, invite: &Invite) -> Result<NamedT
     file.flush().map_err(|_| Error::Storage)?;
     Ok(file)
 }
-fn field<const N: usize>(file: &mut File) -> Result<[u8; N]> {
+fn field<const N: usize>(file: &mut impl Read) -> Result<[u8; N]> {
     let mut bytes = [0; N];
     file.read_exact(&mut bytes).map_err(|_| Error::Invalid)?;
     Ok(bytes)
 }
 pub(super) fn read(path: &Path, pin: &str) -> Result<(Room, Peer, Invite)> {
-    let mut file = open_private(path)?;
+    parse(open_private(path)?, pin)
+}
+fn parse(mut file: impl Read, pin: &str) -> Result<(Room, Peer, Invite)> {
     if &field(&mut file)? != MAGIC {
         return Err(Error::Invalid);
     }
@@ -74,7 +77,7 @@ pub(super) fn read(path: &Path, pin: &str) -> Result<(Room, Peer, Invite)> {
     let owner_id = field(&mut file)?;
     let expires_at = u64::from_be_bytes(field(&mut file)?);
     let port = u16::from_be_bytes(field(&mut file)?);
-    let mut text = Zeroizing::new(String::new());
+    let mut text = Zeroizing::new(String::with_capacity(513));
     file.take(513)
         .read_to_string(&mut text)
         .map_err(|_| Error::Invalid)?;
@@ -101,6 +104,58 @@ pub(super) fn read(path: &Path, pin: &str) -> Result<(Room, Peer, Invite)> {
     ))
 }
 
+// The CLI envelope has file permissions as its local boundary. A pasted
+// code must also authenticate the routing port and every metadata byte
+// against the independent pin before a guest can initiate a dial.
+const DOMAIN: &[u8; 8] = b"PGCODE01";
+const MAX_CODE: usize = 1024;
+fn encode_code(
+    room: Room,
+    port: u16,
+    invite: &Invite,
+    key: &SigningKey,
+) -> Result<Zeroizing<String>> {
+    let text = invite.expose();
+    let mut bytes = Zeroizing::new(Vec::with_capacity(MAX_CODE / 2));
+    for part in [
+        DOMAIN.as_slice(),
+        MAGIC,
+        &room.owner_key,
+        &room.owner_id,
+        &room.expires_at.to_be_bytes(),
+        &port.to_be_bytes(),
+        text.as_bytes(),
+    ] {
+        if bytes.len() + part.len() + 64 > MAX_CODE / 2 {
+            return Err(Error::Invalid);
+        }
+        bytes.extend_from_slice(part);
+    }
+    let signature = key.sign(&bytes);
+    bytes.extend_from_slice(&signature.to_bytes());
+    Ok(Zeroizing::new(base16ct::lower::encode_string(&bytes)))
+}
+pub(super) fn decode_code(code: &str, pin: &str) -> Result<(Room, Peer, Invite)> {
+    if code.len() > MAX_CODE || code.len() < 2 * (DOMAIN.len() + 64) || pin.len() != 64 {
+        return Err(Error::Invalid);
+    }
+    let mut owner = [0; 32];
+    base16ct::lower::decode(pin, &mut owner).map_err(|_| Error::Invalid)?;
+    let trusted = VerifyingKey::from_bytes(&owner).map_err(|_| Error::Denied)?;
+    if trusted.is_weak() {
+        return Err(Error::Denied);
+    }
+    let mut buf = Zeroizing::new([0; MAX_CODE / 2]);
+    let bytes = base16ct::lower::decode(code, &mut buf[..]).map_err(|_| Error::Invalid)?;
+    let (signed, sig) = bytes.split_at(bytes.len() - 64);
+    let payload = signed.strip_prefix(DOMAIN).ok_or(Error::Invalid)?;
+    let signature = Signature::from_slice(sig).map_err(|_| Error::Invalid)?;
+    trusted
+        .verify_strict(signed, &signature)
+        .map_err(|_| Error::Denied)?;
+    parse(payload, pin)
+}
+
 struct Worker(JoinHandle<Result<Chat>>);
 impl Drop for Worker {
     fn drop(&mut self) {
@@ -112,16 +167,16 @@ impl Worker {
         (&mut self.0).await.map_err(|_| Error::Closed)?
     }
 }
-struct Ready {
-    file: PathBuf,
+struct Ready<T> {
+    handoff: T,
     pin: String,
 }
 struct Candidate {
     pin: String,
     decision: oneshot::Sender<bool>,
 }
-pub struct Session {
-    ready: Ready,
+pub struct Session<T = PathBuf> {
+    ready: Ready<T>,
     worker: Worker,
     candidate: oneshot::Receiver<Candidate>,
 }
@@ -129,11 +184,43 @@ pub struct Pending {
     worker: Worker,
     candidate: Candidate,
 }
+/// No filesystem invite is created for this session. One explicit copy only.
+pub type CodeSession = Session<Option<Zeroizing<String>>>;
 impl Session {
     pub async fn host() -> Result<Self> {
+        Self::start(|dir, room, port, invite, _| {
+            let file = offer(dir, room, port, invite)?;
+            Ok((file.path().to_owned(), Some(file)))
+        })
+        .await
+    }
+    pub fn invite_path(&self) -> &Path {
+        &self.ready.handoff
+    }
+    pub async fn host_code() -> Result<CodeSession> {
+        CodeSession::start(|_, room, port, invite, key| {
+            Ok((Some(encode_code(room, port, invite, key)?), None))
+        })
+        .await
+    }
+}
+impl CodeSession {
+    /// Return only to an explicit local copy action. Never log the returned
+    /// buffer (including via Debug), include it in snapshots or persist it.
+    pub fn invite_code(&mut self) -> Result<Zeroizing<String>> {
+        if self.worker.0.is_finished() {
+            return Err(Error::Closed);
+        }
+        self.ready.handoff.take().ok_or(Error::Closed)
+    }
+}
+type Handoff<T> =
+    fn(&TempDir, Room, u16, &Invite, &SigningKey) -> Result<(T, Option<NamedTempFile>)>;
+impl<T: Send + 'static> Session<T> {
+    async fn start(handoff: Handoff<T>) -> Result<Self> {
         let (tx, ready) = oneshot::channel();
         let (request, candidate) = oneshot::channel();
-        let mut worker = Worker(tokio::spawn(host(tx, request)));
+        let mut worker = Worker(tokio::spawn(host(tx, request, handoff)));
         match timeout(Duration::from_secs(5), ready)
             .await
             .map_err(|_| Error::Timeout)?
@@ -148,9 +235,6 @@ impl Session {
     }
     pub fn pin(&self) -> String {
         self.ready.pin.clone()
-    }
-    pub fn invite_path(&self) -> &Path {
-        &self.ready.file
     }
     pub async fn review(mut self) -> Result<Pending> {
         match self.candidate.await {
@@ -180,7 +264,11 @@ impl Pending {
         }
     }
 }
-async fn host(ready: oneshot::Sender<Ready>, request: oneshot::Sender<Candidate>) -> Result<Chat> {
+async fn host<T>(
+    ready: oneshot::Sender<Ready<T>>,
+    request: oneshot::Sender<Candidate>,
+    handoff: Handoff<T>,
+) -> Result<Chat> {
     let device = Device::new().await?;
     let start = now()?;
     let room = Room {
@@ -194,10 +282,10 @@ async fn host(ready: oneshot::Sender<Ready>, request: oneshot::Sender<Candidate>
     let mut data = Scratch::create(&initial)?;
     let mut guard = OwnerAdmission::open(&mut data.db, room, device.device(), &device.key, now()?)?;
     let invite = guard.mint(now()?, start + INVITE_SECS)?;
-    let file = offer(&data.dir, room, device.port, &invite)?;
+    let (handoff, file) = handoff(&data.dir, room, device.port, &invite, &device.key)?;
     ready
         .send(Ready {
-            file: file.path().to_owned(),
+            handoff,
             pin: hex(&room.owner_key),
         })
         .map_err(|_| Error::Closed)?;
@@ -290,7 +378,12 @@ impl Guest {
         hex(&self.0.device())
     }
     pub async fn join(self, file: &Path, owner_pin: &str) -> Result<Chat> {
-        let (room, peer, invite) = read(file, owner_pin)?;
+        self.connect(read(file, owner_pin)?).await
+    }
+    pub async fn join_code(self, code: &str, owner_pin: &str) -> Result<Chat> {
+        self.connect(decode_code(code, owner_pin)?).await
+    }
+    async fn connect(self, (room, peer, invite): (Room, Peer, Invite)) -> Result<Chat> {
         let device = self.0;
         let conn = bounded(IO, peer.dial(&device.ep, JOIN)).await?;
         let response = bounded(REVIEW + IO + IO, async {
@@ -332,5 +425,34 @@ impl Guest {
             return Err(Error::Denied);
         }
         Chat::start(device, peer, room, Scratch::create(&roster)?)
+    }
+}
+
+#[test]
+fn code_requires_live_invite_and_owner_pin() {
+    let key = SigningKey::from_bytes(&[3; 32]);
+    let endpoint = SigningKey::from_bytes(&[4; 32]).verifying_key().to_bytes();
+    let t = now().unwrap();
+    let room = Room {
+        room_id: [5; 16],
+        owner_id: [6; 16],
+        owner_key: key.verifying_key().to_bytes(),
+        epoch: 1,
+        expires_at: t + SESSION_SECS,
+    };
+    let mut guard = pigeon_admission::Guard::new(room, endpoint).unwrap();
+    let pin = hex(&room.owner_key);
+    let expired = guard.mint(&key, t - 200, t - 80).unwrap();
+    let stale = encode_code(room, 8080, &expired, &key).unwrap();
+    assert!(matches!(decode_code(&stale, &pin), Err(Error::Expired)));
+    let fresh = guard.mint(&key, t, t + INVITE_SECS).unwrap();
+    let code = encode_code(room, 8080, &fresh, &key).unwrap();
+    let (parsed, peer, _) = decode_code(&code, &pin).unwrap();
+    assert_eq!(parsed.room_id, room.room_id);
+    assert_eq!(peer.endpoint, endpoint);
+    assert_eq!(peer.port, 8080);
+    assert!(decode_code(&code, &hex(&endpoint)).is_err());
+    for prefix in 0..code.len() {
+        assert!(decode_code(&code[..prefix], &pin).is_err());
     }
 }

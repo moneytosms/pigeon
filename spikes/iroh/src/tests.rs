@@ -166,3 +166,51 @@ async fn interrupted_join() {
     assert_eq!(right.retry().await, Err(Error::Expired));
     tokio::join!(left.close(), right.close());
 }
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "one-shot memory handoff, two disposable local endpoints"]
+async fn code_pair() {
+    let mut owner = Session::host_code().await.unwrap();
+    let pin = owner.pin();
+    let code = owner.invite_code().unwrap();
+    assert!(owner.invite_code().is_err());
+    assert_eq!(code.len(), 876);
+    assert!(pair::decode_code(&code, &pin).is_ok());
+    for bad in [
+        "",
+        "/tmp/invite",
+        "🚫",
+        &"a".repeat(1025),
+        &code[2..],
+        &code.to_uppercase(),
+    ] {
+        assert!(pair::decode_code(bad, &pin).is_err());
+    }
+    for offset in [0, 8, 16, 48, 64, 72, 74, 374, 437] {
+        let mut changed = Zeroizing::new(code.as_bytes().to_vec());
+        changed[2 * offset] = if changed[2 * offset] == b'0' {
+            b'1'
+        } else {
+            b'0'
+        };
+        assert!(pair::decode_code(std::str::from_utf8(&changed).unwrap(), &pin).is_err());
+    }
+    let guest = Guest::new().await.unwrap();
+    let expected = guest.pin();
+    assert!(pair::decode_code(&code, &expected).is_err());
+    let (mut a, b) = tokio::join!(
+        async {
+            let review = owner.review().await.unwrap();
+            assert_eq!(review.pin(), expected);
+            review.approve(&expected).await.unwrap()
+        },
+        guest.join_code(&code, &pin)
+    );
+    drop(code);
+    let mut b = b.unwrap();
+    assert_eq!(a.send("one").await, Ok(Delivery::Delivered));
+    assert_eq!(read(&mut b).await, "one");
+    assert_eq!(b.send("two").await, Ok(Delivery::Delivered));
+    assert_eq!(read(&mut a).await, "two");
+    tokio::join!(a.close(), b.close());
+}

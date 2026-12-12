@@ -2438,7 +2438,9 @@ dependencies = [
 name = "pigeon-iroh-proof"
 version = "0.0.0"
 dependencies = [
+ "base16ct",
  "crossterm",
+ "ed25519-dalek 2.2.0",
  "futures-util",
  "getrandom 0.4.4",
  "iroh",
