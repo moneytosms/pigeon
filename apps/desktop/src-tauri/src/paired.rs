@@ -1,6 +1,6 @@
 //! A single ephemeral room. Only this task owns Iroh, identities, temporary
 //! storage and admission. The renderer cannot choose an address or file path.
-use pigeon_iroh_proof::{Chat, Delivery, Error, Guest, Session};
+use pigeon_iroh_proof::{Chat, Delivery, Error, Guest, MAX_MESSAGE_BYTES, Session, valid_message};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
@@ -120,11 +120,6 @@ fn valid_pin(value: &str) -> bool {
     value.len() == 64 && hex(value)
 }
 
-fn valid_body(s: &str) -> bool {
-    s.len() <= 4096 && !s.trim().is_empty()
-        && !s.chars().any(|c| c.is_control() || matches!(c, '\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
-}
-
 impl Bridge {
     fn apply(&self, action: Action) -> Result<View> {
         use Action::*;
@@ -201,7 +196,10 @@ impl Bridge {
             Approve { pin } if v.phase == Phase::Review && valid_pin(pin) => (),
             Deny {} if v.phase == Phase::Review => (),
             Send { body }
-                if v.phase == Phase::Open && !v.sending && v.pending == 0 && valid_body(body) => {}
+                if v.phase == Phase::Open
+                    && !v.sending
+                    && v.pending == 0
+                    && valid_message(body) => {}
             Retry {} if v.phase == Phase::Open && !v.sending && v.pending != 0 => (),
             Revoke {} if v.phase == Phase::Open && !v.sending && v.owner => (),
             _ => return Err(REFUSED),
@@ -327,7 +325,7 @@ fn parse(value: &serde_json::Value) -> Result<Action> {
     for (key, value) in fields {
         let limit = match key.as_str() {
             "type" => 8,
-            "body" => 4096,
+            "body" => MAX_MESSAGE_BYTES,
             "pin" => 64,
             "code" => 1024,
             _ => return Err(REFUSED),
@@ -374,10 +372,10 @@ mod tests {
             assert!(matches!(parse(&payload), Err(REFUSED)));
         }
         assert!(parse(&json!({"action":{"type":"send","body":"é".repeat(2048)}})).is_ok());
-        assert!(!valid_body("\u{202e}spoof"));
-        assert!(!valid_body("a\nb"));
-        assert!(!valid_body("   "));
-        assert!(valid_body("/not-a-command"));
+        assert!(!valid_message("\u{202e}spoof"));
+        assert!(valid_message("a\nb"));
+        assert!(!valid_message("   "));
+        assert!(valid_message("/not-a-command"));
         let bridge = Bridge::default();
         for action in [
             Action::Join {
@@ -454,14 +452,34 @@ mod tests {
         wait(&host, |s| s.phase == Phase::Open).await;
         assert!(guest.apply(Action::Revoke {}).is_err());
         assert!(guest.apply(Action::Retry {}).is_err());
-        assert!(guest.apply(Action::Send { body: "\n".into() }).is_err());
+        for body in [
+            "\n",
+            "line\r\nnext",
+            "a\0b",
+            "a\tb",
+            "a\u{0085}b",
+            "a\u{2028}b",
+            "a\u{202e}b",
+            "a\u{2066}b",
+            "\u{1b}[31mtext",
+        ] {
+            assert!(guest.apply(Action::Send { body: body.into() }).is_err());
+        }
+        for body in ["x\n".repeat(16), "é".repeat(2049)] {
+            assert!(guest.apply(Action::Send { body }).is_err());
+        }
         for (i, (a, b)) in [(&guest, &host), (&host, &guest)].into_iter().enumerate() {
-            let text = format!("/leave <test> 🕊 {i}");
-            assert!(
-                a.apply(Action::Send { body: text.clone() })
-                    .unwrap()
-                    .sending
-            );
+            // Exercise the renderer's JSON boundary, the encrypted wire and
+            // both views. Slash-prefixed lines remain text, not commands.
+            let text = if i == 0 {
+                "  Build ready 👩🏽‍💻\n\n/leave <test> 🕊️\nCafe\u{301}  ".to_owned()
+            } else {
+                let mut full = "✅\n".repeat(15);
+                full.push_str(&"x".repeat(4096 - full.len()));
+                full
+            };
+            let action = parse(&json!({"action":{"type":"send","body":text}})).unwrap();
+            assert!(a.apply(action).unwrap().sending);
             assert!(
                 a.apply(Action::Send {
                     body: "duplicate".into()
@@ -471,6 +489,8 @@ mod tests {
             let received = wait(b, |s| s.messages.len() == i + 1).await;
             let sent = wait(a, |s| !s.sending).await;
             assert_eq!(received.messages[i].body, text);
+            assert_eq!(sent.messages[i].body, text);
+            assert_eq!(json!(received)["messages"][i]["body"], text);
             assert!(!received.messages[i].mine);
             assert!(sent.messages[i].mine && sent.messages[i].delivered);
             assert_eq!(sent.pending, 0);

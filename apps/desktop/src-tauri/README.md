@@ -91,10 +91,12 @@ logs, recordings and clipboard history. If leaked, close and restart.
 - The local Iroh transport binds to loopback. It uses temporary identities
   and **unencrypted** temporary storage. Closing is not secure erasure or
   deletion of the peer's copy. Use fictional data.
-- The view shows the latest 40 messages. Send one single-line message at a
-  time (4,096 UTF-8 bytes maximum). Retry pending delivery before sending
-  another. Delivery confirms receipt, not reading. Leave discards pending
-  work and requests cancellation; an in-flight send may already have arrived.
+- The view shows the latest 40 messages. Press Enter to send or Shift+Enter
+  for a new line. Each message can contain up to 16 lines and 4,096 UTF-8
+  bytes. Only LF line breaks are accepted by the native bridge. Retry pending
+  delivery before sending another. Delivery confirms receipt, not reading.
+  Leave discards pending work and requests cancellation; a send may
+  already have arrived.
 - Both the **paired** Cargo feature and **--paired** runtime switch are
   required. Only that local webview receives one typed command, `paired`.
   It accepts fixed room actions, no paths, URLs, shell commands or provider
