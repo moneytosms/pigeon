@@ -101,7 +101,17 @@ def check_lock_handoff():
     state = Path(env["PIGEON_HOME"])
     assert not (state / "daemon.sock").exists()
     with (state / "daemon.lock").open("rb") as held:
-        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Shutdown removes the socket before releasing the daemon's lock.
+        # Wait for the actual handoff, not just the socket to disappear.
+        deadline = time.monotonic() + 8
+        while True:
+            try:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as err:
+                if time.monotonic() >= deadline:
+                    raise AssertionError("stopped daemon did not release daemon.lock") from err
+                time.sleep(0.05)
         # Check that this test lock actually prevents a daemon from binding.
         subprocess.run([exe, "daemon", "run"], env=env, check=True, timeout=3)
         assert not (state / "daemon.sock").exists()
