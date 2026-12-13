@@ -5,6 +5,8 @@
 #![forbid(unsafe_code)]
 
 mod ack;
+mod owner;
+pub use owner::OwnerNote;
 mod roster;
 pub use roster::{Member, Roster, PAIR_WINDOW};
 

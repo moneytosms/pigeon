@@ -5,6 +5,10 @@ on:
       - '.github/workflows/release-candidate.yml'
       - 'scripts/package-candidate.py'
       - 'scripts/preview_install.py'
+      - 'scripts/install.py'
+      - 'scripts/build-distribution.py'
+      - 'scripts/tests/install-distribution.py'
+      - 'scripts/milestone-field.mjs'
       - 'apps/desktop/**'
       - 'crates/**'
       - 'spikes/**'
@@ -51,18 +55,25 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm build
           cargo build --locked --release -p pigeon-cli
-      - name: Install, start and remove packaged Unix preview
+      - name: Install, launch, upgrade and remove lean and desktop on Unix
         if: runner.os != 'Windows'
         shell: bash
         run: |
           set -eu
-          cargo build --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml --features paired
-          cargo build --locked --release --manifest-path spikes/iroh/Cargo.toml --bin chat
-          # macOS ships Bash 3.2, where expanding an empty array under -u fails.
-          set -- --desktop "$CARGO_TARGET_DIR/release/pigeon-desktop-preview" \
-            --cli "$CARGO_TARGET_DIR/release/pigeon" --chat "$CARGO_TARGET_DIR/release/chat" --output packages
-          if [[ "$RUNNER_OS" == Linux ]]; then set -- "$@" --graphical; fi
-          python3 -B scripts/package-candidate.py "$@"
+          pnpm build:web
+          cargo build --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B scripts/build-distribution.py --output packages --revision "$GITHUB_SHA" \
+            --desktop "$CARGO_TARGET_DIR/release/pigeon-desktop-preview" \
+            --cli "$CARGO_TARGET_DIR/release/pigeon" --web apps/desktop/dist-web
+          node scripts/milestone-field.mjs --prepare "$GITHUB_SHA" packages packages \
+            > "$RUNNER_TEMP/pigeon-field-preflight.json"
+          cp scripts/install.py packages/
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            dbus-run-session -- xvfb-run -a python3 -B scripts/tests/install-distribution.py packages --graphical
+          else
+            python3 -B scripts/tests/install-distribution.py packages --graphical
+          fi
       - name: Install, validate and remove packaged Windows preview
         if: runner.os == 'Windows'
         shell: pwsh

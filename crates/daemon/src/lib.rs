@@ -1,7 +1,14 @@
-//! In-process local preview. No listener, IPC, provider, or incoming-frame API.
-//! This is a trusted native service, NOT an interface for untrusted webviews.
-//! Storage paths and history selection must remain under local owner control.
+//! The local daemon exposes an owner-only Unix socket. Its historical
+//! in-process API remains confined to the existing snapshot consumers.
 #![forbid(unsafe_code)]
+#[cfg(unix)]
+pub(crate) mod asks;
+#[cfg(unix)]
+pub mod ipc;
+#[cfg(unix)]
+pub mod provider;
+#[cfg(unix)]
+pub mod web;
 use pigeon_core::{Event, Lease, MAX_LEASE_SECONDS, Role, Room, SigningKey};
 pub use pigeon_core::{Id, MAX_TEXT};
 pub use pigeon_store::Message;

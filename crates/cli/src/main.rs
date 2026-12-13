@@ -187,7 +187,32 @@ fn execute() -> Result<(), String> {
         _ => Err(USAGE.into()),
     }
 }
+#[cfg(unix)]
+mod commands;
+#[cfg(unix)]
+mod terminal;
+
 fn main() -> ExitCode {
+    #[cfg(unix)]
+    if !matches!(
+        std::env::args_os()
+            .nth(1)
+            .as_deref()
+            .and_then(|s| s.to_str()),
+        Some("demo" | "local" | "history" | "snapshot" | "forget-local")
+    ) {
+        let args = std::env::args_os()
+            .skip(1)
+            .map(|v| v.into_string())
+            .collect::<Result<Vec<_>, _>>();
+        return match args {
+            Ok(args) => commands::main(args),
+            Err(_) => {
+                eprintln!("pigeon: invalid UTF-8");
+                ExitCode::from(2)
+            }
+        };
+    }
     match execute() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

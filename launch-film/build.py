@@ -11,11 +11,11 @@ def main():
   from film import draw,FRAMES,FPS
   from score import music
   music(Path(tmp)/'score.wav')
-  frame=draw(8.7)
+  frame=draw(41.9)
   Image.frombytes('RGB',(1920,1080),frame.get_data(),'raw','BGRX').save(out/'launch.jpg',quality=93,optimize=True)
   shutil.copyfile(root/'captions.vtt',out/'launch.vtt')
   dest=Path(tmp)/'launch.mp4'
-  args=['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-f','rawvideo','-s','1920x1080','-pixel_format','bgr0','-framerate',str(FPS),'-i','pipe:0','-i',str(Path(tmp)/'score.wav'),'-map','0:v','-map','1:a','-c:v','libx264','-pix_fmt','yuv420p','-vf','scale=out_color_matrix=bt709','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-preset','veryfast','-threads','4','-crf','17','-g','60','-c:a','aac','-b:a','192k','-movflags','+faststart','-metadata','title=Pigeon 0.9 | One quick question',str(dest)]
+  args=['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-f','rawvideo','-s','1920x1080','-pixel_format','bgr0','-framerate',str(FPS),'-i','pipe:0','-i',str(Path(tmp)/'score.wav'),'-map','0:v','-map','1:a','-c:v','libx264','-pix_fmt','yuv420p','-vf','scale=out_color_matrix=bt709','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-preset','veryfast','-threads','4','-crf','17','-g','60','-c:a','aac','-b:a','192k','-movflags','+faststart','-metadata','title=Pigeon | One quick question',str(dest)]
   with subprocess.Popen(args,stdin=subprocess.PIPE) as ff:
    for i in range(FRAMES):
     surface=draw(i/FPS);ff.stdin.write(surface.get_data())

@@ -29,6 +29,14 @@ jobs:
           npm install -g --ignore-scripts pnpm@11.25.0
           pnpm install --frozen-lockfile --ignore-scripts
       - run: sh scripts/check.sh
+      - name: Exercise installed entry point, private daemon and terminal
+        run: |
+          cargo build --locked -p pigeon-cli
+          if [ "$RUNNER_OS" = Linux ]; then
+            python3 -B scripts/tests/lean-cli.py target/debug/pigeon --cross-user
+          else
+            python3 -B scripts/tests/lean-cli.py target/debug/pigeon
+          fi
 
   loopback:
     # Keep the separate transport experiment out of the application binary.
@@ -47,7 +55,7 @@ jobs:
 
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -64,13 +72,21 @@ jobs:
           CHROMIUM="$(command -v google-chrome)"
           test -x "$CHROMIUM"
           "$CHROMIUM" --version
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/preview.mjs
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/guide-smoke.mjs
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/brand-smoke.mjs
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/paired.mjs
+          export CHROMIUM
           pnpm build:web
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/web.mjs
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/provider-guide-smoke.mjs
+          cargo build --locked -p pigeon-cli
+          node apps/desktop/tests/workspace-e2e.mjs
+          node apps/desktop/tests/web.mjs
+          PIGEON_UI_PROOF="$RUNNER_TEMP/pigeon-ui-proof" node apps/desktop/tests/owner-boundaries.mjs
+          node apps/desktop/tests/brand-smoke.mjs
+          # Retain paired and snapshot security checks while those explicit modes exist.
+          CHROMIUM="$CHROMIUM" node apps/desktop/tests/paired.mjs
+          node --input-type=module -e '
+            process.stdout.write(JSON.stringify({
+              version: 1, channel: "general", expires: Math.floor(Date.now()/1000) + 120,
+              messages: ["A 🕊", "<img src=https://example.invalid/>", "z".repeat(3000)]
+            }))' | node apps/desktop/tests/snapshot-smoke.cjs
+          # Legacy guest protocol pending the independent-network migration gate.
           node --test scripts/live-server.test.mjs apps/desktop/tests/hosted-live.mjs
           pnpm build:live
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/live-ui.mjs
@@ -80,3 +96,10 @@ jobs:
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/relay-ui.mjs
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/relay-e2e.mjs
           PIGEON_TEST_TLS=1 CHROMIUM="$CHROMIUM" node apps/desktop/tests/teammate-agent-e2e.mjs
+
+      - name: Upload narrow and wide chat verification
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pigeon-chat-layout
+          path: ${{ runner.temp }}/pigeon-ui-proof/
+          if-no-files-found: error

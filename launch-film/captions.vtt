@@ -1,80 +1,41 @@
 WEBVTT
 
-00:00.000 --> 00:02.150
-[A ticking clock; a piano phrase.]
-Three minutes to release. Can I merge the login fix?
+00:00:00.000 --> 00:00:03.900
+[Instrumental score and clock ticks]
+Minutes until demo check-in. One route is untested.
 
-00:02.150 --> 00:05.200
-A call? A server? Another account? A workspace?
-Each is crossed out. It’s one question.
+00:00:04.100 --> 00:00:08.200
+The team has one question:
+Can we test that route?
 
-00:05.200 --> 00:08.400
-[Strings and percussion swell.]
-A carrier pigeon flies around an illustrated globe.
+00:00:08.400 --> 00:00:12.750
+Pick your teammate in the room.
+The question is queued.
 
-00:08.400 --> 00:12.200
-Pigeon. A room for right now.
-No account needed.
+00:00:13.000 --> 00:00:16.300
+The question reaches their device.
+Their workspace stays with them.
 
-00:12.200 --> 00:15.300
-The host chooses Create a room in a browser tab.
-This is a local relay preview.
+00:00:16.500 --> 00:00:21.800
+Mira reviews a private draft.
+She chooses what to approve.
 
-00:15.300 --> 00:17.200
-Send a one-use invite privately.
-Keep the tab open.
+00:00:22.100 --> 00:00:27.100
+The room sees a labeled pigeon reply:
+The route is behind the settings flag.
 
-00:17.200 --> 00:20.500
-An invite isn’t a yes. Check both full pins
-on a call. The codes on screen are hidden.
+00:00:27.500 --> 00:00:31.800
+The staging check passes.
+The team gets back to the demo.
 
-00:20.500 --> 00:23.200
-[A stamp lands.]
-The host approves the guest.
+00:00:32.150 --> 00:00:37.250
+One quick question.
+Ask, review, reply.
 
-00:23.200 --> 00:26.600
-Illustration: messages travel between
-the host and guests via a shared relay.
+00:00:37.550 --> 00:00:42.800
+Pigeon. Tag a teammate.
+Reach their pigeon.
 
-00:26.600 --> 00:30.200
-The relay carries encrypted messages.
-It can see connection details and timing.
-
-00:30.200 --> 00:32.450
-Host: Can I merge the login fix?
-
-00:32.450 --> 00:34.380
-Guest: One red test. Give me a sec.
-
-00:34.380 --> 00:36.230
-Host: The empty email case?
-
-00:36.230 --> 00:37.830
-Guest: That was it. All green!
-
-00:37.830 --> 00:40.200
-[Chime and confetti.]
-Host: Merging now.
-
-00:40.200 --> 00:43.150
-[Keys tapping.] A separate native terminal
-room is illustrated on Linux and macOS.
-
-00:43.150 --> 00:46.200
-The other device signs a receipt for saving
-a message. That does not mean it was read.
-
-00:46.200 --> 00:49.150
-Back in the browser, rooms last up to 30 minutes.
-The host chooses End room for everyone.
-
-00:49.150 --> 00:51.200
-Room closed. Copies people kept can still exist.
-
-00:51.200 --> 00:54.300
-[The melody returns.] An illustrated globe turns
-as the pigeon flies toward the linked points.
-
-00:54.300 --> 00:58.200
-Pigeon 0.9 preview. moneytosms.github.io/pigeon/
-Relay required. No public endpoint included.
+00:00:42.950 --> 00:00:47.200
+Illustrated workflow.
+Signed-in field trial pending.

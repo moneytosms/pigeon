@@ -22,3 +22,5 @@
 /site/assets/launch.webm
 # Optional private Node test totals (never commit)
 .pigeon-checks-v1
+
+/site/guest/pkg/

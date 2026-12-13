@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-workspace"
+description = "Typed local Pigeon requests from the bundled workspace only."
+commands.allow = ["workspace"]

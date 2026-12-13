@@ -39,7 +39,7 @@ try {
     window.greeting = { started: [], ended: [] };
     for (const [event, key] of [["animationstart", "started"], ["animationend", "ended"]]) {
       document.addEventListener(event, (e) => {
-        if (e.target.closest(".rail > .carrier")) window.greeting[key].push(e.animationName);
+        if (e.target.closest(".entry-screen .carrier")) window.greeting[key].push(e.animationName);
       });
     }
   });
@@ -51,11 +51,12 @@ try {
       return parts.length === 5 && [...parts].every((part) => part.getBBox().width > 0);
     }, selector);
   };
-  const rail = ".rail > .carrier";
+  const rail = ".entry-screen .carrier";
   await p.goto(origin + "/index.html");
   await checkMark(rail);
   await p.getByRole("img", { name: "Pigeon", exact: true }).waitFor();
-  assert.equal(await p.locator(".app.light").count(), 0);
+  await p.getByText("Pigeon is offline").waitFor();
+  assert.equal(await p.locator("textarea, article").count(), 0);
   await p.waitForFunction(() => window.greeting.ended.length >= 3);
   const expected = ["carrier-blink", "carrier-lift", "carrier-nod"];
   const { started, ended } = await p.evaluate(() => window.greeting);
@@ -65,13 +66,6 @@ try {
   await p.emulateMedia({ reducedMotion: "reduce" });
   await p.reload();
   await checkMark(rail);
-  await p.keyboard.press("Control+,");
-  await p.getByText("Light theme", { exact: true }).click();
-  await p.keyboard.press("Escape");
-  await p.locator(".app.light").waitFor();
-  await checkMark(rail);
-  await p.getByRole("button", { name: "Demo guide" }).click();
-  await checkMark(".demo-guide .carrier");
   const staticMarks = async () => {
     assert(await p.evaluate(() => [...document.querySelectorAll(".carrier, .carrier *")]
       .every((n) => getComputedStyle(n).animationName === "none")));
@@ -81,10 +75,8 @@ try {
   await p.keyboard.press("Escape");
   for (const [width, height] of [[680, 480], [340, 240]]) {
     await p.setViewportSize({ width, height });
-    await checkMark(".mobile .carrier");
+    await checkMark(rail);
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await p.getByRole("button", { name: "Channels", exact: true }).click();
-    await checkMark("dialog .carrier");
     await staticMarks();
     await p.keyboard.press("Escape");
   }

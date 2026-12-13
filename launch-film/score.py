@@ -1,7 +1,8 @@
 """Night shift: original 120 bpm chamber/electronic score and foley. No samples."""
 from pathlib import Path
 import numpy as np, wave
-S=48000; T=58.2; PI=2*np.pi
+from film import DURATION
+S=48000; T=DURATION; PI=2*np.pi
 def music(dest):
  rng=np.random.default_rng(973819);track=np.zeros((int(S*T),2),dtype=np.float32)
  def put(t,x,gain=1,pan=0):
@@ -35,7 +36,7 @@ def music(dest):
  from math import pi
  # Tempo grid anchored to scene cuts. Changes in register and density every two bars.
  chords=[(38,57,60,64,65),(34,53,57,60,62),(41,57,60,64,67),(36,55,59,62,64),(43,58,62,65,69),(38,57,60,64,65),(34,53,57,60,65),(36,55,59,62,67),(41,57,60,64,69),(40,55,59,62,67),(38,57,60,64,69),(34,53,57,60,65),(43,58,62,65,70),(36,55,59,62,64),(38,57,60,64,65),(41,57,60,64,67),(34,53,57,60,65),(36,55,60,64,67),(43,58,62,65,69),(38,57,60,64,65),(34,53,57,60,65),(33,52,57,60,64),(41,57,60,64,69),(36,55,59,62,67),(38,57,60,64,65),(34,53,57,60,65),(36,55,60,64,67),(41,57,60,64,69),(41,57,60,67,72)]
- for bar,ch in enumerate(chords):
+ for bar,ch in enumerate(chords[:24]):
   start=.2+bar*2
   for i,n in enumerate(ch[1:]):tone(start+.027*i,n,2.77,.07 if bar not in (0,1,14,15,23,24) else .026,(i-1.5)*.43,'pad')
   tone(start,ch[0],1.98,.14 if bar>1 else .085,-.05,'cello')
@@ -52,19 +53,16 @@ def music(dest):
    dr(start+(1 if bar%2==0 else 1.25),.42)
    clap(start+.5,.27);clap(start+1.5,.33)
  # A four-note question, answered up an octave after approval.
- for at,notes in [(0,[69,72,67]),(5.2,[74,77,81,79,76]),(8.2,[72,74,69]),(12.2,[65,69,72,76]),(17.2,[67,71,74]),(20.7,[77,81,84]),(23.2,[74,77,81,86,84]),(26.2,[81,77,74,72]),(30.2,[69,72,67]),(36.25,[72,76,79,84]),(40.2,[69,64,67]),(46.2,[72,69,65]),(51.2,[65,69,72,76,79]),(54.2,[81,79,77])]:
+ for at,notes in [(0,[69,72,67]),(4,[74,77,81,79]),(8.3,[72,74,69]),(12.9,[65,69,72,76]),(16.4,[67,71,74]),(22,[72,76,79,84]),(27.3,[74,77,81,86]),(32,[72,76,79]),(37.4,[65,69,72,76,79]),(43,[81,79,77])]:
   for j,n in enumerate(notes):
    tone(at+[0,.375,.75,1.48,2.12][j],n,1.95,.135 if j==0 else .115,.46*np.sin(1.2*j+.2))
- for t in [4.65,11.66,16.64,22.67,29.65,39.67,45.67,50.62]:
-  rush(t-.25,.83,.26,-.28);rush(t+.02,.61,.19,.44)
- for t in [5.2,12.2,17.2,20.62,23.2,30.2,38.05,40.2,46.2,49.16,51.2,53.2]:dr(t,1.01)
- for t in [.04,1.04,2.04,3.04,4.04]:click(t,.22,-.12,1382);click(t+.035,.1,.11,949)
- for t in [2.15,2.49,2.83,3.17]:rush(t-.1,.29,.36);click(t+.12,.18,.3,810)
- for t in [15.31,20.55,31,32.45,34.38,36.23,37.83,49.03]:
+ for t in [4,8.3,12.9,16.4,22,27.3,32,37.4]:
+  rush(t-.34,.69,.27,-.28);rush(t-.15,.61,.16,.44);dr(t,.83)
+ for t in [.04,1.04,2.04,3.04]:click(t,.22,-.12,1382);click(t+.035,.1,.11,949)
+ for j in range(21):click(8.78+j*.071,.081,-.31+(.4*j/21),690+107*rng.random())
+ for t in [10.42,19.43,22.15,29.02]:
   click(t,.23,.2,1214);tone(t+.04,84,.46,.075,.34)
- for t in [20.65,38,49.13]:clap(t,.96);rush(t,.21,.38)
- for j in range(15):click(40.78+j*.059,.081,-.31+(.4*j/15),690+107*rng.random())
- for j in range(6):tone(53.38+j*.168,[41,48,53,60,65,69][j],4.37,.14,.20*(j-2))
+ for j in range(6):tone(40.2+j*.168,[41,48,53,60,65,69][j],4.37,.14,.20*(j-2))
  # Cross-channel room reflections, soft saturation, safe peaks, and final tail.
  for delay,volume in [(.11,.082),(.233,.109),(.371,.07),(.49,.054),(.707,.05)]:
   n=int(S*delay);track[n:]+=volume*track[:-n,::-1]
