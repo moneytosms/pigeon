@@ -70,6 +70,11 @@ impl State {
         CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id),UNIQUE(room,reply_to));
         CREATE TABLE IF NOT EXISTS private_receipts(seq INTEGER PRIMARY KEY,recipient TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS by_room ON events(room,seq);
+        CREATE INDEX IF NOT EXISTS by_ask_target ON events(
+            room,json_extract(packet,'$.message.target'),json_extract(packet,'$.message.at'),seq
+        ) WHERE delivered=1 AND reply_to IS NULL
+            AND json_extract(packet,'$.message.kind')='human'
+            AND json_extract(packet,'$.message.target') IS NOT NULL;
         ")?;
         let mut seed = zeroize::Zeroizing::new([0u8; 32]);
         if let Some(bytes) = db
@@ -581,6 +586,32 @@ impl State {
                 Self::insert(&tx, &signed, delivered)?;
                 tx.commit()?;
                 wire_value(&signed, &self.me, delivered)
+            }
+            // Owner daemon lookup only. This operation is not exposed over IPC.
+            "targeted_asks" => {
+                let from = req["from"].as_u64().ok_or("invalid start")?;
+                let through = req["through"].as_u64().ok_or("invalid end")?;
+                let mut stmt = self.db.prepare(
+                    "SELECT e.packet FROM events e
+                     JOIN members m ON m.room=e.room AND m.device=e.author AND m.state='open'
+                     JOIN rooms r ON r.id=e.room AND r.state='open'
+                     WHERE e.room=? AND e.author!=? AND e.delivered=1 AND e.reply_to IS NULL
+                     AND json_extract(e.packet,'$.message.kind')='human'
+                     AND json_extract(e.packet,'$.message.target') IS NOT NULL
+                     AND json_extract(e.packet,'$.message.target')=?
+                     AND json_extract(e.packet,'$.message.at') BETWEEN ? AND ?
+                     ORDER BY e.seq DESC LIMIT 128",
+                )?;
+                let mut values = Vec::new();
+                for raw in stmt
+                    .query_map(params![room, self.me, self.me, from, through], |row| {
+                        row.get::<_, String>(0)
+                    })?
+                {
+                    values.push(wire_value(&serde_json::from_str(&raw?)?, &self.me, true)?);
+                }
+                values.reverse();
+                Ok(json!(values))
             }
             "tail" => {
                 let limit = req["limit"].as_u64().unwrap_or(50).clamp(1, 200);

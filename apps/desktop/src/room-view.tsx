@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   AtSign,
@@ -11,6 +11,7 @@ import {
 import { useEmoji } from "./emoji.tsx";
 import { usePigeonMentions } from "./pigeon-mentions.tsx";
 import { bodyOk } from "./message.ts";
+import { receiptText, requestState, visibleRows } from "./request-state.ts";
 import {
   initials,
   time,
@@ -23,7 +24,15 @@ export function ChatHistory({ rows }: { rows: Message[] }) {
   const end = useRef(true);
   const [jump, showJump] = useState(false);
   const pane = useRef<HTMLDivElement>(null);
-  const last = rows.at(-1);
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  const hasQuestions = rows.some((row) => row.mine && row.kind === "human" && !!row.target);
+  useEffect(() => {
+    if (!hasQuestions) return;
+    const timer = setInterval(() => setNow(Date.now() / 1000), 5000);
+    return () => clearInterval(timer);
+  }, [hasQuestions]);
+  const visible = visibleRows(rows);
+  const last = visible.at(-1);
   useLayoutEffect(() => {
     if (!pane.current || !end.current) return;
     pane.current.scrollTop = pane.current.scrollHeight;
@@ -49,14 +58,15 @@ export function ChatHistory({ rows }: { rows: Message[] }) {
           showJump(!end.current);
         }}
       >
-        {!rows.length && (
+        {!visible.length && (
           <div className="start">
             <strong>No messages yet</strong>
             <span>Write the first one below.</span>
           </div>
         )}
-        {rows.map((m, i) => {
-          const prev = rows[i - 1];
+        {visible.map((m, i) => {
+          const prev = visible[i - 1];
+          const progress = requestState(m, rows, now);
           const date = new Date(m.at * 1000).toDateString();
           const newDate =
             !prev || date !== new Date(prev.at * 1000).toDateString();
@@ -104,7 +114,7 @@ export function ChatHistory({ rows }: { rows: Message[] }) {
                     </div>
                   )}
                   <div className="bubble">
-                    <span dir="auto">{m.text}</span>
+                    <span dir="auto">{receiptText(m) ?? m.text}</span>
                     <small title={time(m.at, true)}>
                       {time(m.at)}
                       {m.mine &&
@@ -115,6 +125,7 @@ export function ChatHistory({ rows }: { rows: Message[] }) {
                         ))}
                     </small>
                   </div>
+                  {progress && <small className="request-state">{progress}</small>}
                 </div>
               </article>
             </div>

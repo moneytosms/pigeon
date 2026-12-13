@@ -577,3 +577,9 @@ body {
     padding: 0 10px;
   }
 }
+
+.request-state {
+  display: block;
+  margin-block-start: 0.25rem;
+  font-size: 0.75rem;
+}

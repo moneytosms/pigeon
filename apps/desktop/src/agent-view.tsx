@@ -358,6 +358,14 @@ export function RequestReview({
             </button>
           </div>
         </>
+      ) : row.status === "running" ? (
+        <div className="row">
+          <small role="status">Preparing a private draft…</small>
+          <button disabled={busy} onClick={() => decide("decline")}>
+            <X />
+            Cancel draft
+          </button>
+        </div>
       ) : (
         <small>
           {row.status === "failed" ? "Couldn’t prepare a draft." : "Checking…"}

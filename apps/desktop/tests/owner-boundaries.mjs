@@ -29,6 +29,7 @@ try {
     ];
     window.deliveries = [];
     window.privateRequests = [];
+    window.askReviews = [];
     window.finishPrivate = undefined;
     window.unexpected = [];
     window.__TAURI_INTERNALS__ = {
@@ -36,7 +37,12 @@ try {
         if (cmd === "workspace") {
           switch (q.op) {
             case "status": return { name: "Me" };
-            case "ask_inbox": return [];
+            case "ask_inbox": return window.askReviews.length ? [] : [{
+              id: "draft", request_id: "draft", room: "First", asker: "recipient",
+              question: "Will the code fit?", status: "running", answer: null,
+              at: sampleTime, automatic: false,
+            }];
+            case "ask_review": window.askReviews.push(q); return {};
             case "providers": return [{
               id: "codex", installed: true, version: "1.2.3", signed_in: true, approval_only: true,
             }];
@@ -55,9 +61,14 @@ try {
               ({ name: id, id, state: "open", owner: true, members, pending: [] }));
             case "tail": return q.room === "First" ? [
               { name: "Me", id: "human", author: "self", kind: "human", at: sampleTime, mine: true,
-                delivered: true, text: "Mira, is the route ready to test?" },
+                delivered: true, room: "First", target: "recipient", text: "Mira, is the route ready to test?" },
               { name: "Mira", id: "reply", author: "recipient", kind: "pigeon", at: sampleTime + 30,
+                room: "First", reply_to: "human",
                 text: "Yes. The route is behind the new settings flag. Check the staging workspace before trying it in a shared room." },
+              { name: "Me", id: "declined-ask", author: "self", kind: "human", at: sampleTime + 40,
+                mine: true, delivered: true, room: "First", target: "recipient", text: "Can you check the preview?" },
+              { name: "Mira", id: "status", author: "recipient", kind: "ask_status", at: sampleTime + 50,
+                room: "First", reply_to: "declined-ask", text: "declined" },
               { name: "Mira", id: "one", author: "recipient", kind: "human", at: sampleTime + 60,
                 text: "<img src=https://example.invalid/> @Mira" },
             ] : [];
@@ -80,7 +91,13 @@ try {
   const input = page.getByRole("textbox", { name: "Message", exact: true });
   const send = page.getByRole("button", { name: "Send", exact: true });
   await page.getByText("<img src=https://example.invalid/> @Mira").waitFor();
-  const mine = page.locator("article.own .bubble");
+  await page.getByRole("button", { name: "Cancel draft" }).click();
+  await page.waitForFunction(() => window.askReviews.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.askReviews), [
+    { op: "ask_review", request_id: "draft", decision: "decline" },
+  ]);
+  await page.getByRole("button", { name: "Cancel draft" }).waitFor({ state: "hidden" });
+  const mine = page.locator("article.own .bubble").first();
   const theirs = page.locator("article.their .bubble").first();
   async function assertChatLayout() {
     const [myBox, theirBox] = await Promise.all([mine.boundingBox(), theirs.boundingBox()]);
@@ -89,6 +106,11 @@ try {
   }
   await assertChatLayout();
   await page.locator(".pigeon-label").getByText("pigeon", { exact: true }).waitFor();
+  await page.locator("article").filter({ hasText: "is the route ready to test?" })
+    .getByText("Answered", { exact: true }).waitFor();
+  await page.locator("article").filter({ hasText: "Can you check the preview?" })
+    .getByText("Teammate declined", { exact: true }).waitFor();
+  assert.equal(await page.getByText("declined", { exact: true }).count(), 0);
   if (process.env.PIGEON_UI_PROOF) {
     const proof = process.env.PIGEON_UI_PROOF;
     await mkdir(proof, { recursive: true });

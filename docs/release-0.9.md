@@ -14,10 +14,10 @@ This is a build candidate, not a released version or a security assessment.
 
 ## Candidate packages
 
-The **Package v0.9 candidates** workflow compiles native binaries on Linux,
-macOS and Windows. It exercises the packaged desktop entry point in a
-disposable location, removes the install and writes SHA-256 sums to each CI
-artifact. It does not tag, sign or publish a GitHub Release. Download and
+The **Package v0.9 candidates** workflow builds daemon candidates on Linux and
+macOS and a separate Windows desktop preview. CI exercises Unix install, launch,
+upgrade and removal in disposable state, checks Windows packaging separately,
+and writes artifact SHA-256 sums. Do not count Windows preview packaging as daemon or room parity. It does not tag, sign or publish a GitHub Release. Download and
 inspect the workflow results for the exact proposed revision; do not mistake
 a branch build for validated distribution. No OS security control should be
 disabled to install a candidate. Native archives do not include the Node
@@ -34,7 +34,7 @@ The **Pigeon launch site** workflow renders the checked-in film source, tests
 the finished artifact and uploads only `site/`. Enable **Settings → Pages →
 Source → GitHub Actions** once. A reviewed `main` commit can deploy the site;
 pull requests only render the artifact. Pages does not serve the room or
-hold chat content. Verify the public URL before sharing it as live.
+hold chat content. Verify the public URL before sharing it as live. A staged launch-film workflow is not field-trial evidence.
 
 When the release gates are met, use the verified commit and exact artifacts
 to create the `v0.9.0` release. In the notes, spell out which routes were tested,

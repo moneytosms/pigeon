@@ -1,0 +1,35 @@
+import type { Message } from "./view-api.ts";
+
+export function receiptText(row: Message) {
+  if (row.kind !== "ask_status") return;
+  if (row.text === "declined") return "Teammate declined";
+  if (row.text === "failed") return "Pigeon couldn’t answer";
+}
+
+export function followsQuestion(receipt: Message, question: Message) {
+  return (
+    question.mine &&
+    question.kind === "human" &&
+    !!question.target &&
+    receipt.room === question.room &&
+    receipt.author === question.target &&
+    receipt.reply_to === question.id &&
+    (receipt.kind === "pigeon" || !!receiptText(receipt))
+  );
+}
+
+export function requestState(question: Message, rows: Message[], now: number) {
+  if (!question.mine || question.kind !== "human" || !question.target) return;
+  const answer = rows.find((row) => followsQuestion(row, question));
+  if (answer) return answer.kind === "pigeon" ? "Answered" : receiptText(answer);
+  if (now - question.at >= 15 * 60) return "Expired";
+  return question.delivered ? "Checking…" : "Queued";
+}
+
+export function visibleRows(rows: Message[]) {
+  return rows.filter(
+    (row) =>
+      row.kind !== "ask_status" ||
+      (!!receiptText(row) && !rows.some((question) => followsQuestion(row, question))),
+  );
+}

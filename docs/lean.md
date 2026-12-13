@@ -17,7 +17,7 @@ python3 install.py lean --from-dir . --launch
 
 Desktop includes the daemon, browser UI, CLI and TUI. On Linux, the desktop
 needs GTK 3 and WebKitGTK 4.1 (on Ubuntu 24.04, `libwebkit2gtk-4.1-0`).
-Lean is one executable with no desktop, webview or Node requirement.
+Lean is one executable with no desktop, webview or Node requirement. The linked Unix candidates cover Ubuntu x64 and Apple silicon macOS. Windows preview does not offer this daemon-based install path.
 These are unsigned candidates. Only install artifacts you trust; checksums
 detect broken downloads, not a compromised publisher. Do not bypass OS security
 warnings. No public release is required to try a local candidate.
@@ -52,6 +52,7 @@ checksum is a hard failure.
 2. Your friend opens **F3** and pastes the link. In that shared room, use
    **F7** to inspect the request, then **A** to approve or **D** to decline.
    Check the short member ID with the person, especially for duplicate names.
+   Opening the link in a browser opens the guest page when deployed; use F3 for native access.
 3. **F4** switches rooms. Write a message and press **Enter**. Shift+Enter
    (when recognized) or Ctrl+J adds a line. Your messages align right.
    Page Up/Down scroll, Esc cancels, F2 changes your name and F1 shows help.

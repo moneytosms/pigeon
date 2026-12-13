@@ -251,3 +251,39 @@ fn ask_13_terminal_receipts_are_signed_bounded_and_asker_only() {
         .unwrap();
     assert_eq!(leaked, 0);
 }
+
+#[test]
+fn targeted_questions_survive_busy_room_and_exclude_removed_senders() {
+    let (mut host, mut guest) = (peer("Host"), peer("Guest"));
+    let new = local(&mut host, json!({"op":"invite","name":"Busy room"}));
+    let room = new["room"].as_str().unwrap();
+    invite(&mut host, &mut guest, room);
+    let ask = local(
+        &mut guest,
+        json!({"op":"send","room":room,"text":"Actual question?","target":host.me}),
+    );
+    exchange(&mut host, &mut guest, room);
+    for _ in 0..64 {
+        local(
+            &mut host,
+            json!({"op":"send","room":room,"text":"ordinary chat"}),
+        );
+    }
+    assert!(
+        tail(&mut host, room)
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["id"] != ask["id"])
+    );
+    let query = json!({"op":"targeted_asks","room":room,"from":ask["at"],"through":ask["at"]});
+    let rows = local(&mut host, query.clone());
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["id"], ask["id"]);
+    let guest_id = guest.me.clone();
+    local(
+        &mut host,
+        json!({"op":"remove","room":room,"member":guest_id}),
+    );
+    assert_eq!(local(&mut host, query), json!([]));
+}

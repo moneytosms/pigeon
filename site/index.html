@@ -13,10 +13,10 @@
 <main id="main">
 <section class="wrap hero">
 <div class="copy">
-<a class="edition" href="https://github.com/moneytosms/pigeon/releases"><span class="dot"></span> v0.9.0 candidate</a>
+<a class="edition" href="https://github.com/moneytosms/pigeon/pull/21"><span class="dot"></span> v0.9.0 candidate</a>
 <h1>Tag a teammate.<br>Reach their <em>pigeon.</em></h1>
-<p>Get an answer about a teammate’s work without making them stop to answer it. Their pigeon uses the agent they already run, within the access they’ve allowed.</p>
-<div class="calls"><a class="button" href="#install">Try Pigeon <span aria-hidden="true">→</span></a><a href="#film" class="play"><span aria-hidden="true"></span> Earlier room demo</a></div>
+<p>When your work depends on theirs, ask in the room. Your teammate chooses the project, reviews the draft and decides what comes back.</p>
+<div class="calls"><a class="button" href="#install">Try Pigeon <span aria-hidden="true">→</span></a><a href="#film" class="play"><span aria-hidden="true"></span> Watch the launch film</a></div>
 </div>
 <div class="flight"><img src="assets/flight.svg" width="690" height="595" fetchpriority="high" alt="Pigeon carrying a sealed letter along a dotted flight path around the globe."></div>
 </section>
@@ -24,47 +24,45 @@
 <section class="wrap section" id="agent">
 <div class="intro"><div><p class="eyebrow">The point of Pigeon</p><h2>One question,<br>not another meeting.</h2></div>
 <p>Tag your teammate in the room. On their machine, they decide whether to ask their agent and what to share as a clearly labeled reply. The room can still be used without a provider.</p></div>
-<p class="lede">Candidate behavior varies by build. See the <a href="guide/#agents">agent setup and verification status</a> before trying it.</p>
+<p class="lede">The candidate uses approval-only providers. See the <a href="guide/#agents">agent setup and verification status</a> before trying it.</p>
 </section>
 <section id="tour" class="wrap section">
-<div class="intro"><div><p class="eyebrow">Inside Pigeon</p><h2>Bring the whole<br>crew into view.</h2></div>
-<p>Explore channels, reply to teammates and find an old message in the sample workspace. For a real exchange, start a separate live room with two browser profiles.</p></div>
-<figure class="window"><div class="chrome"><span class="coins" aria-hidden="true"></span>Pigeon sample workspace</div>
-<img src="assets/room.webp" width="2016" height="1020" alt="The browser demo, showing the BeachHack channel list, a discussion about testing a login form in backend and a panel with four sample members."></figure>
-<div class="caption"><span>Sample workspace · No live peers or agents</span><a href="assets/room.webp">Full-size screenshot <span class="out" aria-hidden="true">↗</span></a></div>
+<div class="intro"><div><p class="eyebrow">Inside Pigeon</p><h2>One room.<br>No context chase.</h2></div>
+<p>Choose a teammate from the mention picker and send your question. The edited reply comes back labeled in the same timeline.</p></div>
+<figure class="window"><div class="chrome"><span class="coins" aria-hidden="true"></span>Pigeon workspace</div>
+<img src="assets/workspace.webp" width="1380" height="840" loading="lazy" alt="Pigeon workspace with a teammate’s labeled reply in the shared chat."></figure>
+<div class="caption"><span>Candidate UI · Fictional room</span><a href="assets/workspace.webp">Full-size screenshot <span class="out" aria-hidden="true">↗</span></a></div>
 </section>
 <section class="ink"><div class="wrap section">
-<p class="eyebrow">Browser relay rooms</p><h2>The host holds the keys.</h2>
+<p class="eyebrow">Room controls</p><h2>The host holds the keys.</h2>
 <div class="steps">
 <article><svg viewBox="0 0 120 82" aria-hidden="true"><g transform="rotate(-8 54 40)"><path fill="#fffaf0" d="M8 18L90 16L91 70L9 72Z"/><path d="M9 69L47 35L88 68M9 18L51 51L90 17" fill="#ffe09d"/><circle cx="51" cy="49" r="9" fill="#ea5436"/></g><path d="M93 5L86 14M106 14L97 19M104 27L111 27" stroke="#ffcf69"/></svg>
-<h3>One invite per person</h3><p>Create a fresh invite and pass it privately. It expires in two minutes. Opening a link alone can’t get anyone in.</p></article>
+<h3>One invite per person</h3><p>Create a one-use invite and send it privately. Opening the link does not grant access.</p></article>
 <article><svg viewBox="0 0 120 82" aria-hidden="true"><path fill="#98ddc2" d="M10 20L73 12L78 54L48 58L38 70L37 60L15 63Z"/><path d="M26 32L62 28M28 45L45 42"/><circle cx="75" cy="49" r="22" fill="#fffaf0"/><path d="M64 49L73 57L88 39" stroke="#3459cc" stroke-width="6"/></svg>
-<h3>Check both ends</h3><p>Compare the full identity pins on a separate call. The guest verifies the host, then the host approves the guest.</p></article>
+<h3>Check both ends</h3><p>Confirm who is joining through a channel you already trust. The host approves each new member.</p></article>
 <article><svg viewBox="0 0 120 82" aria-hidden="true"><path d="M54 12V4M43 4H64M77 21L83 13M79 10L88 17" stroke="#ffcf69"/><circle cx="54" cy="45" r="31" fill="#c9d5ff"/><path d="M54 45V22A23 23 0 0 1 77 45Z" fill="#ea5436"/><path d="M53 45L38 51M12 24H22M3 39H14M9 52H13" stroke="#fffaf0"/></svg>
-<h3>The host stays in charge</h3><p>Up to ten people can join, including the host. The host can close the room for everyone. Copies others keep can outlast it.</p></article>
+<h3>The host stays in charge</h3><p>The host’s Pigeon handles live delivery. Removing a member stops future access, but can’t erase copies they received.</p></article>
 </div>
-<a class="line" href="guide/#relay">See what the relay can see <span aria-hidden="true">→</span></a>
+<a class="line" href="guide/#relay">Read about room and relay access <span aria-hidden="true">→</span></a>
 </div></section>
 <section class="wrap section" id="film">
-<div class="intro"><div><p class="eyebrow">Earlier room preview</p><h2>The first room preview.</h2></div><p>This earlier cut shows a local chat, not the teammate-agent flow. It reflects the previous room behavior.</p></div>
+<div class="intro"><div><p class="eyebrow">The launch film</p><h2>One quick question.</h2></div><p>The demo clock is ticking. One teammate needs an answer, and the other is still in the middle of a fix. A dramatized look at the approval-only workflow.</p></div>
 <div class="cinema">
-<video controls preload="none" playsinline poster="assets/launch.jpg" aria-label="Earlier Pigeon room preview"><source src="assets/launch.mp4" type="video/mp4"><source src="assets/launch.webm" type="video/webm"><track default src="assets/launch.vtt" kind="captions" label="English" srclang="en">Your browser does not support video.</video>
+<video controls preload="none" playsinline poster="assets/launch.jpg" aria-label="One quick question, the Pigeon launch film"><source src="assets/launch.mp4" type="video/mp4"><source src="assets/launch.webm" type="video/webm"><track default src="assets/launch.vtt" kind="captions" label="English" srclang="en">Your browser does not support video.</video>
 <div class="fallback" hidden><img src="assets/flight.svg" alt="" width="270" height="230"><p>The film is unavailable in this copy.</p><a href="guide/#relay">Follow the room walkthrough instead →</a></div></div>
-<div class="caption"><a href="assets/launch.mp4" download id="download">Download MP4 ↓</a><a href="guide/#relay">Read the walkthrough →</a></div>
+<div class="caption"><a href="assets/launch.mp4" download id="download">Download MP4 ↓</a><a href="guide/#agents">Read the walkthrough →</a></div>
 </section>
 <div class="airmail"></div>
 <section class="wrap section" id="install">
 <p class="eyebrow">Get started</p><h2>Where do you work?</h2>
-<p class="lede">Build the preview from source. Start with the browser if you just want to look around.</p>
+<p class="lede">Start with the unsigned candidate on Linux or Apple silicon macOS. Windows has a separate preview artifact.</p>
 <div class="choices" role="group" aria-label="Installation options">
 <a href="#browser" aria-controls="browser">Browser</a><a href="#desktop" aria-controls="desktop">Desktop</a><a href="#terminal" aria-controls="terminal">Terminal</a>
 </div>
-<article class="option" id="browser"><div><h3>Open the sample workspace.</h3><p>Linux, macOS or Windows. Install Node.js 24 and pnpm 11.25.0. In your <a href="guide/#source">source checkout</a>, run these two commands.</p><a class="line" href="guide/#browser">Set up a browser room →</a></div><div><pre><code>pnpm install --frozen-lockfile --ignore-scripts
-pnpm web</code></pre><p class="aside">Open 127.0.0.1:4173 in your browser. This sample isn’t connected to anyone.</p></div></article>
-<article class="option" id="desktop"><div><h3>Give chat its own window.</h3><p>Build the Tauri sample on Linux, macOS or Windows. Install the <a href="guide/#desktop">OS prerequisites</a> first. Pairing is a separate, opt-in build.</p><a class="line" href="guide/#desktop">Build for your OS →</a></div><div><pre><code>pnpm install --frozen-lockfile --ignore-scripts
-pnpm build
-cargo run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml</code></pre><p class="aside">Source preview. The default window uses sample data.</p></div></article>
-<article class="option" id="terminal"><div><h3>Stay at the keyboard.</h3><p>Use rustup and a C compiler on Linux or macOS. Try a local message, then open a second terminal for the two-person chat exercise.</p><a class="line" href="guide/#terminal">Pair two terminals →</a></div><div><pre><code>cargo run --locked -p pigeon-cli -- demo</code></pre><p class="aside">Type a message. Try /recent, then /quit to leave the demo.</p></div></article>
+<article class="option" id="browser"><div><h3>Two ways to use the browser.</h3><p>Open your owner workspace locally with the desktop package, or use a room invite as a guest when the matching guest build is deployed.</p><a class="line" href="guide/#browser">Browser setup →</a></div><div><pre><code>pigeon web</code></pre><p class="aside">The owner link is private. Browser guests don’t run agents.</p></div></article>
+<article class="option" id="desktop"><div><h3>Give chat its own window.</h3><p>Download and extract your platform’s latest tested candidate artifact. Then run this from the extracted folder.</p><a class="line" href="guide/#desktop">Install Desktop →</a></div><div><pre><code>python3 install.py desktop --from-dir . --launch</code></pre><p class="aside">Unsigned candidate. See the guide for system dependencies.</p></div></article>
+<article class="option" id="terminal"><div><h3>Stay at the keyboard.</h3><p>Install the lean package to use Pigeon without a graphical app.</p><a class="line" href="guide/#terminal">Set up the terminal →</a></div><div><pre><code>python3 install.py lean --from-dir . --launch
+pigeon tui</code></pre><p class="aside">F3 joins a room. F9 creates an invite.</p></div></article>
 </section></main>
-<footer><div class="wrap"><a class="brand" href="./"><img src="assets/pigeon.svg" width="36" height="36" alt="">pigeon</a><p>A source preview. Use fictional data.<br>This site doesn’t host a chat service.</p><nav aria-label="More"><a href="guide/">Guide</a><a href="https://github.com/moneytosms/pigeon/blob/build/foundation/docs/security.md">Security</a><a href="https://github.com/moneytosms/pigeon">Source <span class="out" aria-hidden="true">↗</span></a></nav></div></footer>
+<footer><div class="wrap"><a class="brand" href="./"><img src="assets/pigeon.svg" width="36" height="36" alt="">pigeon</a><p>A source preview. Use fictional data.<br>This site doesn’t host a chat service.</p><nav aria-label="More"><a href="guide/">Guide</a><a href="https://github.com/moneytosms/pigeon/blob/main/docs/security.md">Security</a><a href="https://github.com/moneytosms/pigeon">Source <span class="out" aria-hidden="true">↗</span></a></nav></div></footer>
 </body></html>

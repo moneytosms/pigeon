@@ -6,6 +6,10 @@ use std::{
 
 pub struct Adapter;
 impl Provider for Adapter {
+    fn supports_automatic(&self) -> bool {
+        true
+    }
+
     fn detect(&self) -> Readiness {
         Readiness {
             id: "fake".into(),

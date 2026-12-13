@@ -36,6 +36,11 @@ pub struct Session {
 }
 
 pub trait Provider: Send + Sync {
+    // Approval-only routes must never launch a CLI from the inbox poller.
+    fn supports_automatic(&self) -> bool {
+        false
+    }
+
     fn detect(&self) -> Readiness;
     fn sessions(&self, project: &Path) -> Result<Vec<Session>, String>;
     fn ask(
@@ -88,7 +93,35 @@ pub fn get(id: &str) -> Result<&'static dyn Provider, String> {
         .ok_or_else(|| "provider_unavailable".into())
 }
 
+fn automatic_ready(adapter: &dyn Provider) -> bool {
+    if !adapter.supports_automatic() {
+        return false;
+    }
+    let readiness = adapter.detect();
+    readiness.installed && readiness.signed_in == Some(true) && !readiness.approval_only
+}
+
+pub(crate) fn automatic_providers() -> Vec<&'static str> {
+    adapters()
+        .into_iter()
+        .filter_map(|(id, adapter)| automatic_ready(adapter).then_some(id))
+        .collect()
+}
+
+pub(crate) fn automatic_provider_ready(id: &str) -> bool {
+    get(id).is_ok_and(automatic_ready)
+}
+
 pub fn request(req: &Value) -> Result<Value, String> {
+    request_if_authorized(req, || true)
+}
+
+/// For a queued teammate ask, check owner authorization only after the job
+/// can be cancelled. Keep this gate private to trusted local daemon code.
+pub(crate) fn request_if_authorized(
+    req: &Value,
+    authorized: impl FnOnce() -> bool,
+) -> Result<Value, String> {
     let op = req["op"].as_str().ok_or("invalid")?;
     if op == "providers" {
         let adapters = adapters();
@@ -157,6 +190,20 @@ pub fn request(req: &Value) -> Result<Value, String> {
         .as_str()
         .filter(|q| !q.trim().is_empty() && q.len() <= 8192 && !q.contains('\0'))
         .ok_or("invalid_question")?;
+    let answer = run_job(id, authorized, |flag| {
+        adapter.ask(&project, question, session, flag)
+    })?;
+    if answer.len() > 65536 || answer.trim().is_empty() || answer.contains('\0') {
+        return Err("invalid_answer".into());
+    }
+    Ok(json!({"answer":answer}))
+}
+
+fn run_job<T>(
+    id: String,
+    authorized: impl FnOnce() -> bool,
+    run: impl FnOnce(&AtomicBool) -> Result<T, String>,
+) -> Result<T, String> {
     let flag = Arc::new(AtomicBool::new(false));
     {
         let mut jobs = JOBS.lock().map_err(|_| "unavailable")?;
@@ -166,12 +213,88 @@ pub fn request(req: &Value) -> Result<Value, String> {
         jobs.insert(id.clone(), flag.clone());
     }
     let _cleanup = Job(id);
-    let answer = adapter.ask(&project, question, session, &flag)?;
+    if !authorized() || flag.load(Ordering::SeqCst) {
+        return Err("cancelled".into());
+    }
+    let answer = run(&flag)?;
     if flag.load(Ordering::SeqCst) {
         return Err("cancelled".into());
     }
-    if answer.len() > 65536 || answer.trim().is_empty() || answer.contains('\0') {
-        return Err("invalid_answer".into());
+    Ok(answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queued_job_is_cancellable_from_its_final_authorization_check() {
+        let id = "cancel-before-provider-start";
+        let cancel = json!({"op":"cancel","request_id":id});
+
+        assert_eq!(request(&cancel).unwrap_err(), "not_found");
+        let result = run_job(
+            id.into(),
+            || {
+                // The owner can decline while the queued ask checks authorization.
+                // Even an authorization result computed before the decline cannot
+                // cause the adapter to run after cancellation.
+                assert_eq!(request(&cancel).unwrap(), json!({"cancelled":true}));
+                true
+            },
+            |_| -> Result<(), String> { panic!("cancelled job reached provider") },
+        );
+        assert_eq!(result.unwrap_err(), "cancelled");
+        assert_eq!(request(&cancel).unwrap_err(), "not_found");
     }
-    Ok(json!({"answer":answer}))
+
+    #[test]
+    fn queued_job_declined_before_registration_still_checks_authorization() {
+        let id = "decline-before-registration";
+        let result = run_job(
+            id.into(),
+            || false,
+            |_| -> Result<(), String> { panic!("declined job reached provider") },
+        );
+        assert_eq!(result.unwrap_err(), "cancelled");
+        assert_eq!(
+            request(&json!({"op":"cancel","request_id":id})).unwrap_err(),
+            "not_found"
+        );
+    }
+}
+
+#[cfg(test)]
+mod automatic_capability_tests {
+    use super::*;
+
+    struct ApprovalOnly;
+    impl Provider for ApprovalOnly {
+        fn detect(&self) -> Readiness {
+            panic!("approval-only provider must not be probed by the background poller");
+        }
+
+        fn sessions(&self, _: &Path) -> Result<Vec<Session>, String> {
+            unreachable!()
+        }
+
+        fn ask(
+            &self,
+            _: &Path,
+            _: &str,
+            _: Option<&str>,
+            _: &AtomicBool,
+        ) -> Result<String, String> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn background_poll_does_not_probe_approval_only_providers() {
+        assert!(!automatic_ready(&ApprovalOnly));
+        for id in ["claude", "codex", "opencode", "agy"] {
+            assert!(!automatic_provider_ready(id));
+        }
+        assert!(automatic_ready(&fake::Adapter));
+    }
 }

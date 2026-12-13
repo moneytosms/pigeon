@@ -666,7 +666,6 @@ pub(crate) fn start(home: PathBuf) {
         Ok(())
     });
     std::thread::spawn(move || {
-        let known = ["codex", "claude", "opencode", "agy", "fake"];
         let mut automatic = Vec::new();
         let mut probed = None::<std::time::Instant>;
         loop {
@@ -675,14 +674,7 @@ pub(crate) fn start(home: PathBuf) {
             if !rooms.is_empty() {
                 let _ = flush_receipts(&home, |req| crate::ipc::rooms(&home, req).map(|_| ()));
                 if probed.is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(20)) {
-                    automatic = known
-                        .iter()
-                        .filter_map(|id| {
-                            let d = crate::provider::get(id).ok()?.detect();
-                            (d.installed && d.signed_in == Some(true) && !d.approval_only)
-                                .then_some(*id)
-                        })
-                        .collect();
+                    automatic = crate::provider::automatic_providers();
                     probed = Some(std::time::Instant::now());
                 }
                 if let Ok(summary) = crate::ipc::rooms(&home, &json!({"op":"rooms"}))
@@ -701,9 +693,12 @@ pub(crate) fn start(home: PathBuf) {
                         if room["state"] != "open" {
                             continue;
                         }
-                        let Ok(rows) =
-                            crate::ipc::rooms(&home, &json!({"op":"tail","room":key,"limit":50}))
-                        else {
+                        let through = clock();
+                        let Ok(rows) = crate::ipc::rooms(
+                            &home,
+                            &json!({"op":"targeted_asks","room":key,
+                                "from":through.saturating_sub(EXPIRY),"through":through}),
+                        ) else {
                             continue;
                         };
                         let Some(rows) = rows.as_array() else {
@@ -736,40 +731,42 @@ pub(crate) fn start(home: PathBuf) {
                 if let Ok(Some(job)) = next(&home, &automatic) {
                     let ask_home = home.clone();
                     std::thread::spawn(move || {
-                        let adapter = crate::provider::get(&job.provider).ok().map(|a| a.detect());
-                        let safe_auto = adapter.as_ref().is_some_and(|d| {
-                            d.installed && d.signed_in == Some(true) && !d.approval_only
-                        });
-                        // Recheck eligibility at execution to prevent a stale capability
-                        // probe from falling back to an approval-only adapter.
-                        let allowed = transaction(&ask_home, |s| {
-                            Ok(s.queue.get(&job.request_id).is_some_and(|e| {
-                                e.phase == Phase::Running
-                                    && e.room == job.room
-                                    && s.rooms.get(&e.room).is_some_and(|b| b.epoch == e.epoch)
-                                    && (e.owner_prepared
-                                        || (safe_auto
-                                            && !s.paused
-                                            && s.auto_epoch == e.auto_epoch
-                                            && s.rooms.get(&e.room).is_some_and(|b| {
-                                                b.epoch == e.epoch && b.trusted.contains(&e.asker)
-                                            })))
-                            }))
-                        })
-                        .unwrap_or(false);
-                        let same_project = job.project.canonicalize().ok().as_ref()
-                            == Some(&job.project)
-                            && fs::metadata(&job.project).is_ok_and(|m| {
-                                m.is_dir()
-                                    && m.dev() == job.project_dev
-                                    && m.ino() == job.project_ino
-                            });
-                        let answer = if allowed && same_project {
-                            crate::provider::request(&json!({"op":"ask","request_id":job.request_id,
-                                "provider":job.provider,"project":job.project,"question":job.question})).ok()
-                        } else {
-                            None
-                        };
+                        let safe_auto = crate::provider::automatic_provider_ready(&job.provider);
+                        let answer = crate::provider::request_if_authorized(
+                            &json!({"op":"ask","request_id":job.request_id,
+                                "provider":job.provider,"project":job.project,"question":job.question}),
+                            || {
+                                let same_project = job.project.canonicalize().ok().as_ref()
+                                    == Some(&job.project)
+                                    && fs::metadata(&job.project).is_ok_and(|m| {
+                                        m.is_dir()
+                                            && m.dev() == job.project_dev
+                                            && m.ino() == job.project_ino
+                                    });
+                                // After the provider registers cancellation, check
+                                // current consent and binding before invoking it.
+                                same_project
+                                    && transaction(&ask_home, |s| {
+                                        Ok(s.queue.get(&job.request_id).is_some_and(|e| {
+                                            e.phase == Phase::Running
+                                                && e.room == job.room
+                                                && s.rooms
+                                                    .get(&e.room)
+                                                    .is_some_and(|b| b.epoch == e.epoch)
+                                                && (e.owner_prepared
+                                                    || (safe_auto
+                                                        && !s.paused
+                                                        && s.auto_epoch == e.auto_epoch
+                                                        && s.rooms.get(&e.room).is_some_and(|b| {
+                                                            b.epoch == e.epoch
+                                                                && b.trusted.contains(&e.asker)
+                                                        })))
+                                        }))
+                                    })
+                                    .unwrap_or(false)
+                            },
+                        )
+                        .ok();
                         if finish(
                             &ask_home,
                             &job.request_id,
