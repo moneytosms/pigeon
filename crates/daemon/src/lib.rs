@@ -4,9 +4,13 @@
 #[cfg(unix)]
 pub(crate) mod asks;
 #[cfg(unix)]
+pub mod autostart;
+#[cfg(unix)]
 pub mod ipc;
 #[cfg(unix)]
 pub mod provider;
+#[cfg(unix)]
+pub mod update;
 #[cfg(unix)]
 pub mod web;
 use pigeon_core::{Event, Lease, MAX_LEASE_SECONDS, Role, Room, SigningKey};
