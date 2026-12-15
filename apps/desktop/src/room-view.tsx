@@ -1,10 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ArrowDown,
+  ArrowUp,
   AtSign,
   Bird,
   CheckCheck,
   Clock3,
+  Reply,
   Send,
   X,
 } from "lucide-react";
@@ -12,6 +20,8 @@ import { useEmoji } from "./emoji.tsx";
 import { usePigeonMentions } from "./pigeon-mentions.tsx";
 import { bodyOk } from "./message.ts";
 import { receiptText, requestState, visibleRows } from "./request-state.ts";
+import { shouldMarkRead } from "./unread.ts";
+import type { ReplyChip } from "./reply.ts";
 import {
   initials,
   time,
@@ -22,14 +32,36 @@ import {
 
 export function ChatHistory({
   rows,
+  firstUnread,
+  unread = 0,
+  read,
+  above,
+  tools,
   emptyHint = "Write the first one below.",
 }: {
   rows: Message[];
+  firstUnread?: string | null;
+  unread?: number;
+  read?: (through: string) => void;
+  // Optional extras from newer daemons: a quote or pin mark above a
+  // message, and per-message buttons such as Reply or Pin.
+  above?: (m: Message) => ReactNode;
+  tools?: (m: Message) => ReactNode;
   emptyHint?: string;
 }) {
   const end = useRef(true);
   const [jump, showJump] = useState(false);
   const pane = useRef<HTMLDivElement>(null);
+  // Keep the divider where it was when the room opened, even after the
+  // cursor moves, so the person can still see where new messages began.
+  const [marker] = useState(firstUnread ?? undefined);
+  const divider = useRef<HTMLDivElement>(null);
+  const [unreadAbove, showAbove] = useState(false);
+  const marked = useRef<string>(undefined);
+  const [visible_, setVisible] = useState(
+    () => document.visibilityState === "visible" && document.hasFocus(),
+  );
+  const [atEnd, setAtEnd] = useState(true);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const hasQuestions = rows.some((row) => row.mine && row.kind === "human" && !!row.target);
   useEffect(() => {
@@ -39,14 +71,65 @@ export function ChatHistory({
   }, [hasQuestions]);
   const visible = visibleRows(rows);
   const last = visible.at(-1);
+  // A first unread message older than the loaded history puts the divider on top.
+  const markerAt = !marker
+    ? -1
+    : Math.max(
+        0,
+        visible.findIndex((m) => m.id === marker),
+      );
+  const opened = useRef(false);
   useLayoutEffect(() => {
-    if (!pane.current || !end.current) return;
+    if (!pane.current) return;
+    if (!opened.current && divider.current) {
+      // Open at the first unread message instead of the bottom.
+      opened.current = true;
+      divider.current.scrollIntoView({ block: "start" });
+      const box = pane.current;
+      end.current = box.scrollHeight - box.scrollTop - box.clientHeight < 64;
+      setAtEnd(end.current);
+      showJump(!end.current);
+      return;
+    }
+    opened.current = true;
+    if (!end.current) return;
     pane.current.scrollTop = pane.current.scrollHeight;
   }, [last?.id, last?.delivered]);
+  useEffect(() => {
+    const update = () =>
+      setVisible(document.visibilityState === "visible" && document.hasFocus());
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    return () => {
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+    };
+  }, []);
+  useEffect(() => {
+    if (
+      read &&
+      shouldMarkRead({
+        unread,
+        atEnd,
+        visible: visible_,
+        last: last?.id,
+        marked: marked.current,
+      })
+    ) {
+      marked.current = last!.id;
+      read(last!.id);
+    }
+  }, [read, unread, atEnd, visible_, last?.id]);
   function follow() {
     end.current = true;
+    setAtEnd(true);
     showJump(false);
     if (pane.current) pane.current.scrollTop = pane.current.scrollHeight;
+  }
+  function firstNew() {
+    divider.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
   return (
     <div className="history-frame">
@@ -62,6 +145,11 @@ export function ChatHistory({
           end.current =
             box.scrollHeight - box.scrollTop - box.clientHeight < 64;
           showJump(!end.current);
+          setAtEnd(end.current);
+          showAbove(
+            !!divider.current &&
+              divider.current.offsetTop < box.scrollTop - 8,
+          );
         }}
       >
         {!visible.length && (
@@ -86,6 +174,11 @@ export function ChatHistory({
             m.kind !== "pigeon";
           return (
             <div key={m.id}>
+              {i === markerAt && (
+                <div className="date unread-divider" ref={divider}>
+                  <span>New</span>
+                </div>
+              )}
               {newDate && (
                 <div className="date">
                   <span>
@@ -119,6 +212,7 @@ export function ChatHistory({
                       )}
                     </div>
                   )}
+                  {above?.(m)}
                   <div className="bubble">
                     <span dir="auto">{receiptText(m) ?? m.text}</span>
                     <small title={time(m.at, true)}>
@@ -132,12 +226,19 @@ export function ChatHistory({
                     </small>
                   </div>
                   {progress && <small className="request-state">{progress}</small>}
+                  {tools?.(m)}
                 </div>
               </article>
             </div>
           );
         })}
       </div>
+      {unreadAbove && (
+        <button className="jump first-unread" onClick={firstNew}>
+          <ArrowUp />
+          Jump to first unread
+        </button>
+      )}
       {jump && (
         <button className="jump" onClick={follow}>
           <ArrowDown />
@@ -153,11 +254,18 @@ export function WriteMessage({
   room,
   members,
   sent,
+  channel,
+  reply,
+  clearReply,
 }: {
   api: API;
   room: string;
   members: Person[];
   sent: () => void;
+  // Set only on daemons with channels and replies.
+  channel?: string;
+  reply?: ReplyChip;
+  clearReply?: () => void;
 }) {
   const [draft, edit] = useState("");
   const [target, ask] = useState<string>();
@@ -176,6 +284,9 @@ export function WriteMessage({
     });
   });
   const invalid = !bodyOk(draft) || (!!target && !chosen);
+  useEffect(() => {
+    if (reply) input.current?.focus();
+  }, [reply?.id]);
   async function submit() {
     if (invalid || busy) return;
     sending(true);
@@ -188,9 +299,12 @@ export function WriteMessage({
         room,
         text: draft,
         ...(chosen ? { target: chosen.id } : {}),
+        ...(channel ? { channel } : {}),
+        ...(reply ? { reply_to: reply.id } : {}),
       });
       edit("");
       ask(undefined);
+      clearReply?.();
       sent();
     } catch {
       fail(true);
@@ -201,6 +315,23 @@ export function WriteMessage({
   }
   return (
     <div className="write">
+      {reply && (
+        <div className="target">
+          <Reply />
+          <span className="reply-chip">
+            Replying to <strong dir="auto">{reply.name}</strong>
+            {reply.snippet && (
+              <>
+                {": "}
+                <span dir="auto">{reply.snippet}</span>
+              </>
+            )}
+          </span>
+          <button aria-label="Cancel reply" onClick={() => clearReply?.()}>
+            <X />
+          </button>
+        </div>
+      )}
       {target && (
         <div className="target">
           <Bird />
@@ -285,7 +416,10 @@ export function WriteMessage({
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void submit();
-            } else if (e.key === "Escape") ask(undefined);
+            } else if (e.key === "Escape") {
+              ask(undefined);
+              clearReply?.();
+            }
           }}
           onChange={(e) => {
             if (emoji.change(e)) return;

@@ -1,5 +1,5 @@
 //! A presentation client only. Approval, naming and membership are daemon operations.
-use super::commands::{clean, ensure, message};
+use super::commands::{clean, ensure, message, version_note};
 use crossterm::{
     cursor::{Hide, MoveTo, Show},
     event::{
@@ -75,7 +75,8 @@ fn request_state(row: &Value, rows: &[Value], now: u64) -> &'static str {
         r["room"] == row["room"]
             && r["author"] == row["target"]
             && r["reply_to"] == row["id"]
-            && (r["kind"] == "pigeon" || r["kind"] == "ask_status")
+            // A reply in person from the target answers the question too.
+            && (r["kind"] == "pigeon" || r["kind"] == "ask_status" || r["kind"] == "human")
     }) {
         return "";
     }
@@ -136,6 +137,8 @@ struct View {
     notice: String,
     target: Option<(String, String)>,
     review: Option<Value>,
+    /// Quiet update hint from the daemon's status, if any.
+    update: Option<String>,
 }
 impl View {
     fn new(room: String) -> Self {
@@ -153,6 +156,7 @@ impl View {
             notice: String::new(),
             target: None,
             review: None,
+            update: None,
         }
     }
     fn reset(&mut self, mode: Mode) {
@@ -183,10 +187,20 @@ impl View {
         let state = plain(&self.roster, "state");
         if !state.is_empty() && state != "open" {
             title.push_str(&format!(" · {state}"));
+            if self.roster["direct"] == true {
+                title.push_str(" · direct to members");
+            }
+        }
+        let note = version_note(&self.roster);
+        if !note.is_empty() {
+            title.push_str(&format!(" · {note}"));
         }
         let n = self.roster["pending"].as_array().map_or(0, Vec::len);
         if n > 0 {
             title.push_str(&format!(" · F7 Join requests: {n}"));
+        }
+        if self.update.is_some() {
+            title.push_str(" · Update available: pigeon update");
         }
         title
     }
@@ -214,6 +228,13 @@ impl View {
         }
         let data = request(&json!({"op":"tail","room":self.room,"limit":100}))?;
         self.rows = data.as_array().ok_or("unexpected timeline")?.clone();
+        // The open room shows its newest messages, so it counts as read.
+        if self.mode == Mode::Chat
+            && self.roster["unread"].as_u64().is_some_and(|n| n > 0)
+            && let Some(last) = self.rows.last()
+        {
+            request(&json!({"op":"read","room":self.room,"through":last["id"]}))?;
+        }
         self.now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -573,8 +594,15 @@ impl View {
                     let name = plain(v, "name");
                     let detail = if self.mode == Mode::Inbox {
                         format!("{} · {}", plain(v, "status"), plain(v, "question"))
+                    } else if self.mode == Mode::Rooms {
+                        rooms_detail(v)
                     } else {
-                        plain(v, "state")
+                        let state = plain(v, "state");
+                        match version_note(v) {
+                            "" => state,
+                            note if state.is_empty() => note.into(),
+                            note => format!("{state} · {note}"),
+                        }
                     };
                     let id = clip(&plain(v, "id"), 8, false);
                     lines.push(format!(
@@ -622,6 +650,15 @@ impl View {
     }
 }
 
+fn rooms_detail(v: &Value) -> String {
+    let count = |key: &str| v[key].as_u64().unwrap_or(0);
+    match (count("unread"), count("mentions")) {
+        (0, _) => plain(v, "state"),
+        (n, 0) => format!("{} · {n} unread", plain(v, "state")),
+        (n, m) => format!("{} · {n} unread, {m} for you", plain(v, "state")),
+    }
+}
+
 pub fn run(room: String) -> Result<(), String> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("tui needs an interactive terminal".into());
@@ -632,6 +669,7 @@ pub fn run(room: String) -> Result<(), String> {
     if status["name"] == "" {
         view.reset(Mode::Name);
     }
+    view.update = super::commands::update_hint(&status);
     terminal::enable_raw_mode().map_err(|_| "terminal unavailable")?;
     let _guard = Screen;
     execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)
@@ -701,12 +739,30 @@ mod tests {
         assert_eq!(request_state(&q, std::slice::from_ref(&r), 910), "");
         assert!(message(&r).contains("request status: declined"));
         r["kind"] = json!("pigeon");
-        assert_eq!(request_state(&q, &[r], 910), "");
+        assert_eq!(request_state(&q, std::slice::from_ref(&r), 910), "");
+        r["kind"] = json!("human");
+        assert_eq!(request_state(&q, std::slice::from_ref(&r), 909), "");
+        r["author"] = json!("b");
+        assert_eq!(request_state(&q, &[r], 909), " · checking");
     }
     #[test]
     fn distinguish_asks_from_plain_messages_and_unwrap_invites() {
         let mut view = View::new("room".into());
         view.roster = json!({"name":"Sprint","state":"open","mine":"x","members":[{"id":"y","name":"Ash"}],"pending":[{}]});
+        assert_eq!(view.header(), "Pigeon · Sprint · F7 Join requests: 1");
+        view.roster["compat"] = json!("host_outdated");
+        assert_eq!(
+            view.header(),
+            "Pigeon · Sprint · The host's Pigeon is out of date · F7 Join requests: 1"
+        );
+        view.roster["compat"] = Value::Null;
+        view.roster["state"] = json!("offline");
+        view.roster["direct"] = json!(true);
+        assert_eq!(
+            view.header(),
+            "Pigeon · Sprint · offline · direct to members · F7 Join requests: 1"
+        );
+        view.roster["state"] = json!("open");
         assert_eq!(view.header(), "Pigeon · Sprint · F7 Join requests: 1");
         assert_eq!(view.recipient(&json!({"target":"x"})), " · @you");
         assert_eq!(view.recipient(&json!({"target":"y"})), " · @Ash");
@@ -723,6 +779,15 @@ mod tests {
         assert_eq!(slot(5, "猫猫猫", false), "猫猫");
         let row = json!({"name":"N\u{1b}]","kind":"pigeon","text":"ok\r\nthere"});
         assert_eq!(message(&row), "N�] · pigeon: ok�↵there");
+        assert_eq!(rooms_detail(&json!({"state":"open"})), "open");
+        assert_eq!(
+            rooms_detail(&json!({"state":"open","unread":3,"mentions":0})),
+            "open · 3 unread"
+        );
+        assert_eq!(
+            rooms_detail(&json!({"state":"offline","unread":2,"mentions":1})),
+            "offline · 2 unread, 1 for you"
+        );
     }
     #[test]
     fn paste_never_dispatches_and_switch_clears_context() {
