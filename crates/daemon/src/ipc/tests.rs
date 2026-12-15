@@ -92,6 +92,23 @@ fn scratch_room_persists_but_cannot_impersonate_a_reply() {
     for limit in [json!(0), json!(101), json!(-1), json!("1")] {
         assert!(s.dispatch(&json!({"op":"tail","limit":limit})).is_err());
     }
+    let quiet = s.dispatch(&json!({"op":"notify_settings"})).unwrap();
+    assert_eq!(quiet, json!({"enabled":true,"preview":false,"muted":[]}));
+    let muted = s
+        .dispatch(&json!({"op":"notify_settings","room":"abc","muted":true,"preview":true}))
+        .unwrap();
+    assert_eq!(
+        muted,
+        json!({"enabled":true,"preview":true,"muted":["abc"]})
+    );
+    for bad in [
+        json!({"op":"notify_settings","enabled":"no"}),
+        json!({"op":"notify_settings","room":"abc"}),
+        json!({"op":"notify_settings","muted":true}),
+        json!({"op":"notify_settings","room":"a/b","muted":true}),
+    ] {
+        assert!(s.dispatch(&bad).is_err());
+    }
     // Your own notebook never has unread messages.
     assert_eq!(
         s.dispatch(&json!({"op":"read","room":"local"})).unwrap()["unread"],

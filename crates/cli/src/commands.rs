@@ -22,6 +22,9 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   cancel REQUEST_ID                  Cancel your own request
   rooms | members --room ID          Rooms with unread and mention counts
   read --room ID                     Mark a room read on this device
+  notify [on|off]                    Mention and request notifications
+  notify preview on|off              Show message text in notifications
+  notify mute|unmute --room ID       Silence one room's notifications
   invite [--room ID] [--name NAME]   Create a room or another one-use link
   join LINK                          Request access; wait for host approval
   approve | decline | remove --room ID MEMBER_ID
@@ -242,6 +245,14 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         ["settings"] => json!({"op":"ask_settings"}),
         ["inbox"] => json!({"op":"ask_inbox"}),
         ["read"] => json!({"op":"read"}),
+        ["notify"] => json!({"op":"notify_settings"}),
+        ["notify", v @ ("on" | "off")] => json!({"op":"notify_settings","enabled":*v=="on"}),
+        ["notify", "preview", v @ ("on" | "off")] => {
+            json!({"op":"notify_settings","preview":*v=="on"})
+        }
+        ["notify", v @ ("mute" | "unmute")] => {
+            json!({"op":"notify_settings","muted":*v=="mute"})
+        }
         ["log"] => json!({"op":"ask_log"}),
         ["review", id, d @ ("prepare" | "approve" | "decline")] => {
             json!({"op":"ask_review","request_id":id,"decision":d})
@@ -264,6 +275,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
             (&["room"], &[])
         }
         "ask_inbox" | "ask_log" => (&[], &["room"]),
+        "notify_settings" if req.get("muted").is_some() => (&["room"], &[]),
         "ask_binding" => (&["room", "provider", "project"], &[]),
         "ask" => (&["provider", "project"], &["request_id"]),
         "query" => (&["provider", "project", "session_id"], &["request_id"]),
@@ -532,6 +544,22 @@ mod tests {
         assert!(req(&["update", "--room", "x"]).is_err());
         assert!(req(&["status", "--check"]).is_err());
         assert!(req(&["read"]).is_err());
+        assert_eq!(
+            req(&["notify", "mute", "--room", "abc"]),
+            Ok(Action::Request(
+                json!({"op":"notify_settings","muted":true,"room":"abc"}),
+                false
+            ))
+        );
+        assert!(req(&["notify", "mute"]).is_err());
+        assert!(req(&["notify", "on", "--room", "abc"]).is_err());
+        assert_eq!(
+            req(&["notify", "preview", "off"]),
+            Ok(Action::Request(
+                json!({"op":"notify_settings","preview":false}),
+                false
+            ))
+        );
         assert_eq!(
             req(&["read", "--room", "abc"]),
             Ok(Action::Request(json!({"op":"read","room":"abc"}), false))
