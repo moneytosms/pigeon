@@ -91,6 +91,7 @@ try {
             if (q.room !== ROOM) return [];
             return q.channel === id("d") ? frontend : q.channel === id("b") ? [] : general;
           case "channels": return list;
+          case "notify_settings": return { enabled: true, preview: false, muted: [] };
           case "pins": return { room: ROOM, channel: ROOM, pins: [{ id: id("1"), message: question }] };
           case "ask_settings":
             return { configured: false, provider: "", project: "", paused: false, room_paused: roomPaused, trusted: [] };
@@ -210,7 +211,7 @@ try {
   // Join: room name and host fingerprint on the same waiting screen.
   await button("Join a room").click();
   await sheet.getByRole("textbox", { name: "Invite link" }).fill(link);
-  await sheet.getByRole("button", { name: "Request to join" }).click();
+  await sheet.getByRole("button", { name: "Ask to join" }).click();
   await called({ op: "join", link });
   const waiting = page.locator(".joining");
   await waiting.getByText("0123 4567 89AB CDEF").waitFor();
