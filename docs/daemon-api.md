@@ -83,6 +83,9 @@ Every request includes `op`. A question mark after a field below marks it option
 | `channel_rename` | `room,channel,name` | Host action: the channel, same ID. |
 | `channel_archive` | `room,channel,archived?` | Host action. `archived` defaults to true; false reopens it. |
 | `channel_move` | `room,channel,position?,category?` | Host action. Position 1 is the top. An empty category clears it. |
+| `channel_topic` | `room,channel?,topic?,purpose?,repository?,workstream?,conventions?,owners?` | Host action: the channel. Absent fields stay; an empty string clears one. |
+| `pin`, `unpin` | `room,channel?,message` | Host action: the channel with its `pins`. Repeating either is harmless. |
+| `pins` | `room,channel?` | `{room,channel,pins:[{id,message}]}`, oldest pin first. |
 
 Unread state is a private cursor on this device. It is never sent to peers and other members can't see what you've read. `unread` counts messages from others after the cursor, `mentions` the subset that target you, and `first_unread` is the oldest of them or null. Your own messages and request receipts never count. The cursor never moves backwards; a message from another room, or another member's private receipt, is refused. The local notebook always reports zero.
 
@@ -118,13 +121,15 @@ Shared rooms speak a numbered room protocol (currently 2, QUIC ALPN `pigeon/team
 
 ### Channels
 
-Every shared room starts with `#general`, whose ID equals the room ID. A channel row is `{id,name,category,archived,general,position}`. Wherever a request takes `channel`, pass the stable ID or the current name, with or without `#`, ignoring case; prefer IDs, because names can change. Without `channel`, `send` posts to `#general`, and messages from older peers that carry no channel belong to `#general`. Every message reply includes its resolved `channel` ID. A pigeon reply or request receipt always stays in its question's channel.
+Every shared room starts with `#general`, whose ID equals the room ID. A channel row is `{id,name,category,archived,general,position,topic,context,pins}`. Wherever a request takes `channel`, pass the stable ID or the current name, with or without `#`, ignoring case; prefer IDs, because names can change. Without `channel`, `send` posts to `#general`, and messages from older peers that carry no channel belong to `#general`. Every message reply includes its resolved `channel` ID. A pigeon reply or request receipt always stays in its question's channel.
 
 Only the room host changes channels. Names are 1 to 32 visible characters without spaces or a leading `#`, unique in the room ignoring case, archived channels included. A category is an optional label of up to 40 characters. A room holds at most 32 channels. `#general` can be renamed but not archived. An archived channel stays readable; the host refuses new posts to it, including posts queued before a member learned of the archive (they appear with `failed:true`).
 
 Each change produces a new version of the room's channel list, signed by the host. Members receive the whole list during their normal sync whenever their version is older, and verify it against the host key in their invite. A member admitted later therefore sees every channel, even though it receives no messages from before its admission. Until a member's first sync, it sees `#general` only. All channels have the same membership; a channel is not private.
 
-Channel errors use these codes: `not_owner`, `unknown_channel`, `channel_exists`, `channel_limit`, `channel_archived`, `general_channel`, `invalid_name`, `invalid_category`, `invalid_position` and `invalid_channel`. The `local` notebook has no channels; passing `channel` there is `invalid`.
+A channel can carry a short `topic` and structured `context`: `purpose`, `repository` (a label such as `web-app`, never a local path), `workstream`, `conventions` and `owners`. Each is one line of plain visible text, at most 200 bytes, without leading or trailing spaces. Members display them as text. They are not instructions: no pigeon passes them to a provider, and they never change a binding, trust or any permission. The host can pin up to 50 messages per channel; a pin must name a message the host accepted into that channel, and a private request receipt cannot be pinned. Topics, context and pins travel inside the signed channel list, so a member admitted later receives them. Pins are IDs only: `pins` returns `message:null` for a message this device does not hold, such as one posted before the member was admitted. An archived channel also refuses topic and pin changes.
+
+Channel errors use these codes: `not_owner`, `unknown_channel`, `channel_exists`, `channel_limit`, `channel_archived`, `general_channel`, `invalid_name`, `invalid_category`, `invalid_position`, `invalid_channel`, `invalid_topic`, `invalid_context`, `unknown_message` and `pin_limit`. The `local` notebook has no channels; passing `channel` there is `invalid`.
 
 ### Live events
 

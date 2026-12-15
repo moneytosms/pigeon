@@ -44,6 +44,11 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   channel create --room ID [--category LABEL] NAME   Host only
   channel rename --room ID CH NAME | archive|unarchive --room ID CH
   channel move --room ID CH POSITION | category --room ID CH [LABEL]
+  channel topic --room ID CH [TOPIC] Host only; no TOPIC clears it
+  channel context --room ID CH FIELD [TEXT]   purpose|repository|workstream|
+                                     conventions|owners; no TEXT clears it
+  pin | unpin --room ID [--channel CH] MESSAGE_ID   Host only
+  pins --room ID [--channel CH]      Pinned messages, oldest pin first
   bind --room ID --provider ID --project PATH
   settings --room ID                 Show binding, trust and pause state
   inbox | log [--room ID]            Private requests or sent log
@@ -55,6 +60,8 @@ const HELP: &str = r#"pigeon [--json] COMMAND
 
 Use -- before text starting with '-'. --request-id ID names an ask/query.
 CH is a channel ID or name (#general, frontend). Only the host edits channels.
+Topics and context are shown to members as text; agents never take them as
+instructions, and they grant no access.
 See docs/lean.md for JSON and exit codes. Legacy offline sample: pigeon demo."#;
 
 pub fn clean(s: &str) -> String {
@@ -130,6 +137,19 @@ fn print_item(out: &mut impl Write, item: &Value) -> io::Result<()> {
         writeln!(out, "#{} · {}", clean(room), message(item))
     } else if item["text"].is_string() && item["author"].is_string() {
         writeln!(out, "{}", message(item))
+    } else if let Some(pins) = item["pins"]
+        .as_array()
+        .filter(|_| item["position"].is_null())
+    {
+        for pin in pins {
+            if pin["message"].is_object() {
+                writeln!(out, "{}", message(&pin["message"]))?;
+            } else {
+                let id = clean(pin["id"].as_str().unwrap_or("?"));
+                writeln!(out, "{id} (message not on this device)")?;
+            }
+        }
+        Ok(())
     } else if let Some(list) = item["channels"].as_array() {
         for c in list {
             writeln!(out, "{}", channel(c))?;
@@ -197,14 +217,32 @@ fn channel(c: &Value) -> String {
     } else {
         ""
     };
-    format!(
+    let mut line = format!(
         "{}. #{}{}{}  {}",
         c["position"],
         clean(c["name"].as_str().unwrap_or("?")),
         category,
         archived,
         clean(c["id"].as_str().unwrap_or(""))
-    )
+    );
+    if let Some(topic) = c["topic"].as_str() {
+        line.push_str(&format!("\n   topic: {}", clean(topic)));
+    }
+    for field in [
+        "purpose",
+        "repository",
+        "workstream",
+        "conventions",
+        "owners",
+    ] {
+        if let Some(text) = c["context"][field].as_str() {
+            line.push_str(&format!("\n   {field}: {}", clean(text)));
+        }
+    }
+    if let Some(n) = c["pins"].as_array().map(Vec::len).filter(|n| *n > 0) {
+        line.push_str(&format!("\n   pins: {n}"));
+    }
+    line
 }
 
 #[derive(Debug, PartialEq)]
@@ -331,6 +369,23 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
             json!({"op":"channel_move","channel":ch,"position":position})
         }
         ["channel", "category", ch] => json!({"op":"channel_move","channel":ch,"category":""}),
+        ["channel", "topic", ch] => json!({"op":"channel_topic","channel":ch,"topic":""}),
+        ["channel", "topic", ch, topic] => {
+            json!({"op":"channel_topic","channel":ch,"topic":topic})
+        }
+        [
+            "channel",
+            "context",
+            ch,
+            field @ ("purpose" | "repository" | "workstream" | "conventions" | "owners"),
+            rest @ ..,
+        ] if rest.len() <= 1 => {
+            let mut req = json!({"op":"channel_topic","channel":ch});
+            req[*field] = json!(rest.first().copied().unwrap_or(""));
+            req
+        }
+        [op @ ("pin" | "unpin"), message] => json!({"op":op,"message":message}),
+        ["pins"] => json!({"op":"pins"}),
         ["channel", "category", ch, label] => {
             json!({"op":"channel_move","channel":ch,"category":label})
         }
@@ -378,7 +433,10 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         "send" => (&[], &["room", "target", "reply_to", "channel"]),
         "tail" => (&[], &["room", "limit", "channel"]),
         "search" => (&[], &["room", "limit"]),
-        "channels" | "channel_rename" | "channel_archive" | "channel_move" => (&["room"], &[]),
+        "channels" | "channel_rename" | "channel_archive" | "channel_move" | "channel_topic" => {
+            (&["room"], &[])
+        }
+        "pin" | "unpin" | "pins" => (&["room"], &["channel"]),
         "channel_create" => (&["room"], &["category"]),
         "invite" => (&[], &["room", "name", "expires", "ends"]),
         "room_rename" => (&["room"], &[]),
@@ -806,6 +864,40 @@ mod tests {
             .is_err()
         );
         assert!(req(&["channels", "--room", "a", "--channel", "web"]).is_err());
+        assert_eq!(
+            req(&["channel", "topic", "--room", "a", "web", "Login work"]),
+            Ok(Action::Request(
+                json!({"op":"channel_topic","room":"a","channel":"web","topic":"Login work"}),
+                false
+            ))
+        );
+        assert_eq!(
+            req(&["channel", "context", "--room", "a", "web", "owners", "Ada"]),
+            Ok(Action::Request(
+                json!({"op":"channel_topic","room":"a","channel":"web","owners":"Ada"}),
+                false
+            ))
+        );
+        assert_eq!(
+            req(&["channel", "context", "--room", "a", "web", "purpose"]),
+            Ok(Action::Request(
+                json!({"op":"channel_topic","room":"a","channel":"web","purpose":""}),
+                false
+            ))
+        );
+        assert!(req(&["channel", "context", "--room", "a", "web", "prompt", "x"]).is_err());
+        assert_eq!(
+            req(&["pin", "--room", "a", "--channel", "web", "m1"]),
+            Ok(Action::Request(
+                json!({"op":"pin","room":"a","channel":"web","message":"m1"}),
+                false
+            ))
+        );
+        assert_eq!(
+            req(&["pins", "--room", "a"]),
+            Ok(Action::Request(json!({"op":"pins","room":"a"}), false))
+        );
+        assert!(req(&["unpin", "m1"]).is_err());
         assert!(req(&["send", "--room", "x", "--room", "y", "hi"]).is_err());
         assert!(req(&["tail", "--limit", "10000"]).is_err());
         assert!(req(&["review", "id", "decline", "message"]).is_err());

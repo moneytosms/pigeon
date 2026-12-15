@@ -113,13 +113,20 @@ pigeon --json channel create --room "$ROOM" --category Build frontend   # host
 pigeon channel rename --room "$ROOM" frontend web                       # host, same ID
 pigeon channel move --room "$ROOM" web 1                                # host, 1 = top
 pigeon channel category --room "$ROOM" web                              # host, clear label
+pigeon channel topic --room "$ROOM" web "Login page and session flow"   # host
+pigeon channel context --room "$ROOM" web repository web-app            # host
 pigeon send --room "$ROOM" --channel web "Login page is up"
 pigeon --json tail --room "$ROOM" --channel "#web" --limit 20
+pigeon pin --room "$ROOM" --channel web "$MESSAGE"                      # host
+pigeon pins --room "$ROOM" --channel web
 pigeon channel archive --room "$ROOM" web                               # host, read-only
 ```
 
-`--channel` takes a channel ID or name. Without it, send and tail use
-`#general` and every channel respectively. A member sees the host's latest
+Context fields are `purpose`, `repository`, `workstream`, `conventions` and
+`owners`; omit the text to clear one. Topics and context are shown as text
+and never reach an agent as instructions. `--channel` takes a channel ID or
+name. Without it, send and tail use `#general` and every channel
+respectively. A member sees the host's latest
 channel list after its next sync.
 
 ```sh

@@ -268,7 +268,7 @@ impl Server {
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
             | "tail" | "read" | "room_rename" | "room_extend" | "room_end" | "room_leave"
             | "channels" | "channel_create" | "channel_rename" | "channel_archive"
-            | "channel_move" => rooms(&self.home, req),
+            | "channel_move" | "channel_topic" | "pin" | "unpin" | "pins" => rooms(&self.home, req),
             _ => Err("unsupported".into()),
         }
     }
