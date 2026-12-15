@@ -11,9 +11,11 @@ import {
   LockKeyhole,
   Menu,
   Settings2,
+  Share2,
   Users,
   X,
 } from "lucide-react";
+import { defaultRoomName, inviteIn, looksLikeInvite } from "./invite-text.ts";
 import { Carrier } from "./carrier.tsx";
 import { ChatHistory, WriteMessage } from "./room-view.tsx";
 import { Agents, MyPigeon, RequestReview } from "./agent-view.tsx";
@@ -150,7 +152,13 @@ export function Workspace({ api }: { api: API }) {
   }, [roomId, api, revision]);
   function show(next?: Panel) {
     warn("");
-    type(next === "Your profile" ? (data?.name ?? "") : "");
+    type(
+      next === "Your profile"
+        ? (data?.name ?? "")
+        : next === "New room"
+          ? defaultRoomName(data?.name ?? "")
+          : "",
+    );
     mark(false);
     reveal("");
     open(next);
@@ -200,12 +208,20 @@ export function Workspace({ api }: { api: API }) {
       solo(false);
       show("Share invite");
       reveal(res.link);
+      // Copy straight away so sharing is one paste; the sheet says if it failed.
+      try {
+        await navigator.clipboard.writeText(res.link);
+        mark(true);
+      } catch {
+        mark(false);
+      }
     }, "Couldn’t create an invite. Check your name and connection, then try again.");
   }
-  function join() {
-    if (!input.trim()) return;
+  function join(text = input) {
+    const link = inviteIn(text);
+    if (!link) return;
     void run(async () => {
-      const res = await api<{ id: string }>({ op: "join", link: input.trim() });
+      const res = await api<{ id: string }>({ op: "join", link });
       go(res.id);
     }, "Couldn’t join. Check the full link, ask for a fresh one and make sure the host is online.");
   }
@@ -273,6 +289,9 @@ export function Workspace({ api }: { api: API }) {
       </div>
     );
   const local = room.id === "local";
+  const waitingElsewhere = data.rooms.filter(
+    (r) => r.owner && r.id !== room.id && r.pending.length > 0,
+  );
   const asks = data.inbox.filter((q) =>
     ["checking", "running", "review", "publishing"].includes(q.status),
   );
@@ -455,6 +474,16 @@ export function Workspace({ api }: { api: API }) {
                 {note(room.state)}
               </p>
             )}
+            {waitingElsewhere.map((r) => (
+              <div key={r.id} className="row admission elsewhere" role="status">
+                <span>
+                  <strong>{r.pending.map((p) => p.name).join(", ")}</strong>{" "}
+                  {r.pending.length === 1 ? "wants" : "want"} to join{" "}
+                  <strong>{r.name}</strong>
+                </span>
+                <button onClick={() => go(r.id)}>Review</button>
+              </div>
+            ))}
             {room.owner && room.pending.length > 0 && (
               <div className="queue">
                 {room.pending.map((p) => (
@@ -540,18 +569,32 @@ export function Workspace({ api }: { api: API }) {
                   autoComplete="off"
                   value={input}
                   onChange={(e) => type(e.target.value)}
-                  maxLength={panel === "Join a room" ? 4096 : 64}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onPaste={(e) => {
+                    if (panel !== "Join a room") return;
+                    const text = e.clipboardData.getData("text");
+                    if (!looksLikeInvite(text)) return;
+                    e.preventDefault();
+                    type(inviteIn(text));
+                    join(text);
+                  }}
+                  maxLength={panel === "Join a room" ? 4096 : 40}
+                  placeholder={
+                    panel === "Join a room"
+                      ? "Paste the link you were sent"
+                      : undefined
+                  }
                 />
               </label>
               <p>
                 {panel === "Join a room"
-                  ? "Paste the full invite link someone sent you. The host approves you next, so keep this window open."
-                  : "You’ll get a one-use invite to share privately. Approve whoever opens it."}
+                  ? "Paste the link and you’ll ask to join straight away. The host lets you in from their side."
+                  : "We’ll copy a one-use link for you to send. You let in whoever asks with it."}
               </p>
               <button className="primary" disabled={busy || !input.trim()}>
                 {panel === "Join a room"
-                  ? "Request to join"
-                  : "Create and invite"}
+                  ? "Ask to join"
+                  : "Create and copy link"}
               </button>
             </form>
           )}
@@ -565,23 +608,40 @@ export function Workspace({ api }: { api: API }) {
                   onFocus={(e) => e.currentTarget.select()}
                 />
               </label>
-              <p>
-                Send this privately. You’ll approve the person who opens it.
+              <p role="status">
+                {copied ? "Link copied. " : ""}Send it privately to the person
+                you want. They open it in any browser, or paste it into Pigeon,
+                and you let them in here. It works once.
               </p>
-              <button
-                className="primary"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(invite);
-                    mark(true);
-                  } catch {
-                    warn("Select the invite above and copy it manually.");
-                  }
-                }}
-              >
-                {copied ? <Check /> : <Copy />}
-                {copied ? "Copied" : "Copy link"}
-              </button>
+              <div className="row">
+                <button
+                  className={copied ? undefined : "primary"}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(invite);
+                      mark(true);
+                    } catch {
+                      warn("Select the invite above and copy it manually.");
+                    }
+                  }}
+                >
+                  {copied ? <Check /> : <Copy />}
+                  {copied ? "Copied" : "Copy link"}
+                </button>
+                {"share" in navigator && (
+                  <button
+                    onClick={() =>
+                      navigator
+                        .share({ title: "Join my Pigeon room", url: invite })
+                        .catch(() => undefined)
+                    }
+                  >
+                    <Share2 />
+                    Share…
+                  </button>
+                )}
+                <button onClick={() => show()}>Done</button>
+              </div>
             </>
           )}
           {error && <p role="alert">{error}</p>}
