@@ -192,7 +192,6 @@ pub fn enqueue_verified(
         || !id(room, 32)
         || !id(asker, 64)
         || !text(text_raw, QUESTION_BYTES)
-        || looks_secret(text_raw)
         || !fresh(at, now)
         || text_raw.trim_start().starts_with(['>', '\x60'])
         || text_raw.contains("\x60\x60\x60")
@@ -289,6 +288,7 @@ pub fn next(home: &Path, automatic_providers: &[&str]) -> Result<Option<Job>, St
                         binding.epoch == e.epoch
                             && (e.owner_prepared
                                 || (!s.paused
+                                    && !looks_secret(&e.question)
                                     && e.auto_epoch == s.auto_epoch
                                     && binding.trusted.contains(&e.asker)
                                     && automatic_providers.contains(&binding.provider.as_str())))
@@ -339,6 +339,7 @@ pub fn finish(
                 e.answer = Some(answer.to_owned());
                 e.automatic = contained
                     && !looks_secret(answer)
+                    && !looks_secret(&e.question)
                     && !s.paused
                     && e.auto_epoch == s.auto_epoch
                     && s.rooms
@@ -756,6 +757,7 @@ pub(crate) fn start(home: PathBuf) {
                                                 && (e.owner_prepared
                                                     || (safe_auto
                                                         && !s.paused
+                                                        && !looks_secret(&e.question)
                                                         && s.auto_epoch == e.auto_epoch
                                                         && s.rooms.get(&e.room).is_some_and(|b| {
                                                             b.epoch == e.epoch
@@ -898,6 +900,29 @@ mod tests {
             );
         }
         assert!(!enqueue_verified(&home, ID, ROOM, PEER, "One more?", clock()).unwrap());
+    }
+
+    #[test]
+    fn secret_looking_questions_wait_for_the_owner() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        let q = "Where do we load the .env password from?";
+        assert!(enqueue_verified(&home, ID, ROOM, PEER, q, clock()).unwrap());
+        // Trusted and the provider can run automatically, but no automatic draft.
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+        let inbox = request(&home, &json!({"op":"ask_inbox"})).unwrap();
+        assert_eq!(inbox.as_array().unwrap().len(), 1);
+        request(
+            &home,
+            &json!({"op":"ask_review","request_id":ID,"decision":"prepare"}),
+        )
+        .unwrap();
+        assert!(next(&home, &["codex"]).unwrap().is_some());
+        finish(&home, ID, Ok("In config/load.rs"), true).unwrap();
+        // Even once drafted it never goes out without the owner.
+        assert!(!publish(&home, ID, true, None, |_| panic!()).unwrap());
     }
 
     #[test]
