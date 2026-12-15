@@ -32,6 +32,7 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   trust --room ID MEMBER_ID on|off
   pause on|off                       Pause or resume trusted auto-replies
   board [progress|kanban|lanes|activity]  Roadmap board; pigeon board --help
+  usage [on|off|otel on|off]         Tokens, cost estimate, limits; pigeon usage --help
 
 Use -- before text starting with '-'. --request-id ID names an ask/query.
 See docs/lean.md for JSON and exit codes. Legacy offline sample: pigeon demo."#;
@@ -108,6 +109,7 @@ enum Action {
     Tui(String),
     Request(Value, bool),
     Board(super::board::Board, &'static str),
+    Usage(super::usage::Usage),
 }
 
 fn parse(args: &[String]) -> Result<Action, &'static str> {
@@ -118,6 +120,9 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
             _ => "lanes",
         };
         return Ok(Action::Board(action, view));
+    }
+    if args.first().is_some_and(|a| a == "usage") {
+        return Ok(Action::Usage(super::usage::parse(&args[1..])?));
     }
     let mut words = Vec::new();
     let mut opts = serde_json::Map::new();
@@ -276,6 +281,19 @@ fn run(action: Action, machine: bool) -> Result<(), String> {
                 print(&data)
             } else {
                 print!("{}", super::board::render(&data, view));
+                Ok(())
+            }
+        }
+        Action::Usage(super::usage::Usage::Help) if !machine => {
+            println!("{}", super::usage::HELP);
+            Ok(())
+        }
+        Action::Usage(action) => {
+            let data = super::usage::run(action)?;
+            if machine || data.get("help").is_some() {
+                print(&data)
+            } else {
+                print!("{}", super::usage::render(&data));
                 Ok(())
             }
         }

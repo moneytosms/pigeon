@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  alertText,
+  compact,
+  heights,
+  offsetNow,
+  paceText,
+  tokenCount,
+  windowName,
+} from "../src/usage-model.ts";
+
+test("formats counts, windows and alerts", () => {
+  assert.equal(compact(1500), "1.5K");
+  assert.equal(compact(2_500_000), "2.5M");
+  assert.equal(compact(12), "12");
+  assert.equal(windowName(300), "5-hour");
+  assert.equal(windowName(10080), "Weekly");
+  assert.equal(paceText("ahead"), "using faster than the window passes");
+  assert.equal(
+    alertText({ kind: "cost_spike", today: 9, baseline: 2 }),
+    "Today's $9.00 is over twice the 7-day average of $2.00",
+  );
+  assert.equal(
+    alertText({ kind: "limit", provider: "codex", window_minutes: 300, used_percent: 88.4 }),
+    "codex 5-hour limit is at 88%",
+  );
+});
+
+test("sums tokens and scales bars", () => {
+  assert.equal(
+    tokenCount({ input: 1, output: 2, cache_read: 3, cache_5m: 4, cache_1h: 5, reasoning: 9 }),
+    15,
+  );
+  assert.deepEqual(heights([0, 5, 10]), [0, 50, 100]);
+  assert.deepEqual(heights([0, 0]), [0, 0]);
+});
+
+test("offset is seconds east of UTC", () => {
+  const date = { getTimezoneOffset: () => -330 };
+  assert.equal(offsetNow(date), 19800);
+});

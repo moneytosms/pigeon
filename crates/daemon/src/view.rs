@@ -38,6 +38,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("board_remove") => &["goal"],
         Some("board_item") => &["goal", "text"],
         Some("board_check") => &["goal", "item", "state"],
+        Some("ask_stats") => &[],
+        Some("usage") => &["offset", "days", "refresh"],
+        // The OTLP receiver and its token stay CLI-only (`usage_otel`).
+        Some("usage_set") => &["enabled", "claude", "codex", "limit_alert"],
         _ => return false,
     };
     req.as_object().is_some_and(|map| {
@@ -45,7 +49,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
             (k == "op" || keys.contains(&k.as_str()))
                 && match k.as_str() {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
-                    "enabled" | "paused" => v.is_boolean(),
+                    "enabled" | "paused" | "claude" | "codex" | "refresh" => v.is_boolean(),
+                    "offset" => v.as_i64().is_some_and(|n| n.abs() <= 14 * 3600),
+                    "days" => v.as_u64().is_some_and(|n| (1..=30).contains(&n)),
+                    "limit_alert" => v.as_u64().is_some_and(|n| (50..=100).contains(&n)),
                     _ => v
                         .as_str()
                         .is_some_and(|s| s.len() <= 8192 && !s.contains('\0')),
@@ -73,6 +80,11 @@ mod tests {
             json!({"op":"board_add","source":"file","path":"/etc/passwd"}),
             json!({"op":"board_add","source":"file"}),
             json!({"op":"board_add","source":"list","items":[]}),
+            json!({"op":"usage_otel","enabled":true}),
+            json!({"op":"usage_set","otel":true}),
+            json!({"op":"usage_set","limit_alert":10}),
+            json!({"op":"usage","offset":999_999}),
+            json!({"op":"usage","days":"7"}),
         ] {
             assert!(!allowed(&request));
         }
@@ -84,5 +96,10 @@ mod tests {
         assert!(allowed(
             &json!({"op":"board_check","goal":"g","item":"i","state":"done"})
         ));
+        assert!(allowed(&json!({"op":"usage","offset":-18000,"days":7})));
+        assert!(allowed(
+            &json!({"op":"usage_set","enabled":true,"limit_alert":90})
+        ));
+        assert!(allowed(&json!({"op":"ask_stats"})));
     }
 }

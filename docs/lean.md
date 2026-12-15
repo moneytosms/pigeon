@@ -112,6 +112,16 @@ pigeon board check Today 1 done
 pigeon --json board
 ```
 
+Your usage, from the Claude Code and Codex logs on this machine (off until you turn it on; costs are estimates at API prices):
+
+```sh
+pigeon usage on
+pigeon usage                                         # today, 7 days, 5-hour block, limits, alerts
+pigeon usage alert 90                                # warn at 90% of a limit window
+pigeon usage otel on                                 # prints the env that sends Claude Code's metrics here
+pigeon --json usage
+```
+
 For your **own** provider, not a room participant:
 
 ```sh

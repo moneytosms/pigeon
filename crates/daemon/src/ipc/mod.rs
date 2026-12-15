@@ -154,8 +154,9 @@ impl Server {
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
             "board" | "board_refresh" | "board_add" | "board_remove" | "board_item"
             | "board_check" => crate::board::request(&self.home, req),
+            "usage" | "usage_set" | "usage_otel" => crate::usage::request(&self.home, req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
-            | "ask_settings" => crate::asks::owner_request(&self.home, req),
+            | "ask_settings" | "ask_stats" => crate::asks::owner_request(&self.home, req),
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
             | "tail" => rooms(&self.home, req),
             _ => Err("unsupported".into()),
@@ -366,6 +367,7 @@ pub fn serve() -> Out<()> {
     let _cleanup = Cleanup(home.join("daemon.sock"));
     rooms(&home, &json!({"op":"rooms"}))?;
     crate::asks::start(home.clone());
+    crate::usage::start(home.clone());
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((socket, _)) => {

@@ -10,6 +10,8 @@ pub mod ipc;
 #[cfg(unix)]
 pub mod provider;
 #[cfg(unix)]
+pub(crate) mod usage;
+#[cfg(unix)]
 pub mod web;
 use pigeon_core::{Event, Lease, MAX_LEASE_SECONDS, Role, Room, SigningKey};
 pub use pigeon_core::{Id, MAX_TEXT};

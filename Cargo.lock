@@ -2183,6 +2183,7 @@ dependencies = [
  "pigeon-room-wire",
  "pigeon-rooms",
  "pigeon-store",
+ "pigeon-usage",
  "rustix",
  "serde",
  "serde_json",
@@ -2257,6 +2258,15 @@ dependencies = [
  "rustix",
  "sha2 0.10.9",
  "tempfile",
+]
+
+[[package]]
+name = "pigeon-usage"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "time",
 ]
 
 [[package]]
