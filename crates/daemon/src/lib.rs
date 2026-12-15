@@ -4,11 +4,15 @@
 #[cfg(unix)]
 pub(crate) mod asks;
 #[cfg(unix)]
+pub mod autostart;
+#[cfg(unix)]
 pub(crate) mod board;
 #[cfg(unix)]
 pub mod ipc;
 #[cfg(unix)]
 pub mod provider;
+#[cfg(unix)]
+pub mod update;
 #[cfg(unix)]
 pub(crate) mod usage;
 #[cfg(unix)]

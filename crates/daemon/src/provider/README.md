@@ -31,7 +31,30 @@ A project question sends up to five bounded source excerpts, not a path the
 model can browse. Only selected source/document formats are considered.
 Dotfiles, generated dependency directories, symlinks, hardlinks and lines
 matching common secret patterns are skipped. This is a heuristic, **not**
-a guarantee that excerpts are free of sensitive information. Session queries
+a guarantee that excerpts are free of sensitive information.
+
+A project question also sends a bounded Git summary of the same bound
+project, read by the daemon itself (never a model-supplied path or
+argument): branch name, ahead/behind counts when an upstream is set, counts
+of staged, unstaged, untracked and conflicted files with up to 20
+project-relative path labels, and the last 5 commit subjects (commits that
+touched the project, for a subdirectory) with relative ages. It never
+includes remote or upstream names, URLs, object IDs, diffs, file contents,
+author identities or absolute paths. Labels with hidden or secret-looking
+components and subjects or branch names matching the secret patterns are
+withheld and only counted. Git runs as fixed argument vectors with no shell,
+resolved from an owner-controlled absolute path, with an exact environment
+(empty private HOME, no system or global config, no transports, no lazy
+fetch, no replace objects, discovery stopped at the owner's home directory)
+and `--no-optional-locks` plus command-line overrides that disable
+fsmonitor, hooks, external diff, pagers and signature checks. Repository
+config is treated as hostile: a repository whose config defines content
+filters is reported as unknown, because `git status` would run them. Each
+command has a time and output bound. Missing Git, a non-repository, a
+repository that does not resolve to the bound directory, or any failure is
+sent as `unknown`, which is not a clean project.
+
+Session queries
 send only status and timestamp metadata plus the question; they cannot
 answer what was discussed. Vendor list output may contain titles and
 previews; these are not emitted by the daemon or sent to inference.
@@ -44,6 +67,12 @@ The dashboard is private. Room questions must never select a session.
   escapes and credential markers, unchanged files, ephemeral requests,
   list/query separation, malformed approvals, cancellation and timeout.
   They require Python 3 and no account.
+* Git evidence tests build temporary repositories (and skip if Git is
+  absent): bounded labels and commits, a subdirectory project that never
+  reports outside paths, repository config that would run fsmonitor, hooks,
+  pagers, external diff, signing or credential helpers (marker files must not
+  appear), a content filter that is refused, withheld secret subjects, a
+  credential-bearing remote URL that never appears, and a non-repository.
 * Linux probes in an empty HOME checked signed-out vendor binaries:
   Claude Code 2.1.346 (`auth status`, empty `agents --json --all`,
   restricted print rejected without login) and Codex 0.177.3
