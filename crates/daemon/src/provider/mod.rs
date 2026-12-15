@@ -11,6 +11,7 @@ use std::{
     },
 };
 
+mod acp;
 mod agy;
 mod claude;
 mod codex;
@@ -60,6 +61,9 @@ fn adapters() -> Vec<(&'static str, &'static dyn Provider)> {
         ("opencode", &opencode::Adapter),
         ("agy", &agy::Adapter),
     ];
+    // Generic ACP agents are approval-only and run only when the owner turns
+    // one on locally; see acp.rs.
+    all.extend(acp::CATALOG.iter().map(|a| (a.id, a as &dyn Provider)));
     if std::env::var_os("PIGEON_TEST_PROVIDER").as_deref() == Some(std::ffi::OsStr::new("1")) {
         all.push(("fake", &fake::Adapter));
     }
@@ -295,6 +299,10 @@ mod automatic_capability_tests {
         assert!(!automatic_ready(&ApprovalOnly));
         for id in ["claude", "codex", "opencode", "agy"] {
             assert!(!automatic_provider_ready(id));
+        }
+        for agent in acp::CATALOG {
+            assert!(!agent.supports_automatic());
+            assert!(!automatic_provider_ready(agent.id));
         }
         assert!(automatic_ready(&fake::Adapter));
     }
