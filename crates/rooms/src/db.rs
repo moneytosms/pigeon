@@ -90,7 +90,7 @@ impl State {
     }
 
     fn load(
-        db: Connection,
+        mut db: Connection,
         name: &str,
         adopt: bool,
         open_store: crate::keys::OpenStore,
@@ -120,7 +120,7 @@ impl State {
         CREATE TABLE IF NOT EXISTS identity(id INTEGER PRIMARY KEY CHECK(id=1),seed BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,host TEXT NOT NULL,relay INTEGER NOT NULL,state TEXT NOT NULL,nonce TEXT,cursor INTEGER NOT NULL DEFAULT 0,seen INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS members(room TEXT,device TEXT,name TEXT NOT NULL,guest INTEGER NOT NULL,seen INTEGER NOT NULL,state TEXT NOT NULL,first_seq INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(room,device));
-        CREATE TABLE IF NOT EXISTS invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL,expires INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id),UNIQUE(room,reply_to));
         CREATE TABLE IF NOT EXISTS private_receipts(seq INTEGER PRIMARY KEY,recipient TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS compat(room TEXT NOT NULL,device TEXT NOT NULL,problem TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(room,device));
@@ -136,6 +136,7 @@ impl State {
             AND json_extract(packet,'$.message.target') IS NOT NULL;
         CREATE TABLE IF NOT EXISTS reads(room TEXT PRIMARY KEY,seq INTEGER NOT NULL);
         ")?;
+        Self::migrate(&mut db)?;
         if had_rooms && !had_reads {
             db.execute(
                 "INSERT OR IGNORE INTO reads(room,seq) SELECT id,COALESCE((SELECT MAX(seq) FROM events WHERE room=rooms.id),0) FROM rooms",
@@ -214,6 +215,26 @@ impl State {
              WHERE EXISTS(SELECT 1 FROM rooms WHERE id=?1 AND host=?2 AND host!=?4)",
             params![room, host, now(), self.me],
         )?;
+        Ok(())
+    }
+    /// Databases made before invites expired have no deadline column. Give
+    /// each outstanding invite the default lifetime from the upgrade, so a
+    /// link already handed out keeps working for a day and then stops.
+    fn migrate(db: &mut Connection) -> Fallible<()> {
+        let tx = db.transaction()?;
+        let has_expiry: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('invites') WHERE name='expires')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_expiry {
+            tx.execute_batch("ALTER TABLE invites ADD COLUMN expires INTEGER NOT NULL DEFAULT 0")?;
+            tx.execute(
+                "UPDATE invites SET expires=?",
+                [now() + INVITE_DEFAULT_SECS],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -524,8 +545,9 @@ impl State {
             )?;
             if count >= MAX_MEMBERS as u64
                 || tx.execute(
-                    "DELETE FROM invites WHERE room=? AND proof=?",
-                    params![room, &Sha256::digest(token.as_bytes())[..]],
+                    // An expired invite is declined exactly like a wrong secret.
+                    "DELETE FROM invites WHERE room=? AND proof=? AND expires>?",
+                    params![room, &Sha256::digest(token.as_bytes())[..], now()],
                 )? != 1
             {
                 return Ok(Response::Declined);
@@ -1070,6 +1092,14 @@ impl State {
                 )
             }
             "invite" => {
+                let ttl = match req.get("expires") {
+                    None | Some(Value::Null) => INVITE_DEFAULT_SECS,
+                    Some(v) => v
+                        .as_u64()
+                        .filter(|t| (INVITE_MIN_SECS..=INVITE_MAX_SECS).contains(t))
+                        .ok_or(INVALID_EXPIRY)?,
+                };
+                let expires = now() + ttl;
                 let tx = self.db.transaction()?;
                 let id = if room == "local" {
                     let id = hex(&random::<16>()?);
@@ -1096,8 +1126,8 @@ impl State {
                 };
                 let nonce = hex(&random::<32>()?);
                 tx.execute(
-                    "INSERT OR REPLACE INTO invites(room,proof) VALUES(?,?)",
-                    params![id, &Sha256::digest(nonce.as_bytes())[..]],
+                    "INSERT OR REPLACE INTO invites(room,proof,expires) VALUES(?,?,?)",
+                    params![id, &Sha256::digest(nonce.as_bytes())[..], expires],
                 )?;
                 tx.commit()?;
                 let link = Invite {
@@ -1106,9 +1136,10 @@ impl State {
                     nonce,
                     relay,
                     protocol: Some(PROTOCOL),
+                    expires: Some(expires),
                 }
                 .link();
-                Ok(json!({"room":id,"id":id,"link":link}))
+                Ok(json!({"room":id,"id":id,"link":link,"expires_at":expires}))
             }
             "join" => {
                 let invite = Invite::check(req["link"].as_str().unwrap_or("")).map_err(|e| {
@@ -1120,6 +1151,9 @@ impl State {
                 })?;
                 if invite.host == self.me {
                     return Err("self join".into());
+                }
+                if invite.expired(now()) {
+                    return Err(INVITE_EXPIRED.into());
                 }
                 let id = &invite.room;
                 self.db.execute("INSERT INTO rooms(id,name,host,relay,state,nonce,seen) VALUES(?,'Joining…',?,?,'pending',?,?)",params![id,invite.host,invite.relay,invite.nonce,now()])?;

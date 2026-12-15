@@ -36,6 +36,14 @@ pub const PAGE: usize = 16;
 pub const MAX_MEMBERS: usize = 10;
 pub const MAX_REQUEST: usize = 16 * 1024;
 pub const MAX_RESPONSE: usize = 200 * 1024;
+/// Invite lifetime bounds in seconds. The host stores and enforces the
+/// deadline; the link repeats it only so a joiner can refuse a stale link.
+pub const INVITE_DEFAULT_SECS: u64 = 24 * 60 * 60;
+pub const INVITE_MIN_SECS: u64 = 5 * 60;
+pub const INVITE_MAX_SECS: u64 = 7 * 24 * 60 * 60;
+/// A joiner refuses a link only once it is this far past its deadline, so a
+/// slightly fast local clock does not reject a link the host still accepts.
+pub const INVITE_CLOCK_SKEW_SECS: u64 = 5 * 60;
 pub const RELAYS: [&str; 4] = [
     "https://use1-1.relay.n0.iroh.link./",
     "https://usw1-1.relay.n0.iroh.link./",
@@ -145,6 +153,11 @@ pub struct Invite {
     pub host: String,
     pub nonce: String,
     pub relay: u8,
+    /// Unix seconds after which the host declines redemption. Absent in
+    /// links made before invites expired; the host still enforces its own
+    /// stored deadline for those.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<u64>,
     /// Absent in invites made before protocol 2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<u32>,
@@ -157,6 +170,12 @@ pub enum InviteError {
     NeedsUpdate,
 }
 impl Invite {
+    /// True when the link states a deadline that passed more than
+    /// [`INVITE_CLOCK_SKEW_SECS`] ago. Advisory only: the host decides.
+    pub fn expired(&self, now: u64) -> bool {
+        self.expires
+            .is_some_and(|end| now >= end.saturating_add(INVITE_CLOCK_SKEW_SECS))
+    }
     pub fn link(&self) -> String {
         format!(
             "{LINK}{}",
@@ -190,6 +209,7 @@ impl Invite {
         (valid_id(&i.room, 32)
             && valid_id(&i.nonce, 64)
             && usize::from(i.relay) < RELAYS.len()
+            && i.expires.is_none_or(|t| t > 0 && t < i64::MAX as u64)
             && i.link() == link)
             .then_some(i)
             .ok_or(bad)
@@ -587,5 +607,50 @@ mod tests {
             Response::UpdateRequired { protocol: 3, .. }
         ));
         assert!(reply.verify("r", "h", "m", 0));
+    }
+
+    fn sample_invite(expires: Option<u64>) -> Invite {
+        Invite {
+            room: "ab".repeat(16),
+            host: hex(&SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes()),
+            nonce: "cd".repeat(32),
+            relay: 1,
+            expires,
+            protocol: None,
+        }
+    }
+    #[test]
+    fn invite_link_round_trip_with_and_without_expiry() {
+        let stamped = sample_invite(Some(1_800_000_000));
+        let parsed = Invite::parse(&stamped.link()).unwrap();
+        assert_eq!(parsed.expires, Some(1_800_000_000));
+        assert_eq!(parsed.link(), stamped.link());
+        // A link made before expiry existed carries no field and still parses.
+        let legacy = sample_invite(None).link();
+        assert!(
+            !B64.decode(legacy.strip_prefix(LINK).unwrap())
+                .map(|b| String::from_utf8(b).unwrap().contains("expires"))
+                .unwrap()
+        );
+        assert_eq!(Invite::parse(&legacy).unwrap().expires, None);
+    }
+    #[test]
+    fn invite_expiry_is_validated_and_compared_with_skew() {
+        let encode = |json: String| format!("{LINK}{}", B64.encode(json));
+        let base = serde_json::to_value(sample_invite(None)).unwrap();
+        for bad in [json_expires(&base, "null"), json_expires(&base, "0")] {
+            assert!(Invite::parse(&encode(bad)).is_none());
+        }
+        assert!(Invite::parse(&encode(json_expires(&base, "\"soon\""))).is_none());
+        let i = sample_invite(Some(1000));
+        assert!(!i.expired(999));
+        assert!(!i.expired(1000 + INVITE_CLOCK_SKEW_SECS - 1));
+        assert!(i.expired(1000 + INVITE_CLOCK_SKEW_SECS));
+        assert!(!sample_invite(None).expired(u64::MAX));
+    }
+    fn json_expires(base: &serde_json::Value, raw: &str) -> String {
+        let mut s = base.to_string();
+        s.pop();
+        format!("{s},\"expires\":{raw}}}")
     }
 }

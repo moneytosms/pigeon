@@ -36,6 +36,9 @@ impl Guest {
             }
             InviteError::Invalid => "Invalid or incomplete invitation.",
         })?;
+        if invite.expired((js_sys::Date::now() / 1000.) as u64) {
+            return Err("This invitation has expired. Ask the host for a new link.".into());
+        }
         let peer = EndpointId::from_bytes(&key(&invite.host).ok_or("Invalid host.")?)
             .map_err(|_| "Invalid host.")?;
         let relay = usize::from(invite.relay);

@@ -53,6 +53,8 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
         match req["op"].as_str() {
             Some("join") if e == pigeon_rooms::INVITE_NEEDS_UPDATE => "invite_needs_update",
             _ if e == pigeon_rooms::DEVICE_KEY_ERROR => pigeon_rooms::DEVICE_KEY_ERROR,
+            _ if e == pigeon_rooms::INVITE_EXPIRED => "invite_expired",
+            _ if e == pigeon_rooms::INVALID_EXPIRY => "invalid_expiry",
             Some("join") => "invalid_invite",
             Some("send") => "send_refused",
             _ => "room_unavailable",

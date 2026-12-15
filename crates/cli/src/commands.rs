@@ -28,7 +28,9 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   notify [on|off]                    Mention and request notifications
   notify preview on|off              Show message text in notifications
   notify mute|unmute --room ID       Silence one room's notifications
-  invite [--room ID] [--name NAME]   Create a room or another one-use link
+  invite [--room ID] [--name NAME] [--expires 30m|2h|24h|7d]
+                                     Create a room or another one-use link;
+                                     it expires after 24h unless set (5m to 7d)
   join LINK                          Request access; wait for host approval
   approve | decline | remove --room ID MEMBER_ID
   send --room ID --target MEMBER_ID QUESTION
@@ -179,6 +181,23 @@ enum Action {
     Autostart(&'static str),
 }
 
+/// Parse an invite lifetime such as `30m`, `2h`, `24h` or `7d` into seconds.
+fn lifetime(value: &str) -> Option<u64> {
+    let unit = match value.chars().last()? {
+        'm' => 60,
+        'h' => 60 * 60,
+        'd' => 24 * 60 * 60,
+        _ => return None,
+    };
+    let digits = &value[..value.len() - 1];
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<u64>().ok()?.checked_mul(unit).filter(|s| {
+        (pigeon_room_wire::INVITE_MIN_SECS..=pigeon_room_wire::INVITE_MAX_SECS).contains(s)
+    })
+}
+
 fn parse(args: &[String]) -> Result<Action, &'static str> {
     let mut words = Vec::new();
     let mut opts = serde_json::Map::new();
@@ -195,7 +214,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
             "--follow" | "-f" if !follow => follow = true,
             "--check" if !check => check = true,
             "--limit" | "--provider" | "--project" | "--request-id" | "--session-id" | "--room"
-            | "--name" | "--target" => {
+            | "--name" | "--target" | "--expires" => {
                 let key = arg[2..].replace('-', "_");
                 let value = iter
                     .next()
@@ -208,6 +227,11 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
                         .filter(|n| (1..=100).contains(n))
                         .ok_or("expected limit 1 to 100")?;
                     json!(n)
+                } else if arg == "--expires" {
+                    json!(
+                        lifetime(value)
+                            .ok_or("expected --expires from 5m to 7d, like 30m, 2h or 7d")?
+                    )
                 } else {
                     json!(value)
                 };
@@ -290,7 +314,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
     let (required, allowed): (&[&str], &[&str]) = match op.as_str() {
         "send" => (&[], &["room", "target"]),
         "tail" | "search" => (&[], &["room", "limit"]),
-        "invite" => (&[], &["room", "name"]),
+        "invite" => (&[], &["room", "name", "expires"]),
         "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" | "read" => {
             (&["room"], &[])
         }
@@ -656,6 +680,37 @@ mod tests {
                 false
             ))
         );
+    }
+    #[test]
+    fn invite_lifetime() {
+        assert_eq!(
+            req(&["invite", "--name", "Sprint", "--expires", "2h"]),
+            Ok(Action::Request(
+                json!({"op":"invite","name":"Sprint","expires":7200}),
+                false
+            ))
+        );
+        assert_eq!(lifetime("30m"), Some(1800));
+        assert_eq!(lifetime("5m"), Some(300));
+        assert_eq!(lifetime("24h"), Some(86400));
+        assert_eq!(lifetime("7d"), Some(604_800));
+        for bad in [
+            "4m",
+            "8d",
+            "169h",
+            "0m",
+            "m",
+            "2",
+            "2s",
+            "-1h",
+            "+2h",
+            "1.5h",
+            "99999999999999999999d",
+        ] {
+            assert_eq!(lifetime(bad), None, "{bad}");
+        }
+        assert!(req(&["invite", "--expires", "30d"]).is_err());
+        assert!(req(&["send", "--expires", "2h", "hi"]).is_err());
     }
     #[test]
     fn render_inert() {

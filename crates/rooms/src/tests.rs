@@ -1,5 +1,5 @@
 use super::*;
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 fn no_store() -> Result<Box<dyn pigeon_keychain::Store>, pigeon_keychain::Error> {
     Err(pigeon_keychain::Error::Unavailable("tests".into()))
 }
@@ -692,4 +692,163 @@ fn search_stays_quick_over_ten_thousand_messages() {
         took < std::time::Duration::from_secs(2),
         "search took {took:?}"
     );
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+fn room_count(s: &State) -> u64 {
+    s.db.query_row("SELECT COUNT(*) FROM rooms", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn invites_expire_and_are_declined_like_a_wrong_secret() {
+    let (mut h, mut fresh, mut late) = (peer("Host"), peer("Fresh"), peer("Late"));
+    let made = local(&mut h, json!({"op":"invite","name":"Sprint","expires":300}));
+    let room = made["room"].as_str().unwrap().to_owned();
+    let stated = Invite::parse(made["link"].as_str().unwrap()).unwrap();
+    assert_eq!(Some(made["expires_at"].as_u64().unwrap()), stated.expires);
+    assert!((unix_now() + 299..=unix_now() + 300).contains(&stated.expires.unwrap()));
+
+    // A fresh invite is redeemed.
+    local(&mut fresh, json!({"op":"join","link":made["link"]}));
+    let req = fresh.sync_request(&room).unwrap();
+    assert!(matches!(h.accept(&fresh.me, req), Ok(Response::Pending)));
+
+    // Default lifetime is a day.
+    let next = local(&mut h, json!({"op":"invite","room":room}));
+    let deadline = next["expires_at"].as_u64().unwrap();
+    assert!(
+        (unix_now() + INVITE_DEFAULT_SECS - 1..=unix_now() + INVITE_DEFAULT_SECS)
+            .contains(&deadline)
+    );
+
+    // The host's stored deadline decides, whatever the link says.
+    h.db.execute(
+        "UPDATE invites SET expires=? WHERE room=?",
+        params![unix_now() - 1, room],
+    )
+    .unwrap();
+    local(&mut late, json!({"op":"join","link":next["link"]}));
+    let expired = late.sync_request(&room).unwrap();
+    let mut wrong = expired.clone();
+    wrong.nonce = Some("0".repeat(64));
+    let mut stranger = peer("Stranger");
+    assert!(matches!(
+        h.accept(&stranger.me, wrong),
+        Ok(Response::Declined)
+    ));
+    assert!(matches!(
+        h.accept(&late.me, expired.clone()),
+        Ok(Response::Declined)
+    ));
+    exchange(&mut h, &mut late, &room);
+    assert_eq!(
+        local(&mut late, json!({"op":"rooms"}))[0]["state"],
+        "declined"
+    );
+    // Nothing about the attempt is admitted or recorded as pending.
+    let pending = local(&mut h, json!({"op":"members","room":room}))["pending"].clone();
+    assert_eq!(pending.as_array().unwrap().len(), 1);
+    assert_eq!(pending[0]["id"], fresh.me);
+
+    // Out-of-range or malformed lifetimes are refused before a room exists.
+    let before = room_count(&h);
+    for bad in [
+        json!(299),
+        json!(INVITE_MAX_SECS + 1),
+        json!("1h"),
+        json!(-5),
+        json!(1.5),
+    ] {
+        assert!(
+            h.local(&json!({"op":"invite","name":"Bad","expires":bad}), 0)
+                .is_err()
+        );
+    }
+    assert_eq!(room_count(&h), before);
+    assert!(
+        h.local(
+            &json!({"op":"invite","room":room,"expires":INVITE_MAX_SECS}),
+            0
+        )
+        .is_ok()
+    );
+    assert!(
+        h.local(
+            &json!({"op":"invite","room":room,"expires":INVITE_MIN_SECS}),
+            0
+        )
+        .is_ok()
+    );
+
+    // A joiner refuses a link whose stated deadline clearly passed.
+    let mut stale = Invite::parse(next["link"].as_str().unwrap()).unwrap();
+    stale.expires = Some(unix_now() - INVITE_CLOCK_SKEW_SECS - 1);
+    let err = stranger
+        .local(&json!({"op":"join","link":stale.link()}), 0)
+        .unwrap_err();
+    assert_eq!(err.to_string(), INVITE_EXPIRED);
+    assert_eq!(room_count(&stranger), 0);
+}
+
+#[test]
+fn old_schema_invites_gain_a_deadline_and_legacy_links_still_work() {
+    let mut h = peer("Host");
+    let made = local(&mut h, json!({"op":"invite","name":"Legacy"}));
+    let room = made["room"].as_str().unwrap().to_owned();
+    // Recreate the table as it was before invites expired.
+    h.db.execute_batch(
+        "CREATE TABLE old(room TEXT PRIMARY KEY,proof BLOB NOT NULL);
+         INSERT INTO old SELECT room,proof FROM invites;
+         DROP TABLE invites;
+         ALTER TABLE old RENAME TO invites;",
+    )
+    .unwrap();
+    let State { db, .. } = h;
+    let h = State::initialize(db, "Host").unwrap();
+    let stored: u64 =
+        h.db.query_row("SELECT expires FROM invites WHERE room=?", [&room], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(
+        (unix_now() + INVITE_DEFAULT_SECS - 1..=unix_now() + INVITE_DEFAULT_SECS).contains(&stored)
+    );
+    // Reopening an upgraded database changes nothing.
+    let State { db, .. } = h;
+    let mut h = State::initialize(db, "Host").unwrap();
+    let again: u64 =
+        h.db.query_row("SELECT expires FROM invites WHERE room=?", [&room], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(again, stored);
+
+    // A link made before expiry existed carries no deadline but still parses
+    // and is redeemed while the host's stored deadline holds.
+    let mut legacy = Invite::parse(made["link"].as_str().unwrap()).unwrap();
+    legacy.expires = None;
+    let mut guest = peer("Guest");
+    local(&mut guest, json!({"op":"join","link":legacy.link()}));
+    let req = guest.sync_request(&room).unwrap();
+    assert!(matches!(h.accept(&guest.me, req), Ok(Response::Pending)));
+
+    // The host still enforces its stored deadline for a legacy link.
+    let next = local(&mut h, json!({"op":"invite","room":room}));
+    let mut legacy = Invite::parse(next["link"].as_str().unwrap()).unwrap();
+    legacy.expires = None;
+    h.db.execute(
+        "UPDATE invites SET expires=? WHERE room=?",
+        params![unix_now(), room],
+    )
+    .unwrap();
+    let mut late = peer("Late");
+    local(&mut late, json!({"op":"join","link":legacy.link()}));
+    let req = late.sync_request(&room).unwrap();
+    assert!(matches!(h.accept(&late.me, req), Ok(Response::Declined)));
 }
