@@ -162,7 +162,7 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
                 _ if e.to_string() == INVITE_EXPIRED => INVITE_EXPIRED,
                 _ if e.to_string() == INVALID_EXPIRY => INVALID_EXPIRY,
                 Some("join") => {
-                    "Invalid invite or already joined. Check your rooms or ask for a new link."
+                    "That isn't a working Pigeon invite. Copy the whole link, or ask for a new one."
                 }
                 Some("send") => "Message refused. Check room membership, text, and recipient.",
                 Some("relays_set") => "Invalid relay setting.",

@@ -337,6 +337,31 @@ impl Invite {
             .then_some(i)
             .ok_or(bad)
     }
+    /// Find an invite in text as people actually paste it: wrapped by a chat
+    /// app, quoted, in angle brackets, followed by punctuation, or as the
+    /// code after `#` alone. A link to any other page is still refused, and
+    /// the result passes [`Invite::parse`].
+    pub fn find(text: &str) -> Option<Self> {
+        Self::find_checked(text).ok()
+    }
+    /// [`Invite::find`], but says when the link only needs a newer Pigeon.
+    pub fn find_checked(text: &str) -> Result<Self, InviteError> {
+        let token = match text.find(LINK) {
+            Some(at) => &text[at + LINK.len()..],
+            None if text.contains("://") => return Err(InviteError::Invalid),
+            None => text.trim().trim_start_matches('#'),
+        };
+        let code: String = token
+            .trim_start()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+            .collect();
+        if code.is_empty() {
+            return Err(InviteError::Invalid);
+        }
+        Self::check(&format!("{LINK}{code}"))
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, Eq, PartialEq)]
@@ -1438,5 +1463,55 @@ mod tests {
         // Built-ins are reached only when the host listed them.
         assert!(relay_order(Some(&list), 1).iter().all(|u| list.contains(u)));
         assert_eq!(relay_order(Some(&[]), 0).len(), RELAYS.len());
+    }
+}
+
+#[cfg(test)]
+mod find_tests {
+    use super::*;
+    fn sample() -> Invite {
+        Invite {
+            room: "ab".repeat(16),
+            host: hex(&SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes()),
+            nonce: "cd".repeat(32),
+            relay: 1,
+            expires: Some(1_800_000_000),
+            protocol: Some(PROTOCOL),
+            relays: None,
+        }
+    }
+    #[test]
+    fn find_accepts_links_as_people_paste_them() {
+        let link = sample().link();
+        let code = link.strip_prefix(LINK).unwrap();
+        let (head, tail) = code.split_at(40);
+        for text in [
+            link.clone(),
+            format!("  {link}\n"),
+            format!("<{link}>"),
+            format!("Join here: {link}."),
+            format!("\"{link}\""),
+            format!("{LINK}{head}\n{tail}"),
+            format!("{LINK}{head} {tail}"),
+            code.to_owned(),
+            format!("#{code}"),
+        ] {
+            let found = Invite::find(&text).unwrap_or_else(|| panic!("{text:?}"));
+            assert_eq!(found.link(), link);
+        }
+    }
+    #[test]
+    fn find_refuses_other_pages_and_damaged_codes() {
+        let link = sample().link();
+        let code = link.strip_prefix(LINK).unwrap();
+        for text in [
+            link.replace("moneytosms", "untrusted"),
+            format!("https://example.org/#{code}"),
+            code[..code.len() - 3].to_owned(),
+            String::new(),
+            "hello".into(),
+        ] {
+            assert!(Invite::find(&text).is_none(), "{text:?}");
+        }
     }
 }

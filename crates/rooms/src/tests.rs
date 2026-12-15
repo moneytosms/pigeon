@@ -2255,3 +2255,40 @@ fn old_room_database_gains_relay_column() {
     let db = std::mem::replace(&mut s.db, Connection::open_in_memory().unwrap());
     assert!(State::initialize(db, "Ada").is_ok());
 }
+#[test]
+fn joining_twice_or_with_a_fresh_link_answers_with_where_you_stand() {
+    let (mut h, mut a) = (peer("Meera"), peer("Ada"));
+    let first = local(&mut h, json!({"op":"invite"}));
+    let room = first["room"].as_str().unwrap().to_owned();
+    assert_eq!(
+        local(&mut h, json!({"op":"members","room":room}))["name"],
+        "Meera's room"
+    );
+    let pasted = format!("Here you go: <{}>.", first["link"].as_str().unwrap());
+    assert_eq!(
+        local(&mut a, json!({"op":"join","link":pasted}))["state"],
+        "pending"
+    );
+    assert_eq!(
+        local(&mut a, json!({"op":"join","link":first["link"]}))["state"],
+        "pending"
+    );
+    // The host made a new link, which replaces the first; the joiner uses it.
+    let fresh = local(&mut h, json!({"op":"invite","room":room}));
+    assert_eq!(
+        local(&mut a, json!({"op":"join","link":fresh["link"]}))["state"],
+        "pending"
+    );
+    exchange(&mut h, &mut a, &room);
+    local(&mut h, json!({"op":"approve","room":room,"member":a.me}));
+    exchange(&mut h, &mut a, &room);
+    let again = local(&mut a, json!({"op":"join","link":fresh["link"]}));
+    assert_eq!(again["state"], "open");
+    assert_eq!(
+        local(&mut a, json!({"op":"rooms"}))
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}

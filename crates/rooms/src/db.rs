@@ -1827,7 +1827,12 @@ impl State {
                 let tx = self.db.transaction()?;
                 let id = if room == "local" {
                     let id = hex(&random::<16>()?);
-                    let name = req["name"].as_str().unwrap_or("Team");
+                    let mine = format!("{}'s room", self.name);
+                    let name = req["name"].as_str().unwrap_or(if valid_name(&mine) {
+                        &mine
+                    } else {
+                        "Team"
+                    });
                     if !valid_name(name) {
                         return Err("invalid room name".into());
                     }
@@ -1879,25 +1884,48 @@ impl State {
                 Ok(json!({"room":id,"id":id,"link":link,"expires_at":expires}))
             }
             "join" => {
-                let invite = Invite::check(req["link"].as_str().unwrap_or("")).map_err(|e| {
-                    if e == InviteError::NeedsUpdate {
-                        NEEDS_UPDATE
-                    } else {
-                        "invalid invite"
-                    }
-                })?;
+                let invite =
+                    Invite::find_checked(req["link"].as_str().unwrap_or("")).map_err(|e| {
+                        if e == InviteError::NeedsUpdate {
+                            NEEDS_UPDATE
+                        } else {
+                            "invalid invite"
+                        }
+                    })?;
                 if invite.host == self.me {
                     return Err("self join".into());
                 }
-                if invite.expired(now()) {
-                    return Err(INVITE_EXPIRED.into());
-                }
                 let id = &invite.room;
+                // Opening the same link twice, or a fresh link for a room you
+                // already asked to join, answers with where you stand.
+                let known = self
+                    .db
+                    .query_row(
+                        "SELECT state FROM rooms WHERE id=? AND host=?",
+                        params![id, invite.host],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()?;
                 let relays = invite
                     .relays
                     .as_ref()
                     .map(serde_json::to_string)
                     .transpose()?;
+                if let Some(state) = known {
+                    if state == "pending" {
+                        if invite.expired(now()) {
+                            return Err(INVITE_EXPIRED.into());
+                        }
+                        self.db.execute(
+                            "UPDATE rooms SET relay=?,nonce=?,relays=? WHERE id=? AND state='pending'",
+                            params![invite.relay, invite.nonce, relays, id],
+                        )?;
+                    }
+                    return Ok(json!({"room":id,"id":id,"state":state}));
+                }
+                if invite.expired(now()) {
+                    return Err(INVITE_EXPIRED.into());
+                }
                 self.db.execute("INSERT INTO rooms(id,name,host,relay,state,nonce,seen,relays) VALUES(?,'Joining…',?,?,'pending',?,?,?)",params![id,invite.host,invite.relay,invite.nonce,now(),relays])?;
                 Ok(json!({"room":id,"id":id,"state":"pending"}))
             }
