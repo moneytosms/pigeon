@@ -19,10 +19,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("invite") => &["name", "room"],
         Some("join") => &["link"],
         Some("approve" | "decline" | "remove") => &["room", "member"],
-        Some("ask_settings" | "ask_log") => &["room"],
+        Some("ask_settings" | "ask_log" | "ask_clear") => &["room"],
         Some("ask_binding") => &["room", "provider", "project"],
         Some("ask_trust") => &["room", "member", "enabled"],
-        Some("ask_pause") => &["paused"],
+        Some("ask_pause") => &["paused", "room"],
         Some("ask_review") => &["request_id", "decision", "text"],
         _ => return false,
     };
@@ -60,5 +60,13 @@ mod tests {
             assert!(!allowed(&request));
         }
         assert!(allowed(&json!({"op":"send","text":"Hello","room":"local"})));
+        assert!(allowed(&json!({"op":"ask_pause","room":"r","paused":true})));
+        assert!(allowed(&json!({"op":"ask_clear","room":"r"})));
+        assert!(!allowed(
+            &json!({"op":"ask_clear","room":"r","paused":true})
+        ));
+        assert!(!allowed(
+            &json!({"op":"ask_pause","room":"r","paused":"true"})
+        ));
     }
 }

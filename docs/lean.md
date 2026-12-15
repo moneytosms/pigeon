@@ -97,8 +97,10 @@ pigeon review "$REQUEST" prepare                     # if checking
 pigeon --json inbox --room "$ROOM"                    # inspect draft
 pigeon review "$REQUEST" approve "Edited reply"      # or decline
 pigeon trust --room "$ROOM" "$MEMBER" off
-pigeon pause on
+pigeon pause on                                       # every room
+pigeon pause --room "$ROOM" on                        # this room only
 pigeon --json log --room "$ROOM"                      # automatic replies
+pigeon clear --room "$ROOM"                           # forget its pigeon state
 ```
 
 For your **own** provider, not a room participant:
