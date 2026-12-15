@@ -167,7 +167,7 @@ impl Server {
             | "ask_settings" => crate::asks::owner_request(&self.home, req),
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
             | "tail" | "channels" | "channel_create" | "channel_rename" | "channel_archive"
-            | "channel_move" => rooms(&self.home, req),
+            | "channel_move" | "channel_topic" | "pin" | "unpin" | "pins" => rooms(&self.home, req),
             _ => Err("unsupported".into()),
         }
     }

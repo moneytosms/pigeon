@@ -466,13 +466,25 @@ impl State {
             events
         };
         tx.commit()?;
-        Ok(Response::Open {
+        let mut response = Response::Open {
             name,
             members,
             events,
             accepted,
             channels,
-        })
+        };
+        // A full channel list (topics, context and pins) and a page of
+        // large messages may not fit together. Send fewer events; the
+        // member's cursor picks up the rest on its next poll.
+        while serde_json::to_vec(&response)?.len() > MAX_RESPONSE {
+            let Response::Open { events, .. } = &mut response else {
+                break;
+            };
+            if events.pop().is_none() {
+                break;
+            }
+        }
+        Ok(response)
     }
     fn stored_channels(db: &Connection, room: &str) -> Fallible<Option<SignedChannels>> {
         let raw: Option<String> = db
@@ -535,7 +547,8 @@ impl State {
             .enumerate()
             .map(|(i, c)| {
                 json!({"id":c.id,"name":c.name,"category":c.category,"archived":c.archived,
-                    "general":c.id==list.room,"position":i+1})
+                    "general":c.id==list.room,"position":i+1,"topic":c.topic,
+                    "context":c.context,"pins":c.pins})
             })
             .collect()
     }
@@ -548,13 +561,8 @@ impl State {
     }
     /// Host-only channel edit. The closure changes the list and returns the
     /// ID of the channel it touched; the result is signed as a new version.
-    fn edit_channels(
-        &mut self,
-        room: &str,
-        edit: impl FnOnce(&mut Channels) -> Fallible<String>,
-    ) -> Fallible<Value> {
-        let tx = self.db.transaction()?;
-        let host: Option<String> = tx
+    fn require_owner(db: &Connection, room: &str, me: &str) -> Fallible<()> {
+        let host: Option<String> = db
             .query_row(
                 "SELECT host FROM rooms WHERE id=? AND state='open'",
                 [room],
@@ -562,10 +570,18 @@ impl State {
             )
             .optional()?;
         match host {
-            None => return refuse("room_unavailable"),
-            Some(h) if h != self.me => return refuse("not_owner"),
-            Some(_) => {}
+            None => refuse("room_unavailable"),
+            Some(h) if h != me => refuse("not_owner"),
+            Some(_) => Ok(()),
         }
+    }
+    fn edit_channels(
+        &mut self,
+        room: &str,
+        edit: impl FnOnce(&mut Channels) -> Fallible<String>,
+    ) -> Fallible<Value> {
+        let tx = self.db.transaction()?;
+        Self::require_owner(&tx, room, &self.me)?;
         let mut list = Self::channel_list(&tx, room)?;
         let id = edit(&mut list)?;
         let signed = Self::publish(&tx, &self.key, list)?;
@@ -628,6 +644,9 @@ impl State {
                         name,
                         category: category.flatten(),
                         archived: false,
+                        topic: None,
+                        context: Context::default(),
+                        pins: Vec::new(),
                     });
                     Ok(id)
                 })
@@ -679,8 +698,123 @@ impl State {
                     Ok(id)
                 })
             }
+            "channel_topic" => {
+                let mut changes = Vec::new();
+                for field in std::iter::once("topic").chain(Context::FIELDS) {
+                    let (max, code) = if field == "topic" {
+                        (MAX_TOPIC, "invalid_topic")
+                    } else {
+                        (MAX_CONTEXT, "invalid_context")
+                    };
+                    match text(field)? {
+                        None => {}
+                        Some(v) if v.is_empty() => changes.push((field, None)),
+                        Some(v) if valid_note(&v, max) => changes.push((field, Some(v))),
+                        Some(_) => return refuse(code),
+                    }
+                }
+                if changes.is_empty() {
+                    return refuse("invalid");
+                }
+                let key = key.unwrap_or_else(|| room.to_owned());
+                self.edit_channels(room, |list| {
+                    let c = Self::open_channel(list, &key)?;
+                    for (field, value) in changes {
+                        match c.context.field_mut(field) {
+                            Some(slot) => *slot = value,
+                            None => c.topic = value,
+                        }
+                    }
+                    Ok(c.id.clone())
+                })
+            }
+            "pin" | "unpin" => {
+                let message = text("message")?
+                    .filter(|m| valid_id(m, 32))
+                    .ok_or(Refused("unknown_message"))?;
+                Self::require_owner(&self.db, room, &self.me)?;
+                let key = key.unwrap_or_else(|| room.to_owned());
+                let channel = Self::channel_list(&self.db, room)?
+                    .find(&key)
+                    .ok_or(Refused("unknown_channel"))?
+                    .id
+                    .clone();
+                // Only a public message the host accepted into this channel.
+                if op == "pin"
+                    && Self::pinnable(&self.db, room, &message)?.as_deref() != Some(&channel)
+                {
+                    return refuse("unknown_message");
+                }
+                self.edit_channels(room, |list| {
+                    let c = Self::open_channel(list, &channel)?;
+                    if op == "unpin" {
+                        c.pins.retain(|p| p != &message);
+                    } else if !c.pins.contains(&message) {
+                        if c.pins.len() >= MAX_PINS {
+                            return refuse("pin_limit");
+                        }
+                        c.pins.push(message);
+                    }
+                    Ok(c.id.clone())
+                })
+            }
             _ => refuse("invalid"),
         }
+    }
+    fn open_channel<'a>(list: &'a mut Channels, key: &str) -> Fallible<&'a mut Channel> {
+        let id = list.find(key).ok_or(Refused("unknown_channel"))?.id.clone();
+        let c = list
+            .channels
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or(Refused("unknown_channel"))?;
+        if c.archived {
+            return refuse("channel_archived");
+        }
+        Ok(c)
+    }
+    /// The channel of a delivered, public message, or None.
+    fn pinnable(db: &Connection, room: &str, id: &str) -> Fallible<Option<String>> {
+        let raw: Option<String> = db
+            .query_row(
+                "SELECT packet FROM events WHERE room=? AND id=? AND delivered=1
+                 AND NOT EXISTS(SELECT 1 FROM private_receipts WHERE seq=events.seq)",
+                params![room, id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(raw
+            .map(|raw| serde_json::from_str::<Signed>(&raw))
+            .transpose()?
+            .filter(|s| s.message.kind != "ask_status")
+            .map(|s| s.message.channel_id().to_owned()))
+    }
+    fn pins(&self, room: &str, req: &Value) -> Fallible<Value> {
+        let list = Self::channel_list(&self.db, room)?;
+        let key = Self::channel_key(req)?.unwrap_or(room);
+        let channel = list.find(key).ok_or(Refused("unknown_channel"))?;
+        let mut rows = Vec::new();
+        for id in &channel.pins {
+            // A member admitted after a message was posted never receives
+            // it, so a pin may name a message this device does not hold.
+            let found: Option<(String, i64)> = self
+                .db
+                .query_row(
+                    "SELECT packet,delivered FROM events WHERE room=? AND id=?
+                     AND NOT EXISTS(SELECT 1 FROM private_receipts WHERE seq=events.seq AND recipient!=?)",
+                    params![room, id, self.me],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let message = match found {
+                Some((raw, delivered)) => {
+                    wire_value(&serde_json::from_str(&raw)?, &self.me, delivered == 1)?
+                }
+                None => Value::Null,
+            };
+            rows.push(json!({"id":id,"message":message}));
+        }
+        Ok(json!({"room":room,"channel":channel.id,"pins":rows}))
     }
     fn summary(&self, room: &str) -> Fallible<Value> {
         let (name, host, mut state, seen): (String, String, String, u64) = self.db.query_row(
@@ -808,9 +942,9 @@ impl State {
                     "channels":Self::channel_rows(&list)}),
                 )
             }
-            "channel_create" | "channel_rename" | "channel_archive" | "channel_move" => {
-                self.channel_op(op, room, req)
-            }
+            "channel_create" | "channel_rename" | "channel_archive" | "channel_move"
+            | "channel_topic" | "pin" | "unpin" => self.channel_op(op, room, req),
+            "pins" => self.pins(room, req),
             "send" => {
                 let tx = self.db.transaction()?;
                 let host: String = tx.query_row(
