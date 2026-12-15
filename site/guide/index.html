@@ -1,51 +1,132 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Install the Pigeon candidate, join a room and try an approval-only teammate ask.">
+<meta name="description" content="Install Pigeon, start a private room, ask a teammate’s pigeon, and find every command.">
 <meta name="theme-color" content="#fffaf0">
-<title>Field guide · Pigeon</title>
+<title>Guide · Pigeon</title>
 <link rel="icon" href="../assets/pigeon.svg"><link rel="stylesheet" href="../assets/paper.css"><script defer src="../assets/site.js"></script>
 </head><body>
 <a class="skip" href="#main">Skip to guide</a>
 <header class="mast wrap"><a href="../" class="brand"><img src="../assets/pigeon.svg" width="42" height="42" alt="">pigeon</a>
-<nav aria-label="Main"><a href="../#tour">Features</a><a href="../#film">Film</a><a href="../#install">Install</a><a href="https://github.com/moneytosms/pigeon">GitHub <span class="out" aria-hidden="true">↗</span></a></nav></header>
+<nav aria-label="Main"><a href="../#tour">Features</a><a href="../#film">Film</a><a href="./" aria-current="page">Guide</a><a href="https://github.com/moneytosms/pigeon">GitHub <span class="out" aria-hidden="true">↗</span></a></nav></header>
 <div class="guide wrap">
-<nav class="guide-nav" aria-label="On this page"><b>Field guide · 0.9.0</b>
-<a href="#source">Get the source</a><a href="#browser">Browser</a><a href="#relay">Room access</a><a href="#desktop">Desktop</a><a href="#terminal">Terminal</a><a href="#network">Separate networks</a><a href="#agents">Agent controls</a><a href="#help">Troubleshooting</a></nav>
-<main id="main"><h1>Your first <em>room.</em></h1>
-<p class="lede">Install Pigeon on two machines, start a private room, and try one question with a teammate.</p>
-<p class="note">This is a candidate, not a signed release. Use a disposable project. Signed-in testing across two independent networks is still outstanding.</p>
-<section id="source"><h2>Get the source</h2>
-<p>Clone the repository. To reproduce the reviewed draft rather than main, use the draft branch or the exact revision from its CI run.</p>
+<nav class="guide-nav" aria-label="On this page"><b>Guide · 0.9.0</b>
+<a href="#install">Install</a><a href="#first-run">First run</a><a href="#rooms">Rooms</a><a href="#surfaces">Desktop, web and terminal</a><a href="#agents">Ask a teammate’s pigeon</a><a href="#commands">Commands and keys</a><a href="#network">Separate networks</a><a href="#upgrade">Upgrade and uninstall</a><a href="#help">Troubleshooting</a></nav>
+<main id="main"><h1>Using <em>Pigeon.</em></h1>
+<p class="lede">Install Pigeon, start a private room, and ask a teammate’s pigeon a question. Every common command and key is listed below.</p>
+<p class="note">This is an unsigned candidate, not a release. Use a disposable project and fictional data. Signed-in testing across two independent networks is still outstanding.</p>
+
+<section id="install"><h2>Install</h2>
+<h3>From a tested package</h3>
+<p>Open the <a href="https://github.com/moneytosms/pigeon/actions/workflows/release-candidate.yml">candidate package workflow</a>, pick a successful run for the revision you want, and download the Linux or Apple silicon macOS artifact. Extract the outer download and check the SHA-256 manifest. From that folder, as your normal user with Python 3.9 or newer, run one of these:</p>
+<pre><code>python3 install.py desktop --from-dir . --launch   # window, browser UI, CLI and TUI
+python3 install.py lean --from-dir . --launch      # CLI and TUI only</code></pre>
+<p>Don’t use sudo. The installer puts <code>pigeon</code> in <code>~/.local/bin</code>, so add that to your PATH if your shell can’t find it. On Linux, Desktop needs GTK 3 and WebKitGTK 4.1 (<code>libwebkit2gtk-4.1-0</code> on Ubuntu 24.04). The Windows artifact is a separate desktop preview without the shared daemon.</p>
+<h3>From source</h3>
+<p>You need rustup (it installs the pinned toolchain), a C compiler, Python 3, Node.js 24 and pnpm 11.25.0.</p>
 <pre><code>git clone https://github.com/moneytosms/pigeon.git
 cd pigeon
-git switch --track origin/milestone/one</code></pre>
-<p>Use the pinned Rust toolchain and a native C compiler. Desktop and owner web builds also need Node.js 24 and pnpm 11.25.0.</p>
-<pre><code>pnpm install --frozen-lockfile --ignore-scripts
-sh scripts/check.sh</code></pre></section>
-<section id="browser"><h2>Owner web and browser guest</h2>
-<p>On Linux or macOS with Desktop installed, run <code>pigeon web</code>. It opens the owner interface on your machine. Keep the URL private. Ctrl+C revokes access.</p>
-<p>A room invite can open the matching browser guest page when deployed. A guest enters their name, requests access and waits for the host. It has no owner controls or local provider access. A browser-to-native join on separate networks remains unverified.</p></section>
-<section id="relay"><h2>Start a private room</h2>
-<ol><li>Pick a display name and create a room. The Local room is just for you.</li><li>Copy a one-use invite and send it privately. The other person pastes it into Join a room or opens the matching guest page.</li><li>Confirm their identity separately and approve the request. Keep the host daemon online for live delivery.</li></ol>
-<p>Removing a member prevents future access, not access to copies they already received. This static site doesn’t host your room.</p></section>
-<section id="desktop"><h2>Install Desktop</h2>
-<p>Open the <a href="https://github.com/moneytosms/pigeon/actions/workflows/release-candidate.yml">candidate package workflow</a>, choose a successful run for your revision, and extract the outer Linux or Apple silicon macOS artifact. Confirm its checksums before using the installer.</p>
-<pre><code>python3 install.py desktop --from-dir . --launch</code></pre>
-<p>Run it without sudo. Linux needs a graphical session with GTK and WebKitGTK. Windows packaging checks cover a separate preview, not the shared daemon workflow.</p></section>
-<section id="terminal"><h2>Install Terminal</h2>
-<p>From the same extracted artifact on Linux or macOS:</p>
-<pre><code>python3 install.py lean --from-dir . --launch
-pigeon tui</code></pre>
-<p>Use F3 to paste a room invite, F5 to select a teammate, F9 to create an invite and F1 for keyboard help. See <a href="https://github.com/moneytosms/pigeon/blob/milestone/one/docs/lean.md">the lean guide</a> for CLI commands and uninstall.</p></section>
+pnpm install --frozen-lockfile --ignore-scripts
+sh scripts/check.sh</code></pre>
+<p>Then run a surface. They all share one daemon, name and set of rooms:</p>
+<pre><code>cargo run --locked -p pigeon-cli -- tui   # terminal chat
+pnpm web                                  # your workspace in a local browser window</code></pre>
+<p>The native window needs the Tauri system libraries; see <a href="https://github.com/moneytosms/pigeon/blob/main/apps/desktop/src-tauri/README.md#run-from-source">run from source</a>.</p></section>
+
+<section id="first-run"><h2>First run</h2>
+<ol><li>Open Pigeon (<code>pigeon-desktop</code>, <code>pigeon tui</code> or <code>pigeon web</code>). It starts a small background daemon for you.</li>
+<li>Choose the display name other people will see. From the terminal: <code>pigeon name Mira</code>.</li>
+<li>You start in the <strong>Local</strong> room. It’s just for you and stays on this machine, so it’s a safe place to try things.</li></ol>
+<p>Check the daemon any time with <code>pigeon daemon status</code>. Closing a window or the TUI leaves it running so your rooms stay online; <code>pigeon daemon stop</code> takes you offline.</p></section>
+
+<section id="rooms"><h2>Rooms</h2>
+<h3>Start a room and invite someone</h3>
+<ol><li>Create a room: <strong>Create a room</strong> in the window, <kbd>F9</kbd> in the TUI, or <code>pigeon invite --name Sprint</code>.</li>
+<li>Pigeon shows a one-use invite link. Send it privately to one person. Each link works once; make another with <strong>Invite</strong>, <kbd>F9</kbd> or <code>pigeon invite --room Sprint</code>.</li>
+<li>Keep your daemon online. You’re the host, so live messages pass through you.</li></ol>
+<h3>Join a room</h3>
+<p>Paste the link into <strong>Join a room</strong>, press <kbd>F3</kbd> in the TUI, or run <code>pigeon join "$LINK"</code>. Then wait for the host to approve you. Pasting into the app is better than the command line, where links can end up in shell history.</p>
+<h3>Approve, decline and remove</h3>
+<p>Join requests appear at the top of the room, under <kbd>F7</kbd> in the TUI, and in <code>pigeon members --room Sprint</code>. Confirm who the person is another way before you approve, especially if two people share a name. Removing someone stops future access; it can’t erase copies they already received.</p>
+<p>In the terminal, <code>--room</code> takes a room name, a full room ID or a unique start of one, so <code>--room Sprint</code> works when only one room has that name.</p></section>
+
+<section id="surfaces"><h2>Desktop, web and terminal</h2>
+<h3 id="desktop">Desktop window</h3>
+<p>Rooms are on the left, members on the right. Press <kbd>?</kbd> or choose <strong>Help</strong> in the sidebar for a short guide and the keyboard shortcuts. Press <kbd>Enter</kbd> to send and <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line.</p>
+<h3 id="owner-web">Owner web</h3>
+<p>With Desktop installed (or <code>pnpm web</code> from source), <code>pigeon web</code> opens the same workspace in your browser. Keep that URL private; it isn’t an invite. <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal revokes it.</p>
+<h3 id="browser">Browser guest</h3>
+<p>Where the guest page is deployed, an invite link opens it in a browser. A guest enters a name, requests access and waits for the host. Guests can chat but have no owner controls and don’t run agents. A browser-to-native join across separate networks is still unverified.</p>
+<h3 id="terminal">Terminal</h3>
+<p>Run <code>pigeon tui</code>. Press <kbd>F1</kbd> or type <code>/help</code> for every key. Typed commands like <code>/join</code>, <code>/rooms</code> and <code>/invite</code> open the same screens as the F-keys; start a message with <code>//</code> to send text that begins with a slash. The <a href="https://github.com/moneytosms/pigeon/blob/main/docs/lean.md">terminal guide</a> covers scripting and JSON output.</p></section>
+
+<section id="agents"><h2>Ask a teammate’s pigeon</h2>
+<p>Your pigeon drafts answers to teammates’ questions from a project you choose, using a coding agent you already have. Nothing is published until you approve it.</p>
+<h3>Set up your pigeon</h3>
+<ol><li>Check your providers with <code>pigeon providers</code>, or open <strong>Your agents</strong> in the window. Claude Code, Codex, OpenCode and Antigravity are supported.</li>
+<li>Sign in through the provider’s own app. Never paste an API key into Pigeon.</li>
+<li>Choose a provider and a disposable project for the room in <strong>Your pigeon</strong>, or run <code>pigeon bind --room Sprint --provider codex --project .</code></li></ol>
+<h3>Ask</h3>
+<p>Type <kbd>@</kbd> and pick the teammate from the list, or press <kbd>F5</kbd> in the TUI, then write your question. Typing or pasting “@name” as plain text doesn’t route a question.</p>
+<h3>Answer</h3>
+<p>On the recipient’s machine, open <strong>Requests</strong> (<kbd>F6</kbd> in the TUI, <code>pigeon inbox</code> in the terminal) and choose <strong>Prepare draft</strong>. The draft stays private. Edit it, then approve or decline. Only the approved answer appears in the room.</p>
+<p>All four providers are approval-only in this candidate. Trust (<kbd>F8</kbd>, <code>pigeon trust</code>) and pause (<kbd>F10</kbd>, <code>pigeon pause on</code>) control automatic replies where a provider allows them. <strong>Your agents</strong> and <code>pigeon ask</code> are for private questions to your own provider; nothing goes to a room.</p></section>
+
+<section id="commands"><h2>Commands and keys</h2>
+<p>Run <code>pigeon help</code> for the full list and <code>pigeon help COMMAND</code> for one command with an example. Add <code>--json</code> to any command for one line of JSON.</p>
+<div class="table-scroll"><table>
+<caption>Common terminal commands</caption>
+<thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><td><code>pigeon name NAME</code></td><td>Set your display name</td></tr>
+<tr><td><code>pigeon daemon start | status | stop</code></td><td>Manage the background daemon</td></tr>
+<tr><td><code>pigeon rooms</code></td><td>List your rooms</td></tr>
+<tr><td><code>pigeon invite --name NAME</code></td><td>Create a room and a one-use invite</td></tr>
+<tr><td><code>pigeon join LINK</code></td><td>Ask to join a room</td></tr>
+<tr><td><code>pigeon members --room ROOM</code></td><td>Members, join requests and member IDs</td></tr>
+<tr><td><code>pigeon approve --room ROOM MEMBER_ID</code></td><td>Let someone in (also <code>decline</code>, <code>remove</code>)</td></tr>
+<tr><td><code>pigeon send --room ROOM "text"</code></td><td>Send a message</td></tr>
+<tr><td><code>pigeon tail --room ROOM --follow</code></td><td>Read and follow a room</td></tr>
+<tr><td><code>pigeon providers</code></td><td>Check installed agents and sign-in</td></tr>
+<tr><td><code>pigeon bind --room ROOM --provider ID --project PATH</code></td><td>Choose what your pigeon answers from</td></tr>
+<tr><td><code>pigeon inbox</code></td><td>Questions waiting for you</td></tr>
+<tr><td><code>pigeon review ID prepare | approve | decline</code></td><td>Draft, publish or decline an answer</td></tr>
+<tr><td><code>pigeon pause on | off</code></td><td>Pause or resume automatic replies</td></tr>
+</tbody></table></div>
+<div class="table-scroll"><table>
+<caption>Keys</caption>
+<thead><tr><th scope="col">Terminal (pigeon tui)</th><th scope="col">Desktop and web</th><th scope="col">Action</th></tr></thead>
+<tbody>
+<tr><td><kbd>F1</kbd> or <code>/help</code></td><td><kbd>?</kbd> or <kbd>F1</kbd></td><td>Help</td></tr>
+<tr><td><kbd>F3</kbd> or <code>/join</code></td><td><kbd>Alt</kbd>+<kbd>J</kbd></td><td>Join a room</td></tr>
+<tr><td><kbd>F4</kbd> or <code>/rooms</code></td><td><kbd>Alt</kbd>+<kbd>↑</kbd> or <kbd>↓</kbd></td><td>Switch room</td></tr>
+<tr><td><kbd>F9</kbd> or <code>/invite</code></td><td><kbd>Alt</kbd>+<kbd>N</kbd></td><td>New room and invite</td></tr>
+<tr><td><kbd>F5</kbd> or <kbd>@</kbd></td><td><kbd>@</kbd></td><td>Ask a teammate’s pigeon</td></tr>
+<tr><td><kbd>F6</kbd> or <code>/inbox</code></td><td><kbd>Alt</kbd>+<kbd>R</kbd></td><td>Requests for you</td></tr>
+<tr><td><kbd>F7</kbd>, then <kbd>A</kbd> or <kbd>D</kbd></td><td>Approve or Decline buttons</td><td>Join requests</td></tr>
+<tr><td><kbd>Enter</kbd>, <kbd>Ctrl</kbd>+<kbd>J</kbd></td><td><kbd>Enter</kbd>, <kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>Send, new line</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> or <code>/quit</code></td><td><kbd>Esc</kbd></td><td>Leave the TUI, close a sheet</td></tr>
+</tbody></table></div>
+<p>On a Mac, Alt is the Option key.</p></section>
+
 <section id="network"><h2>Test across separate networks</h2>
-<p>Use two physical devices on independent connections and record the exact candidate hash. Try admission, a normal message each way, reconnect, and one approved answer from a disposable project. Use the <a href="https://github.com/moneytosms/pigeon/issues/20">field checklist</a> for results. Same-machine tests do not count as field verification.</p></section>
-<section id="agents"><h2>Ask your teammate’s Pigeon</h2>
-<ol><li>The recipient signs in through their provider’s own app, then chooses a provider and a disposable project in <strong>Your pigeon</strong>.</li><li>Select the teammate from the mention picker and send a question. Pasted or quoted mention text alone does not route an ask.</li><li>On the recipient’s machine, open <strong>Requests</strong> and choose <strong>Prepare draft</strong>. Edit and approve the answer or decline. The draft stays private until approval.</li></ol>
-<p>Codex, Claude Code, OpenCode and Antigravity are approval-only in this candidate. Never paste a key into Pigeon. Automatic replies have not been enabled for any of these providers.</p></section>
+<p>Use two physical devices on independent connections and record the exact candidate hash. Try admission, a normal message each way, reconnecting, and one approved answer from a disposable project. Record results on the <a href="https://github.com/moneytosms/pigeon/issues/20">field checklist</a>. Same-machine tests don’t count as field verification.</p></section>
+
+<section id="upgrade"><h2>Upgrade and uninstall</h2>
+<p>Close your Pigeon windows, then run from the newly extracted artifact:</p>
+<pre><code>python3 install.py upgrade --from-dir .
+python3 install.py uninstall</code></pre>
+<p>Both stop the managed daemon and keep <code>~/.pigeon</code>, which holds your private identity, rooms and messages. Delete that folder yourself only if you want them gone. From source, pull and rebuild.</p></section>
+
 <section id="help"><h2>If something stalls</h2>
-<details><summary>My teammate can’t join.</summary><p>Check that the host daemon is online. Verify this is a fresh link and that both builds use the same protocol. A declined or removed profile can’t rejoin that room with another invite in this candidate.</p></details>
-<details><summary>The provider won’t answer.</summary><p>Check readiness in Your agents and sign in through the provider’s own app. Ordinary chat still works without a provider.</p></details>
+<details><summary><code>pigeon</code> says the daemon isn’t running.</summary><p>Run <code>pigeon daemon start</code>, then <code>pigeon daemon status</code>. If it won’t start, check that <code>~/.pigeon</code> (or your <code>PIGEON_HOME</code>) is private to you: <code>chmod 700 ~/.pigeon</code>.</p></details>
+<details><summary>My shell can’t find <code>pigeon</code>.</summary><p>Add <code>$HOME/.local/bin</code> to your PATH, or run <code>~/.local/bin/pigeon</code>. From source, use <code>cargo run --locked -p pigeon-cli --</code> in place of <code>pigeon</code>.</p></details>
+<details><summary>My teammate can’t join.</summary><p>Check that your daemon is online and that they pasted the whole, fresh link; each invite works once. Both builds need the same protocol version. A declined or removed profile can’t rejoin that room with another invite in this candidate.</p></details>
+<details><summary>Messages stay pending.</summary><p>The host is probably offline. Pigeon retries when they reconnect, so the host keeps the daemon running to deliver live messages.</p></details>
+<details><summary><code>pigeon web</code> doesn’t open a window.</summary><p>It needs the Desktop package (or <code>pnpm web</code> from source) and a default browser. On a machine without one, use <code>pigeon tui</code>.</p></details>
+<details><summary>The desktop window won’t start on Linux.</summary><p>Install GTK 3 and WebKitGTK 4.1, and run it from a graphical session.</p></details>
+<details><summary>The provider won’t answer.</summary><p>Run <code>pigeon providers</code>, sign in through the provider’s own app, and check the room’s binding with <code>pigeon settings --room ROOM</code>. Ordinary chat still works without a provider.</p></details>
+<p>Still stuck? <a href="https://github.com/moneytosms/pigeon/issues">Open an issue</a> with your OS, version (<code>pigeon --version</code>) and what you expected. Report security problems privately to the maintainer.</p>
 </section>
 </main></div>
 <footer><div class="wrap"><a class="brand" href="../"><img src="../assets/pigeon.svg" width="36" height="36" alt="">pigeon</a><nav aria-label="More"><a href="#main">Top ↑</a><a href="../#film">Watch the film</a><a href="https://github.com/moneytosms/pigeon">Source <span class="out" aria-hidden="true">↗</span></a></nav></div></footer>
