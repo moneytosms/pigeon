@@ -15,6 +15,7 @@ mod agy;
 mod claude;
 mod codex;
 mod fake;
+mod git;
 mod guard;
 mod opencode;
 #[derive(Debug, Serialize, Clone)]

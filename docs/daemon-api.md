@@ -128,7 +128,7 @@ A shared-room status contains `room,state,members,pending`; a `delivery` event u
 |---|---|---|
 | `providers` | none | Array of `{id,installed,version,signed_in,sign_in,approval_only}`. Version and signed-in state may be null. |
 | `sessions` | `provider,project` | Array of `{id,project,state,at}`. The ID is adapter-scoped; the timestamp is in seconds. |
-| `ask` | `provider,project,question,request_id?` | `{answer}` from a new project-only question, not session history. |
+| `ask` | `provider,project,question,request_id?` | `{answer}` from a new project-only question, not session history. The provider receives up to five source excerpts and a read-only Git summary of that project (see the [provider README](../crates/daemon/src/provider/README.md)). |
 | `query` | Same as ask plus `session_id` | `{answer}` from an existing session snapshot, without writing a turn into that session. |
 | `cancel` | `request_id` | `{cancelled:true}` acknowledges a cancellation request, not completion. |
 
