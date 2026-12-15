@@ -1,17 +1,25 @@
 # Milestone 1 acceptance ledger
 
 This is an acceptance checklist, not a release declaration. [PR #21](https://github.com/moneytosms/pigeon/pull/21)
-has not merged. Baseline `63ff936` passed the [Checks run](https://github.com/moneytosms/pigeon/actions/runs/49027429486)
+merged the milestone code into `main` on 2026-12-13 and closed no issue. Baseline
+`10297a8` (main) passed the [Checks run](https://github.com/moneytosms/pigeon/actions/runs/49106604380)
 with Ubuntu and macOS CLI/workspace checks, Ubuntu second-user socket denial,
-same-machine loopback and Chromium fixtures. The [candidate package run](https://github.com/moneytosms/pigeon/actions/runs/49027429510)
-covered install, launch, upgrade and removal on Ubuntu and Apple silicon macOS,
-and checked Windows preview packaging only. These results apply to that
-baseline, not every later revision. Record the exact new run and archive hashes
-before relying on them. No CI fixture substitutes for the two-network trial.
+same-machine loopback and Chromium fixtures. The [candidate package run](https://github.com/moneytosms/pigeon/actions/runs/49159753382)
+on the same revision covered install, launch, upgrade and removal on Ubuntu and
+Apple silicon macOS, and checked Windows preview packaging only. Its artifact
+archives have these SHA-256 digests:
+
+- `pigeon-v0.9.0-candidate-ubuntu-24.04`: `9b833aae87cc3f07f63c37ed4fc7e139b94019b21dea7e9b6fd65d825d176536`
+- `pigeon-v0.9.0-candidate-macos-15`: `42745f7fe98b696652860086a8533c8bb2b7eac1603d55997407180c98ca4c52`
+- `pigeon-v0.9.0-candidate-windows-2025`: `cae9eb563eae79121311d48d62c8c6d604ff8e8de42ae363069e12fab75f389e`
+
+These results apply to that baseline, not every later revision. Record the
+exact new run and archive hashes before relying on them. No CI fixture
+substitutes for the two-network trial.
 
 | Issue | Already implemented or exercised | Still needed before closing |
 | --- | --- | --- |
-| #2 Local API | Private owner socket, persisted timeline, events, provider interface, synthetic provider | Exact current-head restart and socket separation checks |
+| #2 Local API | Private owner socket, persisted timeline, events, provider interface, synthetic provider; restart and second-user socket denial passed at `10297a8` | Closed |
 | #3 Desktop daemon shell | Packaged shell starts owner daemon; CLI and owner web share live notes | Native window to CLI send/tail and disconnect recovery |
 | #4 Claude Code | Adapter, readiness and session hooks; synthetic process tests | Signed-in project answer and private session/cancellation checks |
 | #5 Codex | Adapter, readiness and scoped metadata; synthetic process tests | Same live checks, without assuming Astra is available |
@@ -27,7 +35,7 @@ before relying on them. No CI fixture substitutes for the two-network trial.
 | #15 Lean CLI and TUI | JSON interfaces and real pseudo-terminal smoke test | Exact-commit restart check and teammate flow on the lean field device |
 | #16 Owner web | Same UI over an opt-in loopback lease; authorization and revoke checks | Launch via the installed browser opener on the field devices |
 | #17 Browser guest | Shared protocol, stripped invite fragment, host approval and guest-only controls | Real browser-to-native join on a separate network with the static guest site available |
-| #18 Installers | Unsigned Ubuntu and Apple silicon macOS packages passed install/launch/upgrade/removal in baseline CI; Windows preview only | Verify the exact new artifacts and retained shared room identity; cleared field candidates are not public releases |
+| #18 Installers | Unsigned Ubuntu and Apple silicon macOS packages passed install/launch/upgrade/removal at `10297a8`, hashes above; Windows preview only | Clean-machine install on the field devices and retained shared room identity; cleared field candidates are not public releases |
 | #19 Retire previews | Owner workspace is the default and its run paths are documented | Keep legacy test lanes until web and guest replacements have passed |
 | #20 Field trial | Redacted checklist and exact installer preflight | Run and record the [full trial](milestone-1-field-test.md), with no tokens or transcripts |
 
