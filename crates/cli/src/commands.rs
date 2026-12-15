@@ -10,6 +10,7 @@ use std::{
 const HELP: &str = r#"pigeon [--json] COMMAND
 
   daemon start | status | stop       Manage your local daemon
+  daemon autostart on | off | status Start the daemon when you log in (opt-in)
   tui [--room ID]                    Terminal chat (F1 for keyboard help)
   web                                Open the local browser UI (desktop package)
   name NAME                          Set your public display name
@@ -175,6 +176,7 @@ enum Action {
     Web,
     Tui(String),
     Request(Value, bool),
+    Autostart(&'static str),
 }
 
 fn parse(args: &[String]) -> Result<Action, &'static str> {
@@ -237,6 +239,14 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         ["update"] if opts.is_empty() => return Ok(Action::Update(check)),
         ["daemon", "run"] if opts.is_empty() => return Ok(Action::Serve),
         ["daemon", "start"] if opts.is_empty() => return Ok(Action::Start),
+        ["daemon", "autostart", mode] if opts.is_empty() => {
+            return match *mode {
+                "on" => Ok(Action::Autostart("on")),
+                "off" => Ok(Action::Autostart("off")),
+                "status" => Ok(Action::Autostart("status")),
+                _ => Err("expected autostart on, off or status"),
+            };
+        }
         ["daemon", op @ ("status" | "stop")]
         | [
             op @ ("status" | "stop" | "providers" | "rooms" | "members" | "invite" | "tail"
@@ -353,6 +363,33 @@ fn run(action: Action, machine: bool) -> Result<(), String> {
             pigeon_daemon::web::serve()
         }
         Action::Serve => ipc::serve(),
+        Action::Autostart(mode) => {
+            use pigeon_daemon::autostart as auto;
+            let plan = auto::plan(auto::platform()?, &auto::Env::current()?)?;
+            let result = match mode {
+                "on" => auto::enable(&plan)?,
+                "off" => auto::disable(&plan)?,
+                _ => auto::status(&plan)?,
+            };
+            if machine {
+                return print(&result);
+            }
+            let file = clean(result["file"].as_str().unwrap_or(""));
+            match (mode, result["enabled"] == true, result["current"] == true) {
+                ("on", ..) => println!(
+                    "Pigeon will start when you log in ({file}). Run `pigeon daemon start` to start it now."
+                ),
+                ("off", ..) => println!(
+                    "Pigeon won't start at login any more. A running daemon keeps running until `pigeon daemon stop`."
+                ),
+                (_, true, true) => println!("Autostart is on ({file})."),
+                (_, true, false) => println!(
+                    "Autostart is on, but it runs a different pigeon binary or home ({file}). Run `pigeon daemon autostart on` to point it here."
+                ),
+                _ => println!("Autostart is off."),
+            }
+            Ok(())
+        }
         Action::Start => {
             ensure()?;
             let status = ipc::request(&json!({"op":"status"}))?;
@@ -600,6 +637,17 @@ mod tests {
         assert!(req(&["search"]).is_err());
         assert!(req(&["search", "--limit", "51", "x"]).is_err());
         assert!(req(&["search", "--target", "m", "x"]).is_err());
+        assert_eq!(
+            req(&["daemon", "autostart", "on"]),
+            Ok(Action::Autostart("on"))
+        );
+        assert_eq!(
+            req(&["daemon", "autostart", "status"]),
+            Ok(Action::Autostart("status"))
+        );
+        assert!(req(&["daemon", "autostart"]).is_err());
+        assert!(req(&["daemon", "autostart", "yes"]).is_err());
+        assert!(req(&["daemon", "autostart", "on", "--room", "x"]).is_err());
         assert!(req(&["settings"]).is_err());
         assert_eq!(
             req(&["settings", "--room", "abc"]),
