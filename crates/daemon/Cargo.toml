@@ -16,7 +16,7 @@ serde_json = "1"
 tempfile = "3"
 libc = "0.2"
 rustix = { version = "1", features = ["fs", "process", "net"] }
-sha2 = "0.10"
+sha2 = "0.11"
 time = { version = "0.3", features = ["parsing"] }
 pigeon-rooms = { path = "../rooms" }
 pigeon-room-wire = { path = "../room-wire" }

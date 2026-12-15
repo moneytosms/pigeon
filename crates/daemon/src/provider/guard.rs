@@ -77,7 +77,11 @@ pub(super) fn handle(provider: &str, project: &Path, original_id: &str) -> Strin
         h.update(part);
         h.update([0]);
     }
-    format!("{:x}", h.finalize())[..32].to_string()
+    // First 16 bytes as lowercase hex, the same handle as before.
+    h.finalize()[..16]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 pub(super) struct Output {
