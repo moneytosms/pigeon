@@ -22,7 +22,7 @@ For documentation changes, check the [guide index](docs/README.md) and update [i
 
 ## Test a boundary
 
-- CLI lifecycle: run the [README walkthrough](README.md#send-a-local-message) with synthetic messages. Check channel isolation and temporary history cleanup on normal exit.
+- CLI lifecycle: run `python3 -B scripts/tests/lean-cli.py target/debug/pigeon` after `cargo build --locked -p pigeon-cli`. It checks send, tail, restart, the terminal UI and the fake provider in a temporary home.
 - Membership: run `cargo test --locked -p pigeon-admission`. Tests of the in-memory owner guard do not establish restart safety.
 - Transport: run `cargo test --locked -p pigeon-net` for frame admission. For a separate direct and relay exercise on Linux, see the [Iroh instructions](spikes/iroh/README.md). This opt-in experiment opens loopback sockets. It runs in separate Linux and macOS jobs, not the main workspace checks. Run `sh scripts/check-loopback.sh` locally. See [field verification](docs/verification.md) for what remains unproven.
 - Interface: exercise keyboard navigation and narrow windows in the browser demo. Don't report this as testing native IPC or real message delivery.
