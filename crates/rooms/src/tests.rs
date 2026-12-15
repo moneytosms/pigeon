@@ -1,5 +1,8 @@
 use super::*;
 use rusqlite::Connection;
+fn no_store() -> Result<Box<dyn pigeon_keychain::Store>, pigeon_keychain::Error> {
+    Err(pigeon_keychain::Error::Unavailable("tests".into()))
+}
 fn peer(name: &str) -> State {
     State::initialize(Connection::open_in_memory().unwrap(), name).unwrap()
 }
@@ -108,7 +111,7 @@ fn ten_members_host_offline_queued_retry_and_restart() {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let p = dir.path().canonicalize().unwrap();
-    let mut h = State::open(&p, "Alice").unwrap();
+    let mut h = State::open(&p, "Alice", false, &no_store).unwrap();
     let id = h.me.clone();
     let room = local(&mut h, json!({"op":"invite"}))["room"]
         .as_str()
@@ -142,7 +145,7 @@ fn ten_members_host_offline_queued_retry_and_restart() {
         local(c, json!({"op":"send","room":room,"text":"queued"}))["delivered"],
         false
     );
-    let mut h = State::open(&p, "Alice").unwrap();
+    let mut h = State::open(&p, "Alice", false, &no_store).unwrap();
     assert_eq!(h.me, id);
     let req = c.sync_request(&room).unwrap();
     let _lost_receipt = h.accept(&c.me, req).unwrap();

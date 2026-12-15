@@ -3,8 +3,10 @@
 #![forbid(unsafe_code)]
 #![cfg(unix)]
 mod db;
+mod keys;
 mod network;
 use db::{Fallible, State};
+pub use keys::DeviceKeyError;
 use pigeon_room_wire::*;
 use serde_json::{Value, json};
 use std::{
@@ -38,6 +40,17 @@ pub fn update_hint(home: &Path) -> Option<Value> {
     let service = SERVICE.get().filter(|s| s.home == home)?;
     service.state().ok()?.update_hint()
 }
+
+/// Error returned by [`request`] when the device key is kept in the OS
+/// secret store but cannot be read. Pigeon never makes a new identity then.
+pub const DEVICE_KEY_ERROR: &str = "device_key_unavailable";
+
+/// `PIGEON_KEYCHAIN=1` moves new and legacy seeds into the OS secret store.
+/// It is opt-in until the platform gates in `docs/identity.md` pass. Turning
+/// it off never hides a seed that already lives in the store.
+fn adopt_keychain() -> bool {
+    std::env::var_os("PIGEON_KEYCHAIN").is_some_and(|v| v == "1")
+}
 static START: Mutex<()> = Mutex::new(());
 
 /// The daemon authenticates its owner and validates IPC operations *before*
@@ -49,7 +62,16 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
         .filter(|n| valid_name(n))
         .unwrap_or("Pigeon");
     if SERVICE.get().is_none() {
-        let state = State::open(home, name).map_err(|_| "Cannot open private room storage")?;
+        let state = State::open(home, name, adopt_keychain(), &pigeon_keychain::system).map_err(
+            |e| match e.downcast_ref::<DeviceKeyError>() {
+                Some(why) => {
+                    eprintln!("pigeon: {why}");
+                    DEVICE_KEY_ERROR.to_owned()
+                }
+                None => "Cannot open private room storage".to_owned(),
+            },
+        )?;
+        eprintln!("pigeon: room signing key is in the {}", state.key_store);
         let _ = SERVICE.set(Arc::new(Service {
             home: home.into(),
             state: Mutex::new(state),
