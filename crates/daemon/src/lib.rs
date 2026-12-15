@@ -6,6 +6,8 @@ pub(crate) mod asks;
 #[cfg(unix)]
 pub mod autostart;
 #[cfg(unix)]
+pub(crate) mod board;
+#[cfg(unix)]
 pub mod ipc;
 #[cfg(unix)]
 pub mod provider;

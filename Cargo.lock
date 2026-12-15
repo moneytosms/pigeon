@@ -2484,6 +2484,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-board"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "time",
+]
+
+[[package]]
 name = "pigeon-cli"
 version = "0.9.0"
 dependencies = [
@@ -2509,6 +2518,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
  "libc",
+ "pigeon-board",
  "pigeon-core",
  "pigeon-room-wire",
  "pigeon-rooms",

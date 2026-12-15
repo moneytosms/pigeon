@@ -16,6 +16,7 @@ import {
   Copy,
   EllipsisVertical,
   Hash,
+  LayoutDashboard,
   Link,
   LockKeyhole,
   Menu,
@@ -54,6 +55,7 @@ import { END_PRESETS, endLine, endPreset, type EndPreset } from "./lifetime.ts";
 import type { ReplyChip } from "./reply.ts";
 import { Help } from "./help.tsx";
 import { focusComposer, stepRoom, useShortcuts } from "./shortcuts.ts";
+import { RoadmapBoard } from "./board-view.tsx";
 import {
   initials,
   type API,
@@ -80,7 +82,8 @@ type Panel =
   | "Channels"
   | "Pinned messages"
   | "Channel topic"
-  | "Help";
+  | "Help"
+  | "Roadmap board";
 type WorkspaceState = {
   name: string;
   release?: string;
@@ -595,6 +598,10 @@ export function Workspace({ api }: { api: API }) {
         <LockKeyhole />
         Requests{asks.length > 0 && <b>{asks.length}</b>}
       </button>
+      <button onClick={() => show("Roadmap board")}>
+        <LayoutDashboard />
+        Roadmap board
+      </button>
       <div className="row spread">
         <h3>Rooms</h3>
         <button
@@ -953,6 +960,7 @@ export function Workspace({ api }: { api: API }) {
       {panel && (
         <Sheet title={panel} close={() => show()}>
           {panel === "Rooms" && <div className="nav">{nav}</div>}
+          {panel === "Roadmap board" && <RoadmapBoard api={api} />}
           {panel === "Room members" && people}
           {panel === "Search" && (
             <SearchPanel

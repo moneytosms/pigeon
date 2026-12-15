@@ -59,6 +59,9 @@ Your own agents (private)
   query --provider ID --project PATH --session-id ID QUESTION
   cancel REQUEST_ID              Cancel an ask or query you named with --request-id
 
+Roadmap board (private to you)
+  board [progress | kanban | lanes | activity]   See pigeon board --help
+
 Network
   relay [list] | relay add | remove HTTPS_URL | relay clear | relay only on | off
 
@@ -331,6 +334,12 @@ pub const COMMANDS: &[Command] = &[
         "pigeon relay [list] | pigeon relay add | remove HTTPS_URL | pigeon relay clear | pigeon relay only on | off",
         "Show or change your Iroh relays. Add up to 4 of your own; clear returns to the built-in relays. relay only on (the default) hides your direct addresses.",
         "pigeon relay add https://relay.example.com",
+    ),
+    cmd(
+        "board",
+        "pigeon board [progress | kanban | lanes | activity]",
+        "Show your private roadmap board: goals from GitHub milestones, labels, repos or projects, Markdown checklists and lists kept in Pigeon. Nothing is sent to a room. Run pigeon board --help for adding and changing goals.",
+        "pigeon board kanban",
     ),
     cmd(
         "help",

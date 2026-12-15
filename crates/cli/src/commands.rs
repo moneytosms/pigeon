@@ -272,6 +272,7 @@ enum Action {
     Tui(String),
     Request(Value, bool),
     Autostart(&'static str),
+    Board(super::board::Board, &'static str),
 }
 
 /// Parse an invite lifetime such as `30m`, `2h`, `24h` or `7d` into seconds.
@@ -292,6 +293,14 @@ fn lifetime(value: &str) -> Option<u64> {
 }
 
 fn parse(args: &[String]) -> Result<Action, String> {
+    if args.first().is_some_and(|a| a == "board") {
+        let action = super::board::parse(&args[1..])?;
+        let view = match &action {
+            super::board::Board::Show { view, .. } => view,
+            _ => "lanes",
+        };
+        return Ok(Action::Board(action, view));
+    }
     let before_text = args.iter().take_while(|a| *a != "--");
     let first = command_word(args);
     if before_text.clone().any(|a| a == "--version" || a == "-V") || args == ["version"] {
@@ -1143,6 +1152,19 @@ fn run(action: Action, machine: bool) -> Result<(), Fail> {
                 _ => println!("Autostart is off."),
             }
             Ok(())
+        }
+        Action::Board(super::board::Board::Help, _) if !machine => {
+            println!("{}", super::board::HELP);
+            Ok(())
+        }
+        Action::Board(action, view) => {
+            let data = super::board::run(action)?;
+            if machine || data.get("help").is_some() {
+                print(&data)
+            } else {
+                print!("{}", super::board::render(&data, view));
+                Ok(())
+            }
         }
         Action::Start => {
             ensure()?;

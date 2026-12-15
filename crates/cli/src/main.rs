@@ -188,6 +188,8 @@ fn execute() -> Result<(), String> {
     }
 }
 #[cfg(unix)]
+mod board;
+#[cfg(unix)]
 mod commands;
 #[cfg(unix)]
 mod help;
