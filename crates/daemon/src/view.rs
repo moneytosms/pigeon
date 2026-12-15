@@ -62,6 +62,9 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("board_remove") => &["goal"],
         Some("board_item") => &["goal", "text"],
         Some("board_check") => &["goal", "item", "state"],
+        Some("autonomy_get") => &["room"],
+        Some("autonomy_set") => &["room", "level", "rules"],
+        Some("autonomy_provider") => &["provider", "enabled", "accept"],
         _ => return false,
     };
     req.as_object().is_some_and(|map| {
@@ -69,11 +72,17 @@ pub fn allowed(req: &serde_json::Value) -> bool {
             (k == "op" || keys.contains(&k.as_str()))
                 && match k.as_str() {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
-                    "enabled" | "paused" | "preview" | "muted" | "archived" => v.is_boolean(),
+                    "enabled" | "paused" | "preview" | "muted" | "archived" | "accept" => {
+                        v.is_boolean()
+                    }
                     // Same bounds as pigeon_room_wire::INVITE_{MIN,MAX}_SECS. The
                     // desktop shell compiles this file without that crate.
                     "expires" => v.as_u64().is_some_and(|n| (300..=604_800).contains(&n)),
                     "position" => v.as_u64().is_some_and(|n| (1..=32).contains(&n)),
+                    // Typed and bounded again by the daemon's rule parser.
+                    "rules" => {
+                        v.is_array() && serde_json::to_string(v).is_ok_and(|s| s.len() <= 8192)
+                    }
                     _ => v
                         .as_str()
                         .is_some_and(|s| s.len() <= 8192 && !s.contains('\0')),
@@ -177,6 +186,18 @@ mod tests {
         ));
         assert!(allowed(
             &json!({"op":"board_check","goal":"g","item":"i","state":"done"})
+        ));
+        assert!(allowed(
+            &json!({"op":"autonomy_set","room":"r","rules":[{"effect":"allow"}]})
+        ));
+        assert!(!allowed(
+            &json!({"op":"autonomy_set","room":"r","rules":"[]"})
+        ));
+        assert!(!allowed(
+            &json!({"op":"autonomy_provider","provider":"codex","enabled":true,"accept":"yes"})
+        ));
+        assert!(!allowed(
+            &json!({"op":"autonomy_set","room":"r","cleared":{"codex":"1"}})
         ));
     }
 }

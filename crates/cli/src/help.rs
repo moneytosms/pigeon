@@ -52,6 +52,8 @@ Your pigeon (answers teammates' questions)
   trust --room ROOM MEMBER_ID on | off
   pause [--room ROOM] on | off   Pause or resume trusted auto-replies
   clear --room ROOM              Drop a room's binding, trust, requests and log
+  autonomy [--room ROOM] [ask | draft | auto | rules JSON]
+  autonomy provider ID on | off  Let a provider run with nobody watching
 
 Your own agents (private)
   ask --provider ID --project PATH QUESTION
@@ -284,7 +286,7 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "trust",
         "pigeon trust --room ROOM MEMBER_ID on | off",
-        "Allow or stop automatic replies to one member. Trust can't override provider limits.",
+        "Allow or stop automatic replies to one member under the room's default rule. Trust alone never makes your pigeon run on its own.",
         "pigeon trust --room Sprint MEMBER_ID off",
     ),
     cmd(
@@ -292,6 +294,12 @@ pub const COMMANDS: &[Command] = &[
         "pigeon pause [--room ROOM] on | off",
         "Pause or resume automatic replies, in every room or just one.",
         "pigeon pause on",
+    ),
+    cmd(
+        "autonomy",
+        "pigeon autonomy [--room ROOM] [ask | draft | auto | rules JSON] | pigeon autonomy provider ID on | off",
+        "Show or set how far your pigeon goes on its own in a room. ask (default): you start and send each reply. draft: it drafts on its own, you send. auto: it drafts and sends when your rules and the fixed checks allow. A provider must also be switched on to run with nobody watching.",
+        "pigeon autonomy --room Sprint draft",
     ),
     cmd(
         "clear",

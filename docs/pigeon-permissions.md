@@ -85,6 +85,51 @@ automatically.
 Prompt text is not a permission. The rules make a reply safer; the
 daemon's own checks still decide what may leave your computer.
 
+## Letting your pigeon answer on its own
+
+Everything above waits for you by default. When you orchestrate many agents
+that becomes the bottleneck, so each room has an opt-in level:
+
+| Level | What happens to a teammate's question |
+| --- | --- |
+| `ask` (default) | Waits in your inbox until you choose **Prepare draft**, then waits again for **Approve and send**. |
+| `draft` | Your pigeon drafts on its own when a rule allows the asker; you still send. |
+| `auto` | Your pigeon drafts and sends when a rule allows it and every fixed check passes. |
+
+Two switches are needed before anything runs unattended, because they answer
+different questions:
+
+1. The room's level says how far a question may go without you.
+2. Clearing a provider says whether that provider may run with nobody
+   watching at all. The clearance is tied to the version you cleared and
+   lapses when the provider updates or signs out, so a changed tool never
+   inherits your earlier yes.
+
+Rules work like Claude Code's and OpenCode's permission lists: `deny` beats
+`ask` beats `allow`, and a question no rule matches waits for you. With no
+rules, the room allows the teammates you marked as trusted. Each rule names
+`who` (`trusted`, `member`, or one member ID) and optional `contains` words.
+
+```sh
+pigeon autonomy --room ROOM draft
+pigeon autonomy --room ROOM rules '[{"effect":"deny","who":"member","contains":["deploy"]},{"effect":"allow","who":"trusted"}]'
+pigeon autonomy provider claude on
+pigeon autonomy
+```
+
+Some things always wait for you, whatever the rules say:
+
+- a question that asks for an action or a change (run, delete, push, deploy,
+  `sudo`, piping into a shell and similar);
+- a draft with credential-like text, links, file paths, email or IP
+  addresses, code blocks, or more than 1200 characters;
+- a draft the pigeon itself handed back with `[[needs-owner]]`;
+- anything past 12 automatic replies in an hour, or while paused.
+
+After three automatic drafts in a row are held, the room steps itself down
+from `auto` to `draft` and tells you. **Pause all auto-replies** stops
+automatic work everywhere at once. The inbox shows why any held draft waited.
+
 ## Why these boundaries
 
 - [Orca's CLI](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/cli/orchestration.mdx)
