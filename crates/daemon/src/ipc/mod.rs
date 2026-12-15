@@ -51,6 +51,7 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
     trusted["local_name"] = json!(&*name);
     pigeon_rooms::request(home, &trusted).map_err(|e| {
         match req["op"].as_str() {
+            Some("join") if e == pigeon_rooms::INVITE_NEEDS_UPDATE => "invite_needs_update",
             _ if e == pigeon_rooms::DEVICE_KEY_ERROR => pigeon_rooms::DEVICE_KEY_ERROR,
             Some("join") => "invalid_invite",
             Some("send") => "send_refused",
@@ -85,7 +86,20 @@ impl Server {
         self.db.lock().map_err(|_| "storage".into())
     }
     fn status(&self) -> Out<Value> {
-        Ok(json!({"pid":std::process::id(),"name":self.store()?.owner_name().map_err(storage)?}))
+        let mut status = json!({
+            "pid":std::process::id(),
+            "name":self.store()?.owner_name().map_err(storage)?,
+            "app":pigeon_room_wire::APP_VERSION,
+            "protocol":pigeon_room_wire::PROTOCOL,
+        });
+        if let Some(update) = pigeon_rooms::update_hint(&self.home) {
+            status["update"] = update;
+        }
+        // Present only when a newer release is published. See update.rs.
+        if let Some(release) = crate::update::status() {
+            status["release"] = release;
+        }
+        Ok(status)
     }
     fn dispatch(&self, req: &Value) -> Out<Value> {
         if self.stop.load(Ordering::SeqCst) {
@@ -370,6 +384,7 @@ pub fn serve() -> Out<()> {
         other => drop(other?),
     }
     crate::asks::start(home.clone());
+    crate::update::start(home.clone());
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((socket, _)) => {

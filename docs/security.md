@@ -35,6 +35,10 @@ Linux x86-64 is the local validation target. Unix permission checks are not macO
 5. **Keep providers off by default.** Before enabling any adapter, verify OS containment and auth compatibility separately per platform/version. Require scoped, race-safe read access, no inherited project hooks or unrestricted tools, independent outbound review, cancellation and no changes to active workers. Test only with synthetic data in CI. Missing proof must leave chat human-only.
 6. **Audit distribution separately.** Review root, native, frontend and experiment lockfiles independently for advisories, licenses and required notices, including bundled native libraries. A Linux Cargo metadata check covers declared licenses only, not all targets, bundled code or redistribution rights. Confirm the repository license with its owner before publishing. Require platform tests and independent security review before privacy claims.
 
+## Update check
+
+A copy installed from a published release asks GitHub's release page for the newest tag at most once a day, from the daemon, and caches the answer in `~/.pigeon/update.json`. The request carries no room data, key or account. Development builds and `--from-dir` installs never make it, and `PIGEON_UPDATE_CHECK=0` turns it off. `pigeon update` runs the installer that shipped inside the running binary, which checks each package's SHA-256 before it replaces anything.
+
 ## Repeatable local checks
 
 From the root with locked dependencies installed:
@@ -48,9 +52,32 @@ Expect one result in general and no messages in frontend. These checks use no cr
 
 ## Dependency checks for maintainers
 
-Run `pnpm audit` and `cargo audit` on fresh lockfiles with a current advisory database, and inspect all matching version ranges and target conditions. Do not treat a clean report as proof of safety. In particular:
+The **Dependency audit** workflow runs `cargo deny check advisories` on all four Cargo workspaces (root, desktop, guest, Iroh spike) and `pnpm audit` on the lockfile. It runs when a manifest, lockfile or the toolchain changes, on every push to `main`, and every Monday, so a new advisory against an unchanged dependency still fails a run. Dependabot opens grouped weekly updates for Actions, Cargo and npm. Exceptions live in `deny.toml`, each with the reason Pigeon is not affected.
+
+Still run `pnpm audit` and `cargo deny check advisories` yourself before distributing, and inspect all matching version ranges and target conditions. Do not treat a clean report as proof of safety. In particular:
 
 - **Remediated in the root lockfile:** `rusqlite` 0.41.1 now uses `libsqlite3-sys` 0.39.1 with bundled SQLite 3.54.1, above the 3.54.0 fix threshold ([RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html)). Never open state supplied by a less trusted party. Recheck WAL, reopen, isolation, FTS and purge after upgrades.
-- The pinned **stable Rust 1.100.1** build avoids this specific backend condition. For `curve25519-dalek` 4.1.3 the affected AVX-512 implementation requires a nightly build ([RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)). Review the backend again on every toolchain or crypto dependency change. Do not globally suppress the advisory.
+- The pinned **stable Rust 1.100.1** build avoids this specific backend condition. For `curve25519-dalek` 4.1.3 the affected AVX-512 implementation requires a nightly build ([RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)). Review the backend again on every toolchain or crypto dependency change. `deny.toml` lists this one advisory as an exception, and the audit workflow fails if `rust-toolchain.toml` stops being a pinned stable release or a `.cargo` config mentions the AVX-512 backend, so the exception cannot outlive its reason.
 
 See the [separate lockfile audit and unresolved findings](verification.md#dependency-snapshot-december-12-2026). Repeat all three audits before distributing; the default workspace checks do not include an advisory review.
+
+## Release integrity
+
+Every asset of a tagged release (packages, `.sha256` files, `SHA256SUMS`, `install.py`) carries a [GitHub build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) signed through Sigstore with no stored key. It proves the file was built by this repository's Release workflow from the tagged commit. `install.py` checks SHA-256 but not provenance, because the checksum comes from the same release. To check provenance yourself:
+
+```sh
+gh attestation verify pigeon-desktop-macos-arm64.zip --repo moneytosms/pigeon
+```
+
+macOS executables are signed with a Developer ID and the hardened runtime, and both macOS packages are notarized, **only when these repository secrets exist** (Settings → Secrets and variables → Actions). Without them the release builds unsigned, as before, and the job log says signing was skipped:
+
+| Secret | What it holds |
+| --- | --- |
+| `APPLE_CERTIFICATE_P12_BASE64` | A *Developer ID Application* certificate and its private key, exported as `.p12` and base64-encoded |
+| `APPLE_CERTIFICATE_PASSWORD` | The password chosen when exporting that `.p12` |
+| `APPLE_SIGNING_IDENTITY` | The certificate's name, for example `Developer ID Application: Your Name (TEAMID)` |
+| `APPLE_ID` | The Apple ID email used for notarization (optional; skip all three to sign without notarizing) |
+| `APPLE_TEAM_ID` | The 10-character team ID |
+| `APPLE_APP_PASSWORD` | An app-specific password for that Apple ID |
+
+The certificate needs a paid Apple Developer Program membership. Signing covers the two Mach-O executables; the `Pigeon.app` wrapper that `build-distribution.py` writes is not bundle-signed yet. Linux packages have no platform signature; rely on the attestation and SHA-256. State the signing status in each release's changelog entry.
