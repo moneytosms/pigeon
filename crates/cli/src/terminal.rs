@@ -18,6 +18,24 @@ use std::{
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+const HELP: &[&str] = &[
+    "Keys",
+    "  Enter Send   Shift+Enter or Ctrl+J New line   PgUp/PgDn Scroll   Esc Back",
+    "  F1 Help   F2 Your name   F3 Join with a link   F4 Switch room",
+    "  F5 Ask a teammate's pigeon (or type @ in an empty message)",
+    "  F6 Requests for you   F7 Join requests   F8 Trust   F9 New invite",
+    "  F10 Pause or resume automatic replies",
+    "Commands (type them, then Enter)",
+    "  /help /name /join /rooms /ask /inbox /pending /trust /invite /pause /quit",
+    "  Start with // to send a message that begins with /.",
+    "Leaving",
+    "  Ctrl+C or /quit closes the TUI. Your daemon keeps running; stop it with pigeon daemon stop.",
+    "Your pigeon",
+    "  Bind a project first: pigeon bind --room ROOM --provider ID --project PATH",
+    "  F6 then Ctrl+G prepares a private draft. Edit it, then Ctrl+S publishes or Ctrl+D declines.",
+    "More help: pigeon --help, or moneytosms.github.io/pigeon/guide/",
+];
+
 struct Screen;
 impl Drop for Screen {
     fn drop(&mut self) {
@@ -106,8 +124,10 @@ enum Mode {
 impl Mode {
     fn hint(self) -> &'static str {
         match self {
-            Self::Chat => "F1 Help   @ Ask   F3 Join   F4 Rooms   F6 Inbox   Ctrl+C Quit",
-            Self::Help => "Esc Back",
+            Self::Chat => {
+                "F1 Help   /help Commands   @ Ask   F3 Join   F4 Rooms   F9 Invite   Ctrl+C Quit"
+            }
+            Self::Help => "Esc Back   PgUp/PgDn Scroll",
             Self::Name => "Your name · Enter to save · Esc Cancel",
             Self::Join => "Paste invite · Enter to join · Esc Cancel",
             Self::Rooms => "Rooms · ↑ ↓ move · Enter to open",
@@ -131,6 +151,7 @@ struct View {
     selected: usize,
     scroll: usize,
     draft: String,
+    pasted: bool,
     now: u64,
     edit: String,
     notice: String,
@@ -148,6 +169,7 @@ impl View {
             selected: 0,
             scroll: 0,
             draft: String::new(),
+            pasted: false,
             now: 0,
             edit: String::new(),
             notice: String::new(),
@@ -168,13 +190,46 @@ impl View {
         self.reset(Mode::Chat);
         self.room = room;
         self.draft.clear();
+        self.pasted = false;
         self.rows.clear();
         self.roster = Value::Null;
         self.target = None;
     }
+    fn empty_hint(&self) -> &'static [&'static str] {
+        let alone = self.roster["members"]
+            .as_array()
+            .is_none_or(|m| m.len() <= 1);
+        if self.room == "local" {
+            &[
+                "This is your Local room. What you write here stays on this device.",
+                "Press F9 to create a shared room and an invite, or F3 to join with a link.",
+                "Press F1 or type /help for every key and command.",
+            ]
+        } else if self.roster["state"] == "pending" {
+            &["Waiting for the host to approve you. Keep Pigeon running."]
+        } else if self.roster["owner"] == true && alone {
+            &[
+                "No messages yet, and you're the only member.",
+                "Press F9 for a one-use invite. Share it privately, then approve them with F7.",
+            ]
+        } else {
+            &["No messages yet. Type below and press Enter to send."]
+        }
+    }
+    fn empty_list(&self) -> &'static str {
+        match self.mode {
+            Mode::Mention => "No teammates to ask here yet. Press Esc, then F9 to invite someone.",
+            Mode::Pending => "No one is waiting to join this room.",
+            Mode::Inbox => "No requests waiting for you in this room.",
+            Mode::Trust => "No teammates in this room yet.",
+            _ => "Nothing here yet.",
+        }
+    }
     fn header(&self) -> String {
         let name = plain(&self.roster, "name");
-        let room = if name.is_empty() {
+        let room = if self.room == "local" {
+            "Local".to_owned()
+        } else if name.is_empty() {
             clean(&self.room)
         } else {
             name
@@ -298,6 +353,45 @@ impl View {
         }
         Ok(())
     }
+    /// Typed slash commands only navigate. They never send, approve, decline
+    /// or trust, and a draft that holds pasted text is always sent as text.
+    fn slash(&mut self) -> Result<Option<bool>, String> {
+        if self.mode != Mode::Chat || self.pasted || !self.draft.starts_with('/') {
+            return Ok(None);
+        }
+        if let Some(text) = self.draft.strip_prefix("//") {
+            self.draft = format!("/{text}");
+            return Ok(None);
+        }
+        let word = self.draft[1..].trim().to_ascii_lowercase();
+        let mode = match word.as_str() {
+            "quit" | "exit" | "q" => return Ok(Some(false)),
+            "help" | "?" | "keys" => Mode::Help,
+            "name" => Mode::Name,
+            "join" => Mode::Join,
+            "rooms" | "room" | "switch" => Mode::Rooms,
+            "ask" => Mode::Mention,
+            "inbox" | "requests" => Mode::Inbox,
+            "pending" | "approve" => Mode::Pending,
+            "trust" => Mode::Trust,
+            "invite" => Mode::Link,
+            "pause" => Mode::Pause,
+            _ => {
+                self.notice = format!(
+                    "Unknown command {}. Type /help, or start with // to send text that begins with /",
+                    clip(
+                        &clean(self.draft.split_whitespace().next().unwrap_or("/")),
+                        24,
+                        false
+                    )
+                );
+                return Ok(Some(true));
+            }
+        };
+        self.draft.clear();
+        self.open(mode)?;
+        Ok(Some(true))
+    }
     fn chosen(&self) -> Result<&Value, String> {
         self.choices
             .get(self.selected)
@@ -330,6 +424,7 @@ impl View {
                 }
                 request(&req)?;
                 self.draft.clear();
+                self.pasted = false;
                 self.target = None;
                 self.scroll = 0;
             }
@@ -384,9 +479,19 @@ impl View {
             }
             _ => return Ok(()),
         };
+        let done = match (self.mode, accept) {
+            (Mode::Pending, true) => "Approved. They can read and write here now.",
+            (Mode::Pending, false) => "Declined.",
+            (Mode::Trust, true) => "Trusted. Your pigeon may answer them automatically.",
+            (Mode::Trust, false) => "Trust removed. You'll review their questions first.",
+            (Mode::Pause, true) => "Automatic replies paused everywhere. F10 then Ctrl+R resumes.",
+            (Mode::Pause, false) => "Automatic replies resumed.",
+            (_, true) => "Published to the room.",
+            (_, false) => "Declined.",
+        };
         request(&op)?;
         self.reset(Mode::Chat);
-        self.notice = "Saved".into();
+        self.notice = done.into();
         Ok(())
     }
     fn event(&mut self, event: Event) -> Result<bool, String> {
@@ -398,6 +503,9 @@ impl View {
                     self.append(&s.split_ascii_whitespace().collect::<String>());
                 } else {
                     self.append(&s.replace("\r\n", "\n"));
+                    if self.mode == Mode::Chat && !self.draft.is_empty() {
+                        self.pasted = true;
+                    }
                 }
                 return Ok(true);
             }
@@ -463,11 +571,17 @@ impl View {
             KeyCode::Char('j') if ctrl => self.append("\n"),
             KeyCode::Char(c) if !ctrl => self.append(&c.to_string()),
             KeyCode::Enter if key.modifiers.contains(KeyModifiers::SHIFT) => self.append("\n"),
-            KeyCode::Enter => self.submit()?,
+            KeyCode::Enter => match self.slash()? {
+                Some(keep_going) => return Ok(keep_going),
+                None => self.submit()?,
+            },
             KeyCode::Backspace => match self.mode {
                 Mode::Chat => {
                     if self.draft.pop().is_none() {
                         self.target = None;
+                    }
+                    if self.draft.is_empty() {
+                        self.pasted = false;
                     }
                 }
                 Mode::Name | Mode::Join | Mode::Review => {
@@ -516,6 +630,11 @@ impl View {
         let mut input = String::new();
         match self.mode {
             Mode::Chat => {
+                if self.rows.is_empty() {
+                    for hint in self.empty_hint() {
+                        wrap(&mut lines, hint, false);
+                    }
+                }
                 for row in &self.rows {
                     let state = request_state(row, &self.rows, self.now);
                     wrap(
@@ -530,15 +649,7 @@ impl View {
                 input.push_str(&clean(&self.draft));
             }
             Mode::Help => {
-                for hint in [
-                    "F2 Name    F3 Join by link    F4 Switch room",
-                    "F5 Ask a teammate    F6 Review private drafts",
-                    "F7 Approve a join    F8 Manage trust",
-                    "F9 New invite    F10 Pause all automatic replies",
-                    "Enter Send    Shift+Enter or Ctrl+J New line",
-                    "PgUp/PgDn Scroll    Esc Cancel    Ctrl+C Quit",
-                    "Use pigeon bind in a private terminal to map a provider and project.",
-                ] {
+                for hint in HELP {
                     wrap(&mut lines, hint, false);
                 }
             }
@@ -583,7 +694,7 @@ impl View {
                     ));
                 }
                 if self.choices.is_empty() {
-                    lines.push("Nothing here yet.".into());
+                    wrap(&mut lines, self.empty_list(), false);
                 }
             }
         }
@@ -715,6 +826,42 @@ mod tests {
         view.event(Event::Paste("https://exam\r\nple.test/#token\n".into()))
             .unwrap();
         assert_eq!(view.edit, "https://example.test/#token");
+    }
+    #[test]
+    fn typed_slash_commands_only_navigate() {
+        let mut v = View::new("local".into());
+        v.draft = "/help".into();
+        assert_eq!(v.slash(), Ok(Some(true)));
+        assert!(v.mode == Mode::Help && v.draft.is_empty());
+        v.reset(Mode::Chat);
+        v.draft = "/quit".into();
+        assert_eq!(v.slash(), Ok(Some(false)));
+        v.draft = "//shrug".into();
+        assert_eq!(v.slash(), Ok(None));
+        assert_eq!(v.draft, "/shrug");
+        v.draft = "/approve all".into();
+        assert_eq!(v.slash(), Ok(Some(true)));
+        assert!(v.notice.starts_with("Unknown command /approve") && v.draft == "/approve all");
+        // A pasted line is text, even when Enter follows.
+        v.draft.clear();
+        v.event(Event::Paste("/quit".into())).unwrap();
+        assert_eq!(v.slash(), Ok(None));
+        assert!(v.mode == Mode::Chat && v.draft == "/quit");
+        v.switch("other".into());
+        assert!(!v.pasted);
+    }
+    #[test]
+    fn empty_states_point_to_the_next_step() {
+        let mut v = View::new("local".into());
+        assert!(v.empty_hint()[1].contains("F9"));
+        v.room = "r".into();
+        v.roster = json!({"owner":true,"members":[{"id":"me"}],"state":"open"});
+        assert!(v.empty_hint()[1].contains("F9"));
+        v.roster = json!({"owner":false,"members":[{},{}],"state":"open"});
+        assert!(v.empty_hint()[0].contains("press Enter"));
+        v.mode = Mode::Pending;
+        assert_eq!(v.empty_list(), "No one is waiting to join this room.");
+        assert!(HELP.iter().any(|l| l.contains("daemon keeps running")));
     }
     #[test]
     fn sides_and_controls() {
