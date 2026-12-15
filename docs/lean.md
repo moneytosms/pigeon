@@ -87,6 +87,14 @@ pigeon send --room "$ROOM" "Ready to test"
 pigeon --json tail --room "$ROOM" --limit 20 --follow
 ```
 
+To use [your own relay](self-hosted-relay.md) before sending invites:
+
+```sh
+pigeon relay add https://relay.example.org
+pigeon relay only on                                  # default: no direct addresses
+pigeon --json relay
+```
+
 ```sh
 pigeon --json providers
 pigeon bind --room "$ROOM" --provider codex --project "$PWD"

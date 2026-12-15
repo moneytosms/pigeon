@@ -1,5 +1,5 @@
 use super::*;
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 fn peer(name: &str) -> State {
     State::initialize(Connection::open_in_memory().unwrap(), name).unwrap()
 }
@@ -286,4 +286,134 @@ fn targeted_questions_survive_busy_room_and_exclude_removed_senders() {
         json!({"op":"remove","room":room,"member":guest_id}),
     );
     assert_eq!(local(&mut host, query), json!([]));
+}
+
+#[test]
+fn owner_relays_travel_in_invites_and_joiners_follow_them() {
+    let (mut h, mut g) = (peer("Host"), peer("Guest"));
+    // Built-ins by default: the link has no relays field, as before.
+    let settings = local(&mut h, json!({"op":"relays"}));
+    assert_eq!(settings["custom"], false);
+    assert_eq!(settings["relay_only"], true);
+    assert_eq!(settings["active"].as_array().unwrap().len(), RELAYS.len());
+    let plain = local(&mut h, json!({"op":"invite","name":"Plain"}));
+    let parsed = Invite::parse(plain["link"].as_str().unwrap()).unwrap();
+    assert!(parsed.relays.is_none());
+
+    for url in [
+        "HTTPS://Relay.Example.org",
+        "https://backup.example.net:8443",
+    ] {
+        local(&mut h, json!({"op":"relays_set","add":url}));
+    }
+    let own = json!([
+        "https://relay.example.org/",
+        "https://backup.example.net:8443/"
+    ]);
+    assert_eq!(local(&mut h, json!({"op":"relays"}))["relays"], own);
+    // Home relay index 1 in the custom list, as the network loop would report.
+    let link = h.local(&json!({"op":"invite","name":"Custom"}), 1).unwrap();
+    let invite = Invite::parse(link["link"].as_str().unwrap()).unwrap();
+    assert_eq!(json!(invite.relays), own);
+    assert_eq!(invite.relay, 1);
+    // A stale index beyond the list falls back to the first relay.
+    let stale = h.local(&json!({"op":"invite","name":"Stale"}), 3).unwrap();
+    assert_eq!(
+        Invite::parse(stale["link"].as_str().unwrap())
+            .unwrap()
+            .relay,
+        0
+    );
+
+    local(&mut g, json!({"op":"join","link":link["link"]}));
+    local(&mut g, json!({"op":"join","link":plain["link"]}));
+    let mut rooms = g.remote_rooms().unwrap();
+    rooms.sort_by_key(|(id, ..)| id != &invite.room);
+    assert_eq!(
+        rooms[0].2,
+        vec![
+            "https://backup.example.net:8443/".to_string(),
+            "https://relay.example.org/".to_string()
+        ]
+    );
+    // The built-in room keeps rotating through the built-ins.
+    assert_eq!(rooms[1].2.len(), RELAYS.len());
+    assert!(rooms[1].2.iter().all(|u| RELAYS.contains(&u.as_str())));
+}
+
+#[test]
+fn relay_settings_reject_bad_input_and_persist() {
+    let dir = tempfile::tempdir().unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let p = dir.path().canonicalize().unwrap();
+    let mut h = State::open(&p, "Alice").unwrap();
+    for bad in [
+        json!({"op":"relays_set","add":"http://relay.example.org"}),
+        json!({"op":"relays_set","add":"https://user:pw@relay.example.org"}),
+        json!({"op":"relays_set","add":"https://relay.example.org/path"}),
+        json!({"op":"relays_set","add":"https://relay.example.org?x=1"}),
+        json!({"op":"relays_set","add":format!("https://{}.example.org", "a".repeat(60))}),
+        json!({"op":"relays_set","add":42}),
+        json!({"op":"relays_set","remove":"https://never.example.org"}),
+        json!({"op":"relays_set","relay_only":"no"}),
+        json!({"op":"relays_set"}),
+        json!({"op":"relays_set","add":"https://a.example.org","relay_only":false}),
+        json!({"op":"relays_set","relays":["https://a.example.org","https://a.example.org"]}),
+        json!({"op":"relays_set","relays":(0..5).map(|n| format!("https://r{n}.example.org")).collect::<Vec<_>>()}),
+    ] {
+        assert!(h.local(&bad, 0).is_err(), "{bad}");
+    }
+    for n in 0..MAX_RELAYS {
+        local(
+            &mut h,
+            json!({"op":"relays_set","add":format!("https://r{n}.example.org")}),
+        );
+    }
+    assert!(
+        h.local(
+            &json!({"op":"relays_set","add":"https://r9.example.org"}),
+            0
+        )
+        .is_err()
+    );
+    local(
+        &mut h,
+        json!({"op":"relays_set","remove":"https://r0.example.org/"}),
+    );
+    local(&mut h, json!({"op":"relays_set","relay_only":false}));
+    drop(h);
+    let mut h = State::open(&p, "Alice").unwrap();
+    let settings = local(&mut h, json!({"op":"relays"}));
+    assert_eq!(settings["relays"].as_array().unwrap().len(), MAX_RELAYS - 1);
+    assert_eq!(settings["relay_only"], false);
+    assert!(!h.relay_only().unwrap());
+    // Clearing the list returns to the built-ins.
+    let cleared = local(&mut h, json!({"op":"relays_set","relays":[]}));
+    assert_eq!(cleared["custom"], false);
+    assert_eq!(cleared["active"][0], RELAYS[0]);
+}
+
+#[test]
+fn old_room_database_gains_relay_column() {
+    let db = Connection::open_in_memory().unwrap();
+    // Schema as shipped before self-hosted relays.
+    db.execute_batch(
+        "CREATE TABLE rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,host TEXT NOT NULL,relay INTEGER NOT NULL,state TEXT NOT NULL,nonce TEXT,cursor INTEGER NOT NULL DEFAULT 0,seen INTEGER NOT NULL DEFAULT 0);",
+    )
+    .unwrap();
+    let host = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+    db.execute(
+        "INSERT INTO rooms(id,name,host,relay,state) VALUES(?,'Old',?,2,'open')",
+        params![&"ab".repeat(16), host],
+    )
+    .unwrap();
+    let mut s = State::initialize(db, "Ada").unwrap();
+    let rooms = s.remote_rooms().unwrap();
+    assert_eq!(rooms.len(), 1);
+    assert_eq!(rooms[0].2[0], RELAYS[2]);
+    assert_eq!(local(&mut s, json!({"op":"relays"}))["relays"], json!([]));
+    // Opening again is a no-op for the migration.
+    let db = std::mem::replace(&mut s.db, Connection::open_in_memory().unwrap());
+    assert!(State::initialize(db, "Ada").is_ok());
 }

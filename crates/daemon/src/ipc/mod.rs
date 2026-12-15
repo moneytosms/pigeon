@@ -40,7 +40,9 @@ static NAME: Mutex<String> = Mutex::new(String::new());
 /// replies. Never accept a message kind or a reply-to from the client.
 pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
     let name = NAME.lock().map_err(|_| "unavailable")?;
-    if name.is_empty() {
+    // Relay settings are device configuration, usable before choosing a name.
+    let settings = matches!(req["op"].as_str(), Some("relays" | "relays_set"));
+    if name.is_empty() && !settings {
         return if req["op"] == "rooms" {
             Ok(json!([]))
         } else {
@@ -48,11 +50,14 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
         };
     }
     let mut trusted = req.clone();
-    trusted["local_name"] = json!(&*name);
+    if !name.is_empty() {
+        trusted["local_name"] = json!(&*name);
+    }
     pigeon_rooms::request(home, &trusted).map_err(|_| {
         match req["op"].as_str() {
             Some("join") => "invalid_invite",
             Some("send") => "send_refused",
+            Some("relays_set") => "invalid_relay",
             _ => "room_unavailable",
         }
         .to_owned()
@@ -84,7 +89,10 @@ impl Server {
         self.db.lock().map_err(|_| "storage".into())
     }
     fn status(&self) -> Out<Value> {
-        Ok(json!({"pid":std::process::id(),"name":self.store()?.owner_name().map_err(storage)?}))
+        Ok(
+            json!({"pid":std::process::id(),"name":self.store()?.owner_name().map_err(storage)?,
+            "network":pigeon_rooms::network(&self.home)}),
+        )
     }
     fn dispatch(&self, req: &Value) -> Out<Value> {
         if self.stop.load(Ordering::SeqCst) {
@@ -155,7 +163,7 @@ impl Server {
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
             | "ask_settings" => crate::asks::owner_request(&self.home, req),
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
-            | "tail" => rooms(&self.home, req),
+            | "tail" | "relays" | "relays_set" => rooms(&self.home, req),
             _ => Err("unsupported".into()),
         }
     }

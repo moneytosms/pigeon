@@ -43,7 +43,7 @@ Open **one connection per request**. Send a UTF-8 JSON object and one LF byte. R
 {"ok":true,"data":{"room":"local","id":"1","author":"local","name":"Mina","at":1800000000,"mine":true,"kind":"human","text":"Can we ship?","delivered":true}}
 ```
 
-An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable` and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
+An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable`, `invalid_relay` and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
 
 ## Messages and rooms
 
@@ -51,17 +51,21 @@ Every request includes `op`. A question mark after a field below marks it option
 
 | Operation | Fields | Reply data |
 |---|---|---|
-| `status` | none | `{pid,name}`. Empty name means setup is needed for shared rooms. |
+| `status` | none | `{pid,name,network}`. Empty name means setup is needed for shared rooms. `network` is the `relays` reply once room storage is open, otherwise null. |
 | `profile` | `name?` | Read or set the display name; returns status. |
 | `stop` | none | `{stopping:true}`. The Rust client waits for socket retirement. |
 | `send` | `room?,text,target?` | Stored message. Only shared rooms allow a target member ID. |
 | `tail` | `room?,limit?` | Messages oldest first, default last 50. Use 1 to 100. |
 | `subscribe` | `room?` | Continuous events, described below. |
 | `rooms` | none | Shared room summaries. |
-| `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending}`; mine is the local device ID. |
+| `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending,relay,path}`; mine is the local device ID. |
 | `invite` | `room?,name?` | `{room,link}`. Omit room to create a room. Treat the link as private. |
 | `join` | `link` | `{room,state}`; pending until the host approves. |
 | `approve`, `decline`, `remove` | `room,member` | Host action: `{room,member,state}`. Use the member ID, not the display name. |
+| `relays` | none | `{relays,custom,active,relay_only,endpoint}`, described below. Works before a name is set. |
+| `relays_set` | exactly one of `add`, `remove`, `relays`, `relay_only` | Same as `relays`. `add`/`remove` take one URL, `relays` replaces the list (empty means built-ins), `relay_only` is a boolean. Errors with `invalid_relay`. |
+
+`relays` is the owner's own relay list (empty for the built-ins) and `active` the list the endpoint uses. Each URL is `https://` with a DNS name, an optional port and nothing else, at most 64 characters, four at most; input is lowercased and given a trailing slash. `relay_only` is the setting, on by default. `endpoint` is what is running now: `{running,relay_only,home_relay,direct_addresses}`; `direct_addresses` counts the addresses this device would offer peers and stays 0 in relay-only mode. In a room summary, `relay` is the relay in use (your home relay for rooms you host, the relay dialled for rooms you joined) or null, and `path` is `relay`, `direct` or `unknown`. Invites made with custom relays carry them; see [your own relay](self-hosted-relay.md).
 
 Omitting the room for a message selects `local`, a private notebook outside all peer outboxes. Notes persist in SQLite, with a 32 KiB body limit. Shared room messages have a 4096-byte limit and fewer than 16 newlines. IDs and authors are opaque strings; times are Unix seconds. Never supply `kind`, `reply_to`, `author`, `local_name`, `mine` or `delivered`. A shared message can carry `target` or `reply_to`; absent values may be null. A pigeon answer references the question ID via `reply_to`. Delivery means local persistence in the notebook or host acceptance in a shared room, **not** that someone read the message.
 

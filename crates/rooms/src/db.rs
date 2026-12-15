@@ -69,6 +69,7 @@ impl State {
         CREATE TABLE IF NOT EXISTS invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id),UNIQUE(room,reply_to));
         CREATE TABLE IF NOT EXISTS private_receipts(seq INTEGER PRIMARY KEY,recipient TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS by_room ON events(room,seq);
         CREATE INDEX IF NOT EXISTS by_ask_target ON events(
             room,json_extract(packet,'$.message.target'),json_extract(packet,'$.message.at'),seq
@@ -76,6 +77,16 @@ impl State {
             AND json_extract(packet,'$.message.kind')='human'
             AND json_extract(packet,'$.message.target') IS NOT NULL;
         ")?;
+        // Added with self-hosted relays: a joined room remembers the host's
+        // own relay list from its invite. NULL means the built-in relays.
+        let has_relays: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('rooms') WHERE name='relays')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_relays {
+            db.execute_batch("ALTER TABLE rooms ADD COLUMN relays TEXT")?;
+        }
         let mut seed = zeroize::Zeroizing::new([0u8; 32]);
         if let Some(bytes) = db
             .query_row("SELECT seed FROM identity WHERE id=1", [], |r| {
@@ -98,12 +109,134 @@ impl State {
         })
     }
 
-    pub fn remote_rooms(&self) -> Fallible<Vec<(String, String, u8)>> {
+    /// Each joined room with the relays to try for it, in order.
+    pub fn remote_rooms(&self) -> Fallible<Vec<(String, String, Vec<String>)>> {
         let mut st = self.db.prepare(
-            "SELECT id,host,relay FROM rooms WHERE host!=? AND state IN ('pending','open')",
+            "SELECT id,host,relay,relays FROM rooms WHERE host!=? AND state IN ('pending','open')",
         )?;
-        let rows = st.query_map([&self.me], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let rows = st.query_map([&self.me], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, u8>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, host, relay, relays) = row?;
+            // Stored from a validated invite; re-check rather than trust disk.
+            let custom: Option<Vec<String>> = match relays {
+                Some(raw) => match serde_json::from_str::<Vec<String>>(&raw) {
+                    Ok(list) if valid_relays(&list) => Some(list),
+                    _ => continue,
+                },
+                None => None,
+            };
+            out.push((id, host, relay_order(custom.as_deref(), relay)));
+        }
+        Ok(out)
+    }
+    /// The owner's own relays; empty means the built-in relays.
+    pub fn relays(&self) -> Fallible<Vec<String>> {
+        Self::stored_relays(&self.db)
+    }
+    fn stored_relays(db: &Connection) -> Fallible<Vec<String>> {
+        let raw: Option<String> = db
+            .query_row("SELECT value FROM settings WHERE key='relays'", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let list: Vec<String> = match raw {
+            Some(raw) => serde_json::from_str(&raw)?,
+            None => Vec::new(),
+        };
+        if !list.is_empty() && !valid_relays(&list) {
+            return Err("invalid stored relays".into());
+        }
+        Ok(list)
+    }
+    /// Relay-only is on unless the owner turned it off: rooms have never
+    /// published direct addresses, so upgrading must not start doing so.
+    pub fn relay_only(&self) -> Fallible<bool> {
+        let raw: Option<String> = self
+            .db
+            .query_row(
+                "SELECT value FROM settings WHERE key='relay_only'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(raw.as_deref() != Some("0"))
+    }
+    fn network_settings(&self) -> Fallible<Value> {
+        let relays = self.relays()?;
+        let active: Vec<String> = if relays.is_empty() {
+            RELAYS.iter().map(|s| s.to_string()).collect()
+        } else {
+            relays.clone()
+        };
+        Ok(
+            json!({"relays":relays,"custom":!relays.is_empty(),"active":active,"relay_only":self.relay_only()?}),
+        )
+    }
+    fn set_relays(&mut self, req: &Value) -> Fallible<Value> {
+        let keys = ["add", "remove", "relays", "relay_only"];
+        let given: Vec<&str> = keys.into_iter().filter(|k| req.get(*k).is_some()).collect();
+        if given.len() != 1 {
+            return Err("exactly one change".into());
+        }
+        let mut list = self.relays()?;
+        match given[0] {
+            "relay_only" => {
+                let on = req["relay_only"].as_bool().ok_or("relay_only")?;
+                self.db.execute(
+                    "INSERT OR REPLACE INTO settings(key,value) VALUES('relay_only',?)",
+                    [if on { "1" } else { "0" }],
+                )?;
+                return self.network_settings();
+            }
+            "add" => {
+                let url = req["add"]
+                    .as_str()
+                    .and_then(normalize_relay)
+                    .ok_or("invalid relay")?;
+                if list.contains(&url) {
+                    return Err("duplicate relay".into());
+                }
+                list.push(url);
+            }
+            "remove" => {
+                let url = req["remove"]
+                    .as_str()
+                    .and_then(normalize_relay)
+                    .ok_or("invalid relay")?;
+                let before = list.len();
+                list.retain(|u| u != &url);
+                if list.len() == before {
+                    return Err("unknown relay".into());
+                }
+            }
+            _ => {
+                let items = req["relays"].as_array().ok_or("relays")?;
+                if items.len() > MAX_RELAYS {
+                    return Err("too many relays".into());
+                }
+                list = items
+                    .iter()
+                    .map(|v| v.as_str().and_then(normalize_relay))
+                    .collect::<Option<_>>()
+                    .ok_or("invalid relay")?;
+            }
+        }
+        if !list.is_empty() && !valid_relays(&list) {
+            return Err("invalid relays".into());
+        }
+        self.db.execute(
+            "INSERT OR REPLACE INTO settings(key,value) VALUES('relays',?)",
+            [serde_json::to_string(&list)?],
+        )?;
+        self.network_settings()
     }
     pub fn sync_request(&self, room: &str) -> Fallible<Request> {
         let (nonce, after): (Option<String>, u64) = self.db.query_row(
@@ -475,6 +608,8 @@ impl State {
                 Ok(json!(rows))
             }
             "members" => self.summary(room),
+            "relays" => self.network_settings(),
+            "relays_set" => self.set_relays(req),
             "invite" => {
                 let tx = self.db.transaction()?;
                 let id = if room == "local" {
@@ -501,6 +636,12 @@ impl State {
                     room.to_owned()
                 };
                 let nonce = hex(&random::<32>()?);
+                let own = Self::stored_relays(&tx)?;
+                let relays = (!own.is_empty()).then_some(own);
+                // The index names the current home relay in whichever list
+                // the invite carries; it may lag a settings change by a tick.
+                let len = relays.as_ref().map_or(RELAYS.len(), Vec::len);
+                let relay = if usize::from(relay) < len { relay } else { 0 };
                 tx.execute(
                     "INSERT OR REPLACE INTO invites(room,proof) VALUES(?,?)",
                     params![id, &Sha256::digest(nonce.as_bytes())[..]],
@@ -511,6 +652,7 @@ impl State {
                     host: self.me.clone(),
                     nonce,
                     relay,
+                    relays,
                 }
                 .link();
                 Ok(json!({"room":id,"id":id,"link":link}))
@@ -522,7 +664,12 @@ impl State {
                     return Err("self join".into());
                 }
                 let id = &invite.room;
-                self.db.execute("INSERT INTO rooms(id,name,host,relay,state,nonce,seen) VALUES(?,'Joining…',?,?,'pending',?,?)",params![id,invite.host,invite.relay,invite.nonce,now()])?;
+                let relays = invite
+                    .relays
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()?;
+                self.db.execute("INSERT INTO rooms(id,name,host,relay,state,nonce,seen,relays) VALUES(?,'Joining…',?,?,'pending',?,?,?)",params![id,invite.host,invite.relay,invite.nonce,now(),relays])?;
                 Ok(json!({"room":id,"id":id,"state":"pending"}))
             }
             "approve" | "decline" | "remove" => {
