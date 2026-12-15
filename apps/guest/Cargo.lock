@@ -2056,7 +2056,7 @@ name = "pigeon-room-wire"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek 3.0.0",
  "pigeon-core",
  "serde",
  "serde_json",
