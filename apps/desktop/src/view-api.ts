@@ -13,6 +13,8 @@ export type Room = {
   owner: boolean;
   mine?: string;
   state: "open" | "pending" | "declined" | "offline" | "removed";
+  /** Host away, but members still reach each other on a live signed roster. */
+  direct?: boolean;
   members: Person[];
   pending: Person[];
 };

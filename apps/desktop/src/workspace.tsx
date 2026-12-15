@@ -69,7 +69,7 @@ function Sheet({
   );
 }
 
-function note(state: Room["state"]) {
+function note({ state, direct }: Pick<Room, "state" | "direct">) {
   switch (state) {
     case "pending":
       return "Waiting for the host to approve you. Keep this window open.";
@@ -78,7 +78,9 @@ function note(state: Room["state"]) {
     case "removed":
       return "You’re no longer a member of this room.";
     case "offline":
-      return "Host offline. Pigeon will retry when they reconnect.";
+      return direct
+        ? "Host offline. Messages go straight to teammates who are online."
+        : "Host offline. Pigeon will retry when they reconnect.";
     default:
       return "";
   }
@@ -427,9 +429,9 @@ export function Workspace({ api }: { api: API }) {
         ) : (
           <>
             {local && controls}
-            {note(room.state) && (
+            {note(room) && (
               <p className="state" role="status">
-                {note(room.state)}
+                {note(room)}
               </p>
             )}
             {room.owner && room.pending.length > 0 && (

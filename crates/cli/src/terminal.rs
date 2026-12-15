@@ -183,6 +183,9 @@ impl View {
         let state = plain(&self.roster, "state");
         if !state.is_empty() && state != "open" {
             title.push_str(&format!(" · {state}"));
+            if self.roster["direct"] == true {
+                title.push_str(" · direct to members");
+            }
         }
         let n = self.roster["pending"].as_array().map_or(0, Vec::len);
         if n > 0 {
@@ -707,6 +710,14 @@ mod tests {
     fn distinguish_asks_from_plain_messages_and_unwrap_invites() {
         let mut view = View::new("room".into());
         view.roster = json!({"name":"Sprint","state":"open","mine":"x","members":[{"id":"y","name":"Ash"}],"pending":[{}]});
+        assert_eq!(view.header(), "Pigeon · Sprint · F7 Join requests: 1");
+        view.roster["state"] = json!("offline");
+        view.roster["direct"] = json!(true);
+        assert_eq!(
+            view.header(),
+            "Pigeon · Sprint · offline · direct to members · F7 Join requests: 1"
+        );
+        view.roster["state"] = json!("open");
         assert_eq!(view.header(), "Pigeon · Sprint · F7 Join requests: 1");
         assert_eq!(view.recipient(&json!({"target":"x"})), " · @you");
         assert_eq!(view.recipient(&json!({"target":"y"})), " · @Ash");
