@@ -35,6 +35,10 @@ try {
     window.__TAURI_INTERNALS__ = {
       async invoke(cmd, { request: q }) {
         if (cmd === "workspace") {
+          // Like the shell's allowlist in front of a daemon without the newer
+          // room features: their capability probes are refused up front.
+          if (["channels", "pins", "room_extend", "ask_clear"].includes(q.op) || "reply_to" in q || "expires" in q)
+            throw "invalid_request";
           switch (q.op) {
             case "status": return { name: "Me" };
             case "ask_inbox": return window.askReviews.length ? [] : [{

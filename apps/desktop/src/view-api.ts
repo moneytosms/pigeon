@@ -12,7 +12,17 @@ export type Room = {
   name: string;
   owner: boolean;
   mine?: string;
-  state: "open" | "pending" | "declined" | "offline" | "removed";
+  state:
+    | "open"
+    | "pending"
+    | "declined"
+    | "offline"
+    | "removed"
+    | "leaving"
+    | "left"
+    | "ended";
+  // Unix seconds of a scheduled end, null for none; absent on older daemons.
+  ends?: number | null;
   members: Person[];
   pending: Person[];
 };
@@ -26,6 +36,8 @@ export type Message = {
   kind: "human" | "pigeon" | "ask_status";
   reply_to?: string;
   target?: string;
+  // The resolved channel ID on daemons with channels.
+  channel?: string;
   mine: boolean;
   delivered: boolean;
 };
@@ -66,6 +78,8 @@ export type Settings = {
   provider: string;
   project: string;
   paused: boolean;
+  // This room's own pause, on daemons with per-room pause.
+  room_paused?: boolean;
   trusted: string[];
 };
 export type Request = { op: string; [key: string]: string | boolean | number };

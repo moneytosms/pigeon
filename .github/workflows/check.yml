@@ -96,6 +96,8 @@ jobs:
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/relay-ui.mjs
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/relay-e2e.mjs
           PIGEON_TEST_TLS=1 CHROMIUM="$CHROMIUM" node apps/desktop/tests/teammate-agent-e2e.mjs
+          # Newer room controls against a fixture daemon that offers every operation.
+          node apps/desktop/tests/room-features.mjs
 
       - name: Upload narrow and wide chat verification
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CirclePlus,
   Copy,
+  EllipsisVertical,
   Hash,
   Link,
   LockKeyhole,
@@ -16,6 +17,18 @@ import {
 import { Carrier } from "./carrier.tsx";
 import { ChatHistory, WriteMessage } from "./room-view.tsx";
 import { Agents, MyPigeon, RequestReview } from "./agent-view.tsx";
+import { errorCode } from "./capabilities.ts";
+import { useCapabilities } from "./use-capabilities.ts";
+import { currentChannel, type ChannelList as Channels } from "./channels.ts";
+import { ChannelHeader, ChannelList } from "./channel-list.tsx";
+import { ChannelManager, PinList, TopicForm } from "./channel-sheets.tsx";
+import { messageExtras } from "./message-extras.tsx";
+import { RoomSettings } from "./room-settings.tsx";
+import { JoinWaiting } from "./join-wait.tsx";
+import { InviteDetails, inviteFrom, type Invite } from "./invite-details.tsx";
+import { inviteFacts } from "./fingerprint.ts";
+import { END_PRESETS, endLine, endPreset, type EndPreset } from "./lifetime.ts";
+import type { ReplyChip } from "./reply.ts";
 import {
   initials,
   type API,
@@ -24,6 +37,7 @@ import {
   type Room,
 } from "./view-api.ts";
 import "./workspace.css";
+import "./rooms.css";
 
 type Panel =
   | "New room"
@@ -33,13 +47,19 @@ type Panel =
   | "Room members"
   | "Your pigeon"
   | "Rooms"
-  | "Requests";
+  | "Requests"
+  | "Room settings"
+  | "Channels"
+  | "Pinned messages"
+  | "Channel topic";
 type WorkspaceState = {
   name: string;
   rooms: Room[];
   rows: Message[];
   inbox: Inbox[];
   room: string;
+  // The room's channel list, on daemons with channels.
+  channels?: Channels;
 };
 
 function Sheet({
@@ -71,14 +91,18 @@ function Sheet({
 
 function note(state: Room["state"]) {
   switch (state) {
-    case "pending":
-      return "Waiting for the host to approve you. Keep this window open.";
     case "declined":
       return "The host declined this profile’s request to join.";
     case "removed":
       return "You’re no longer a member of this room.";
     case "offline":
       return "Host offline. Pigeon will retry when they reconnect.";
+    case "leaving":
+      return "Leaving. Telling the host, then this room is removed from this device.";
+    case "left":
+      return "You left this room. Its messages were deleted from this device.";
+    case "ended":
+      return "This room has ended. Its messages were deleted from this device.";
     default:
       return "";
   }
@@ -90,13 +114,20 @@ export function Workspace({ api }: { api: API }) {
   const [roomId, select] = useState("");
   const [panel, open] = useState<Panel>();
   const [input, type] = useState("");
-  const [invite, reveal] = useState("");
+  const [invite, reveal] = useState<Invite>();
   const [copied, mark] = useState(false);
   const [busy, pending] = useState(false);
   const [error, warn] = useState("");
   const [agents, solo] = useState(false);
   const [revision, tick] = useState(0);
   const refresh = () => tick((x) => x + 1);
+  const [channelId, pickChannel] = useState("");
+  const [reply, setReply] = useState<ReplyChip>();
+  const [ends, setEnds] = useState<EndPreset>("none");
+  const [manageAdd, setManageAdd] = useState(false);
+  // Host keys from invite links pasted here, to show while waiting.
+  const [hosts, setHosts] = useState<Record<string, string>>({});
+  const caps = useCapabilities(api, !offline && !!data?.name);
   useEffect(() => {
     let live = true,
       timer = 0;
@@ -116,14 +147,26 @@ export function Workspace({ api }: { api: API }) {
             members: [{ name: current, id: "self", mine: true, online: true }],
           });
         const active = rooms.find((r) => r.id === roomId) ?? rooms[0];
-        const [rows, inbox] = await Promise.all([
-          current && (active.state === "open" || active.state === "offline")
-            ? api<Message[]>({ op: "tail", room: active.id, limit: 100 })
+        const readable = active.state === "open" || active.state === "offline";
+        const filtered = caps.channels && active.id !== "local" && readable;
+        const tail = { op: "tail", room: active.id, limit: 100 };
+        const [rows, inbox, list] = await Promise.all([
+          current && readable
+            ? filtered
+              ? api<Message[]>({ ...tail, channel: channelId || active.id }).catch(() => {
+                  // A channel this daemon no longer knows: show #general next time.
+                  pickChannel("");
+                  return api<Message[]>(tail);
+                })
+              : api<Message[]>(tail)
             : [],
           current ? api<Inbox[]>({ op: "ask_inbox" }) : [],
+          filtered
+            ? api<Channels>({ op: "channels", room: active.id }).catch(() => undefined)
+            : undefined,
         ]);
         if (!live) return;
-        set({ name: current, rooms, room: active.id, rows, inbox });
+        set({ name: current, rooms, room: active.id, rows, inbox, channels: list });
         connectionLost(false);
       } catch {
         if (live) connectionLost(true);
@@ -136,29 +179,42 @@ export function Workspace({ api }: { api: API }) {
       live = false;
       clearTimeout(timer);
     };
-  }, [roomId, api, revision]);
+  }, [roomId, api, revision, channelId, caps.channels]);
   function show(next?: Panel) {
     warn("");
     type(next === "Your profile" ? (data?.name ?? "") : "");
     mark(false);
-    reveal("");
+    reveal(undefined);
+    setEnds("none");
     open(next);
   }
   function go(id: string) {
     select(id);
+    pickChannel("");
+    setReply(undefined);
+    solo(false);
+    show();
+  }
+  function goChannel(id: string) {
+    pickChannel(id);
+    setReply(undefined);
     solo(false);
     show();
   }
   const room = data?.rooms.find((r) => r.id === data.room);
-  async function run(action: () => Promise<void>, reason: string) {
+  const channel = room && currentChannel(data?.channels, channelId, room.id);
+  async function run(
+    action: () => Promise<void>,
+    reason: string | ((code: string) => string),
+  ) {
     if (busy) return;
     pending(true);
     warn("");
     try {
       await action();
       refresh();
-    } catch {
-      warn(reason);
+    } catch (e) {
+      warn(typeof reason === "string" ? reason : reason(errorCode(e)));
     } finally {
       pending(false);
     }
@@ -172,23 +228,43 @@ export function Workspace({ api }: { api: API }) {
   }
   async function create(existing = false) {
     await run(async () => {
-      const res = await api<{ id: string; link: string }>(
+      const res = await api<{ id: string; link: string; expires_at?: number }>(
         existing
           ? { op: "invite", room: room!.id }
-          : { op: "invite", name: input.trim() },
+          : {
+              op: "invite",
+              name: input.trim(),
+              ...(caps.lifetime && ends !== "none" ? { ends } : {}),
+            },
       );
       select(res.id);
+      pickChannel("");
+      setReply(undefined);
       solo(false);
       show("Share invite");
-      reveal(res.link);
+      reveal(inviteFrom(res.id, res));
     }, "Couldn’t create an invite. Check your name and connection, then try again.");
   }
   function join() {
     if (!input.trim()) return;
-    void run(async () => {
-      const res = await api<{ id: string }>({ op: "join", link: input.trim() });
-      go(res.id);
-    }, "Couldn’t join. Check the full link, ask for a fresh one and make sure the host is online.");
+    const facts = inviteFacts(input);
+    // Same five minutes of grace the daemon allows for clock drift.
+    if (facts?.expires && facts.expires + 300 < Date.now() / 1000) {
+      warn("This invite has expired. Ask the host for a new link.");
+      return;
+    }
+    void run(
+      async () => {
+        const res = await api<{ id: string }>({ op: "join", link: input.trim() });
+        if (facts && facts.room === res.id)
+          setHosts((h) => ({ ...h, [res.id]: facts.host }));
+        go(res.id);
+      },
+      (code) =>
+        code === "invite_expired"
+          ? "This invite has expired. Ask the host for a new link."
+          : "Couldn’t join. Check the full link, ask for a fresh one and make sure the host is online.",
+    );
   }
   function decide(op: "approve" | "decline" | "remove", member: string) {
     void run(async () => {
@@ -258,6 +334,34 @@ export function Workspace({ api }: { api: API }) {
     ["checking", "running", "review", "publishing"].includes(q.status),
   );
   const here = asks.filter((q) => q.room === room.id);
+  const readable = room.state === "open" || room.state === "offline";
+  const channels = !agents && !local && readable ? data.channels : undefined;
+  const ending = endLine(room.ends, Date.now() / 1000);
+  const extras = messageExtras({
+    rows: data.rows,
+    room: room.id,
+    channel: channels && channel,
+    replies: caps.replies,
+    owner: room.owner,
+    topics: caps.topics && !!channels,
+    onReply: setReply,
+    onPin: (message, pin) =>
+      void run(async () => {
+        await api({
+          op: pin ? "pin" : "unpin",
+          room: room.id,
+          channel: channel?.id ?? room.id,
+          message,
+        });
+      }, "Couldn’t change the pin. Only messages the host accepted can be pinned."),
+  });
+  function leavePending() {
+    if (!room || !confirm("Cancel your request to join this room?")) return;
+    const id = room.id;
+    void run(async () => {
+      await api({ op: "room_leave", room: id });
+    }, "Couldn’t cancel the request. Try again.");
+  }
   const nav = (
     <>
       <div className="brand">
@@ -301,6 +405,18 @@ export function Workspace({ api }: { api: API }) {
           </button>
         ))}
       </nav>
+      {channels && (
+        <ChannelList
+          list={channels}
+          current={channel}
+          owner={room.owner}
+          pick={goChannel}
+          manage={(add) => {
+            show("Channels");
+            setManageAdd(add);
+          }}
+        />
+      )}
       <button onClick={() => show("Join a room")}>
         <Link />
         Join a room
@@ -388,6 +504,7 @@ export function Workspace({ api }: { api: API }) {
             <>
               <Hash />
               <h1 dir="auto">{room.name}</h1>
+              {ending && <small className="ends">{ending}</small>}
               {!local && room.state === "open" && (
                 <>
                   {room.owner && (
@@ -412,6 +529,15 @@ export function Workspace({ api }: { api: API }) {
                   </button>
                 </>
               )}
+              {!local && readable && (caps.lifetime || caps.roomPause) && (
+                <button
+                  aria-label="Room settings"
+                  title="Room settings"
+                  onClick={() => show("Room settings")}
+                >
+                  <EllipsisVertical />
+                </button>
+              )}
             </>
           )}
         </header>
@@ -427,10 +553,26 @@ export function Workspace({ api }: { api: API }) {
         ) : (
           <>
             {local && controls}
+            {room.state === "pending" && (
+              <JoinWaiting
+                room={room}
+                host={hosts[room.id]}
+                cancel={caps.lifetime ? leavePending : undefined}
+              />
+            )}
             {note(room.state) && (
               <p className="state" role="status">
                 {note(room.state)}
               </p>
+            )}
+            {channels && channel && (
+              <ChannelHeader
+                channel={channel}
+                owner={room.owner}
+                topics={caps.topics}
+                showPins={() => show("Pinned messages")}
+                editTopic={() => show("Channel topic")}
+              />
             )}
             {room.owner && room.pending.length > 0 && (
               <div className="queue">
@@ -461,18 +603,30 @@ export function Workspace({ api }: { api: API }) {
             )}
             {here.length > 0 && <div className="queue">{here.map(review)}</div>}
             {(room.state === "open" || room.state === "offline") && (
-              <ChatHistory key={"messages" + room.id} rows={data.rows} />
+              <ChatHistory
+                key={"messages" + room.id + channelId}
+                rows={data.rows}
+                above={extras.above}
+                tools={extras.tools}
+              />
             )}
-            {(room.state === "open" || room.state === "offline") &&
-              !offline && (
-                <WriteMessage
-                  key={"composer" + room.id}
-                  api={api}
-                  room={room.id}
-                  members={room.members}
-                  sent={refresh}
-                />
-              )}
+            {readable && !offline && channels && channel?.archived && (
+              <p className="state" role="status">
+                #{channel.name} is archived. You can read it, but no one can post.
+              </p>
+            )}
+            {readable && !offline && !(channels && channel?.archived) && (
+              <WriteMessage
+                key={"composer" + room.id + channelId}
+                api={api}
+                room={room.id}
+                members={room.members}
+                sent={refresh}
+                channel={channels && channel ? channel.id : undefined}
+                reply={reply}
+                clearReply={() => setReply(undefined)}
+              />
+            )}
           </>
         )}
       </main>
@@ -486,6 +640,41 @@ export function Workspace({ api }: { api: API }) {
           {panel === "Your profile" && nameForm}
           {panel === "Your pigeon" && (
             <MyPigeon key={room.id} api={api} room={room} />
+          )}
+          {panel === "Room settings" && (
+            <RoomSettings
+              key={room.id}
+              api={api}
+              room={room}
+              caps={caps}
+              done={refresh}
+              closed={() => show()}
+            />
+          )}
+          {panel === "Channels" && channels && (
+            <ChannelManager api={api} list={channels} adding={manageAdd} done={refresh} />
+          )}
+          {panel === "Pinned messages" && channels && channel && (
+            <PinList
+              key={channel.id}
+              api={api}
+              room={room.id}
+              channel={channel}
+              owner={room.owner}
+              done={refresh}
+            />
+          )}
+          {panel === "Channel topic" && channels && channel && (
+            <TopicForm
+              key={channel.id}
+              api={api}
+              room={room.id}
+              channel={channel}
+              done={() => {
+                refresh();
+                show();
+              }}
+            />
           )}
           {panel === "Requests" &&
             (asks.length ? asks.map(review) : <p>No pending requests.</p>)}
@@ -508,6 +697,18 @@ export function Workspace({ api }: { api: API }) {
                   maxLength={panel === "Join a room" ? 4096 : 64}
                 />
               </label>
+              {panel === "New room" && caps.lifetime && (
+                <label>
+                  Room ends
+                  <select value={ends} onChange={(e) => setEnds(endPreset(e.target.value))}>
+                    {END_PRESETS.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.value === "none" ? "No end (you end it)" : "After " + p.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button className="primary" disabled={busy || !input.trim()}>
                 {panel === "Join a room"
                   ? "Request to join"
@@ -515,24 +716,35 @@ export function Workspace({ api }: { api: API }) {
               </button>
             </form>
           )}
-          {panel === "Share invite" && (
+          {panel === "Share invite" && invite && (
             <>
               <label>
                 Invite link
                 <input
                   readOnly
-                  value={invite}
+                  value={invite.link}
                   onFocus={(e) => e.currentTarget.select()}
                 />
               </label>
               <p>
                 Send this privately. You’ll approve the person who opens it.
               </p>
+              <InviteDetails
+                key={invite.room}
+                api={api}
+                invite={invite}
+                choose={caps.inviteExpiry}
+                me={data.rooms.find((r) => r.mine)?.mine}
+                replaced={(next) => {
+                  reveal(next);
+                  mark(false);
+                }}
+              />
               <button
                 className="primary"
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(invite);
+                    await navigator.clipboard.writeText(invite.link);
                     mark(true);
                   } catch {
                     warn("Select the invite above and copy it manually.");
