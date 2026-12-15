@@ -745,10 +745,11 @@ impl State {
                     params![room, self.me],
                     |r| r.get(0),
                 )?;
-                let current = current.ok_or("room has no scheduled end")?;
-                let ends = by.map(|d| current.saturating_add(d));
+                // A room with no end gets one counted from now; otherwise the
+                // preset extends the current end.
+                let ends = by.map(|d| current.unwrap_or_else(now).saturating_add(d));
                 self.db.execute(
-                    "UPDATE rooms SET ends=? WHERE id=? AND host=? AND state='open' AND ends=?",
+                    "UPDATE rooms SET ends=? WHERE id=? AND host=? AND state='open' AND ends IS ?",
                     params![ends, room, self.me, current],
                 )?;
                 self.summary(room)

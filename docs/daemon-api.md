@@ -63,7 +63,7 @@ Every request includes `op`. A question mark after a field below marks it option
 | `join` | `link` | `{room,state}`; pending until the host approves. |
 | `approve`, `decline`, `remove` | `room,member` | Host action: `{room,member,state}`. Use the member ID, not the display name. |
 | `room_rename` | `room,name` | Host action: rename for every member. Returns the summary. |
-| `room_extend` | `room,ends` | Host action, before the end passes: move a scheduled end later by `24h`, `48h` or `7d`, or remove it with `none`. Returns the summary. |
+| `room_extend` | `room,ends` | Host action, before the end passes: move a scheduled end later by `24h`, `48h` or `7d` (a room with no end gets one counted from now), or remove it with `none`. Returns the summary. |
 | `room_end` | `room` | Host action: end the room now. Final. Returns the summary with state `ended`. |
 | `room_leave` | `room` | Member action: delete this device's copy and tell the host. Returns the summary with state `leaving`, then `left`. |
 

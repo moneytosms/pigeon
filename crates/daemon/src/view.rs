@@ -16,7 +16,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         ],
         Some("sessions") => &["provider", "project"],
         Some("cancel") => &["request_id"],
-        Some("invite") => &["name", "room"],
+        Some("invite") => &["name", "room", "ends"],
+        Some("room_rename") => &["room", "name"],
+        Some("room_extend") => &["room", "ends"],
+        Some("room_end" | "room_leave") => &["room"],
         Some("join") => &["link"],
         Some("approve" | "decline" | "remove") => &["room", "member"],
         Some("ask_settings" | "ask_log") => &["room"],
@@ -56,9 +59,21 @@ mod tests {
             json!({"op":"profile","name":{"nested":true}}),
             json!({"op":"invite","relay":"https://example.org"}),
             json!({"op":"ask_trust","enabled":"true"}),
+            json!({"op":"room_end","room":"r","ends":"24h"}),
+            json!({"op":"room_leave","room":"r","name":"x"}),
+            json!({"op":"room_extend","room":"r","ends":7}),
         ] {
             assert!(!allowed(&request));
         }
         assert!(allowed(&json!({"op":"send","text":"Hello","room":"local"})));
+        for op in [
+            json!({"op":"invite","name":"Team","ends":"48h"}),
+            json!({"op":"room_rename","room":"r","name":"Release"}),
+            json!({"op":"room_extend","room":"r","ends":"7d"}),
+            json!({"op":"room_end","room":"r"}),
+            json!({"op":"room_leave","room":"r"}),
+        ] {
+            assert!(allowed(&op), "{op}");
+        }
     }
 }

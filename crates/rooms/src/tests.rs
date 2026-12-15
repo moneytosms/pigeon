@@ -327,9 +327,24 @@ fn lifetime_presets_rename_and_extend_reach_members() {
         local(&mut h, json!({"op":"members","room":open}))["ends"],
         Value::Null
     );
-    assert!(
-        h.local(&json!({"op":"room_extend","room":open,"ends":"24h"}), 0)
-            .is_err()
+    // A room created without an end can get one later, counted from now.
+    let clock = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    let before = clock();
+    let set = local(&mut h, json!({"op":"room_extend","room":open,"ends":"24h"}));
+    let set = set["ends"].as_u64().unwrap();
+    assert!(set >= before + 24 * 3600 && set <= clock() + 24 * 3600);
+    local(
+        &mut h,
+        json!({"op":"room_extend","room":open,"ends":"none"}),
+    );
+    assert_eq!(
+        local(&mut h, json!({"op":"members","room":open}))["ends"],
+        Value::Null
     );
     assert!(
         h.local(&json!({"op":"invite","room":open,"ends":"24h"}), 0)
