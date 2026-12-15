@@ -35,19 +35,19 @@ pnpm web                                  # your workspace in a local browser wi
 
 <section id="first-run"><h2>First run</h2>
 <ol><li>Open Pigeon (<code>pigeon-desktop</code>, <code>pigeon tui</code> or <code>pigeon web</code>). It starts a small background daemon for you.</li>
-<li>Choose the display name other people will see. From the terminal: <code>pigeon name Mira</code>.</li>
+<li>Choose the display name other people will see. The app asks the first time you open it, and the terminal asks the first time you share or join. You can change it later with <code>pigeon name Mira</code>.</li>
 <li>You start in the <strong>Local</strong> room. It’s just for you and stays on this machine, so it’s a safe place to try things.</li></ol>
 <p>Check the daemon any time with <code>pigeon daemon status</code>. Closing a window or the TUI leaves it running so your rooms stay online; <code>pigeon daemon stop</code> takes you offline.</p></section>
 
 <section id="rooms"><h2>Rooms</h2>
 <h3>Start a room and invite someone</h3>
-<ol><li>Create a room: <strong>Create a room</strong> in the window, <kbd>F9</kbd> in the TUI, or <code>pigeon invite --name Sprint</code>.</li>
-<li>Pigeon shows a one-use invite link. Send it privately to one person. Each link works once; make another with <strong>Invite</strong>, <kbd>F9</kbd> or <code>pigeon invite --room Sprint</code>.</li>
+<ol><li>Create a room: <strong>Create a room</strong> in the window, <kbd>F9</kbd> in the TUI, or <code>pigeon invite</code>. It’s called after you, like “Mira’s room”, unless you name it.</li>
+<li>Pigeon makes a one-use invite link, and the app copies it for you. Send it privately to one person. Each link works once; make another with <strong>Invite</strong>, <kbd>F9</kbd> or <code>pigeon invite --room "Mira's room"</code>.</li>
 <li>Keep your daemon online. You’re the host, so live messages pass through you.</li></ol>
 <h3>Join a room</h3>
-<p>Paste the link into <strong>Join a room</strong>, press <kbd>F3</kbd> in the TUI, or run <code>pigeon join "$LINK"</code>. Then wait for the host to approve you. Pasting into the app is better than the command line, where links can end up in shell history.</p>
+<p>Paste the link into <strong>Join a room</strong> and you ask to join straight away. In the TUI press <kbd>F3</kbd>; in a terminal run <code>pigeon join</code> and paste the link when asked, which keeps it out of shell history. It’s fine if the link got wrapped or quoted on the way. Then the host lets you in, and the terminal waits until they do.</p>
 <h3>Approve, decline and remove</h3>
-<p>Join requests appear at the top of the room, under <kbd>F7</kbd> in the TUI, and in <code>pigeon members --room Sprint</code>. Confirm who the person is another way before you approve, especially if two people share a name. Removing someone stops future access; it can’t erase copies they already received.</p>
+<p>Join requests appear at the top of the app, whichever room you’re in, under <kbd>F7</kbd> in the TUI, and in <code>pigeon rooms</code>. In a terminal, <code>pigeon approve</code> lets in the one person waiting, or name them: <code>pigeon approve Jo</code>. Confirm who the person is another way before you approve, especially if two people share a name. Removing someone stops future access; it can’t erase copies they already received.</p>
 <p>In the terminal, <code>--room</code> takes a room name, a full room ID or a unique start of one, so <code>--room Sprint</code> works when only one room has that name.</p></section>
 
 <section id="surfaces"><h2>Desktop, web and terminal</h2>
@@ -81,10 +81,10 @@ pnpm web                                  # your workspace in a local browser wi
 <tr><td><code>pigeon name NAME</code></td><td>Set your display name</td></tr>
 <tr><td><code>pigeon daemon start | status | stop</code></td><td>Manage the background daemon</td></tr>
 <tr><td><code>pigeon rooms</code></td><td>List your rooms</td></tr>
-<tr><td><code>pigeon invite --name NAME</code></td><td>Create a room and a one-use invite</td></tr>
-<tr><td><code>pigeon join LINK</code></td><td>Ask to join a room</td></tr>
+<tr><td><code>pigeon invite [--name NAME]</code></td><td>Create a room and a one-use invite</td></tr>
+<tr><td><code>pigeon join</code></td><td>Paste an invite and ask to join</td></tr>
 <tr><td><code>pigeon members --room ROOM</code></td><td>Members, join requests and member IDs</td></tr>
-<tr><td><code>pigeon approve --room ROOM MEMBER_ID</code></td><td>Let someone in (also <code>decline</code>, <code>remove</code>)</td></tr>
+<tr><td><code>pigeon approve [NAME]</code></td><td>Let someone in (also <code>decline</code>, <code>remove NAME</code>)</td></tr>
 <tr><td><code>pigeon send --room ROOM "text"</code></td><td>Send a message</td></tr>
 <tr><td><code>pigeon tail --room ROOM --follow</code></td><td>Read and follow a room</td></tr>
 <tr><td><code>pigeon providers</code></td><td>Check installed agents and sign-in</td></tr>
