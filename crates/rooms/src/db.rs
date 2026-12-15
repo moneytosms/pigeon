@@ -59,6 +59,24 @@ impl State {
     }
 
     pub fn initialize(db: Connection, name: &str) -> Fallible<Self> {
+        // Read cursors are private to this device. A database from before they
+        // existed starts with everything read rather than its whole history unread.
+        let had_reads = db
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reads'",
+                [],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        let had_rooms = db
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rooms'",
+                [],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
         db.execute_batch("
         PRAGMA trusted_schema=OFF;
         PRAGMA secure_delete=ON;
@@ -75,7 +93,14 @@ impl State {
         ) WHERE delivered=1 AND reply_to IS NULL
             AND json_extract(packet,'$.message.kind')='human'
             AND json_extract(packet,'$.message.target') IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS reads(room TEXT PRIMARY KEY,seq INTEGER NOT NULL);
         ")?;
+        if had_rooms && !had_reads {
+            db.execute(
+                "INSERT OR IGNORE INTO reads(room,seq) SELECT id,COALESCE((SELECT MAX(seq) FROM events WHERE room=rooms.id),0) FROM rooms",
+                [],
+            )?;
+        }
         let mut seed = zeroize::Zeroizing::new([0u8; 32]);
         if let Some(bytes) = db
             .query_row("SELECT seed FROM identity WHERE id=1", [], |r| {
@@ -449,9 +474,36 @@ impl State {
         } else {
             Vec::new()
         };
+        let (unread, mentions, first_unread) = self.unread(room)?;
         Ok(
-            json!({"id":room,"name":name,"owner":owner,"state":state,"mine":self.me,"members":members,"pending":pending}),
+            json!({"id":room,"name":name,"owner":owner,"state":state,"mine":self.me,"members":members,"pending":pending,
+                "unread":unread,"mentions":mentions,"first_unread":first_unread}),
         )
+    }
+    /// Messages from others after this device's private read cursor. Own
+    /// messages, request receipts and other members' private receipts never count.
+    fn unread(&self, room: &str) -> Fallible<(u64, u64, Option<String>)> {
+        let (unread, mentions, first): (u64, u64, Option<i64>) = self.db.query_row(
+            "SELECT COUNT(*),
+                COALESCE(SUM(json_extract(e.packet,'$.message.target') IS ?2),0),
+                MIN(e.seq)
+             FROM events e
+             WHERE e.room=?1 AND e.author!=?2 AND e.delivered=1
+               AND e.seq>COALESCE((SELECT seq FROM reads WHERE room=?1),0)
+               AND json_extract(e.packet,'$.message.kind') IN ('human','pigeon')
+               AND NOT EXISTS(SELECT 1 FROM private_receipts p WHERE p.seq=e.seq AND p.recipient!=?2)",
+            params![room, self.me],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let first_unread = match first {
+            Some(seq) => Some(self.db.query_row(
+                "SELECT id FROM events WHERE seq=?",
+                [seq],
+                |r| r.get(0),
+            )?),
+            None => None,
+        };
+        Ok((unread, mentions, first_unread))
     }
     pub fn local(&mut self, req: &Value, relay: u8) -> Fallible<Value> {
         let op = req["op"].as_str().ok_or("operation")?;
@@ -475,6 +527,31 @@ impl State {
                 Ok(json!(rows))
             }
             "members" => self.summary(room),
+            "read" => {
+                let latest: i64 = self.db.query_row(
+                    "SELECT (SELECT COALESCE(MAX(seq),0) FROM events WHERE room=r.id) FROM rooms r WHERE r.id=?",
+                    [room],
+                    |r| r.get(0),
+                )?;
+                let through = match req.get("through") {
+                    None => latest,
+                    Some(id) => self.db.query_row(
+                        "SELECT seq FROM events WHERE room=? AND id=?
+                         AND NOT EXISTS(SELECT 1 FROM private_receipts WHERE seq=events.seq AND recipient!=?)",
+                        params![room, id.as_str().ok_or("through")?, self.me],
+                        |r| r.get(0),
+                    )?,
+                };
+                self.db.execute(
+                    "INSERT INTO reads(room,seq) VALUES(?1,?2)
+                     ON CONFLICT(room) DO UPDATE SET seq=MAX(seq,excluded.seq)",
+                    params![room, through],
+                )?;
+                let (unread, mentions, first_unread) = self.unread(room)?;
+                Ok(
+                    json!({"room":room,"unread":unread,"mentions":mentions,"first_unread":first_unread}),
+                )
+            }
             "invite" => {
                 let tx = self.db.transaction()?;
                 let id = if room == "local" {

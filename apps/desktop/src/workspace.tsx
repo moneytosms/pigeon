@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Bird,
   Check,
@@ -16,6 +22,7 @@ import {
 import { Carrier } from "./carrier.tsx";
 import { ChatHistory, WriteMessage } from "./room-view.tsx";
 import { Agents, MyPigeon, RequestReview } from "./agent-view.tsx";
+import { badge, title } from "./unread.ts";
 import {
   initials,
   type API,
@@ -150,6 +157,18 @@ export function Workspace({ api }: { api: API }) {
     show();
   }
   const room = data?.rooms.find((r) => r.id === data.room);
+  useEffect(() => {
+    document.title = title(data?.rooms ?? []);
+  }, [data?.rooms]);
+  const markRead = useCallback(
+    (through: string) => {
+      if (!room || room.id === "local") return;
+      api({ op: "read", room: room.id, through })
+        .then(refresh)
+        .catch(() => undefined);
+    },
+    [api, room?.id],
+  );
   async function run(action: () => Promise<void>, reason: string) {
     if (busy) return;
     pending(true);
@@ -289,17 +308,32 @@ export function Workspace({ api }: { api: API }) {
         </button>
       </div>
       <nav aria-label="Your rooms">
-        {data.rooms.map((r) => (
-          <button
-            key={r.id}
-            onClick={() => go(r.id)}
-            aria-current={!agents && room.id === r.id}
-          >
-            <Hash />
-            <span dir="auto">{r.name}</span>
-            {r.pending.length > 0 && <b>{r.pending.length}</b>}
-          </button>
-        ))}
+        {data.rooms.map((r) => {
+          const count = badge(r);
+          return (
+            <button
+              key={r.id}
+              onClick={() => go(r.id)}
+              aria-current={!agents && room.id === r.id}
+              className={count ? "unread" : undefined}
+            >
+              <Hash />
+              <span dir="auto">{r.name}</span>
+              {r.pending.length > 0 && (
+                <b title="Waiting to join">{r.pending.length}</b>
+              )}
+              {count && (
+                <b
+                  className={count.mention ? "count mention" : "count"}
+                  aria-label={count.label}
+                  title={count.label}
+                >
+                  {count.text}
+                </b>
+              )}
+            </button>
+          );
+        })}
       </nav>
       <button onClick={() => show("Join a room")}>
         <Link />
@@ -461,7 +495,13 @@ export function Workspace({ api }: { api: API }) {
             )}
             {here.length > 0 && <div className="queue">{here.map(review)}</div>}
             {(room.state === "open" || room.state === "offline") && (
-              <ChatHistory key={"messages" + room.id} rows={data.rows} />
+              <ChatHistory
+                key={"messages" + room.id}
+                rows={data.rows}
+                firstUnread={room.first_unread}
+                unread={room.unread}
+                read={markRead}
+              />
             )}
             {(room.state === "open" || room.state === "offline") &&
               !offline && (

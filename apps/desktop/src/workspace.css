@@ -176,6 +176,26 @@ body {
   color: var(--accent);
   margin-left: auto;
 }
+.workspace .nav button.unread span {
+  color: var(--text);
+  font-weight: 600;
+}
+.workspace .nav button b.count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--border);
+  color: var(--text);
+  font-size: 12px;
+  text-align: center;
+}
+.workspace .nav button b + b.count {
+  margin-left: 4px;
+}
+.workspace .nav button b.count.mention {
+  background: var(--accent);
+  color: var(--sidebar);
+}
 .workspace .identity {
   margin-top: auto;
   border-top: 1px solid var(--border);
@@ -260,6 +280,17 @@ body {
   transform: translateX(-50%);
   border: 1px solid var(--border);
   background: var(--rail);
+}
+.workspace .jump.first-unread {
+  top: 12px;
+  bottom: auto;
+}
+.workspace .unread-divider {
+  color: var(--accent);
+}
+.workspace .unread-divider::after,
+.workspace .unread-divider::before {
+  border-color: var(--accent);
 }
 .workspace .start {
   height: 100%;

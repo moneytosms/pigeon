@@ -87,6 +87,11 @@ fn scratch_room_persists_but_cannot_impersonate_a_reply() {
     for limit in [json!(0), json!(101), json!(-1), json!("1")] {
         assert!(s.dispatch(&json!({"op":"tail","limit":limit})).is_err());
     }
+    // Your own notebook never has unread messages.
+    assert_eq!(
+        s.dispatch(&json!({"op":"read","room":"local"})).unwrap()["unread"],
+        0
+    );
 }
 
 #[test]
