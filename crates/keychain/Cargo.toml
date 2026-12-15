@@ -1,0 +1,17 @@
+[package]
+name = "pigeon-keychain"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+zeroize = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+core-foundation = "0.10"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Blocking D-Bus client with its own async-io executor, so callers need no
+# runtime. Diffie-Hellman session encryption uses pure-Rust crypto.
+secret-service = { version = "5", default-features = false, features = ["rt-async-io-crypto-rust"] }

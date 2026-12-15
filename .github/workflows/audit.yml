@@ -1,0 +1,76 @@
+name: Dependency audit
+# Checks every Cargo workspace against the RustSec advisory database and the
+# pnpm lockfile against the npm advisory database. Runs when dependencies
+# change, on main, and weekly so new advisories against unchanged
+# dependencies still surface. Ignores live in deny.toml with their reasons.
+on:
+  pull_request:
+    paths:
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - 'deny.toml'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'package.json'
+      - 'apps/desktop/package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/audit.yml'
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Keep the one advisory exception tied to its reason
+        # deny.toml ignores RUSTSEC-2026-0620 only because curve25519-dalek 4.x
+        # uses its AVX-512 backend on nightly Rust alone. Fail if that stops
+        # being true, so the exception is reviewed instead of silently kept.
+        run: |
+          set -eu
+          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          echo "toolchain: $channel"
+          echo "$channel" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || {
+            echo "::error::rust-toolchain.toml is not a pinned stable release; review RUSTSEC-2026-0620 in deny.toml"; exit 1; }
+          if grep -rEs 'curve25519_dalek_backend|avx512|target-cpu=native' .cargo apps/*/.cargo apps/desktop/src-tauri/.cargo spikes/*/.cargo; then
+            echo "::error::a build flag may select the AVX-512 backend; review RUSTSEC-2026-0620 in deny.toml"; exit 1
+          fi
+      - name: Install cargo-deny
+        run: cargo install --locked cargo-deny@0.22.3
+      - name: RustSec advisories for every Cargo workspace
+        run: |
+          set -eu
+          status=0
+          for manifest in Cargo.toml apps/desktop/src-tauri/Cargo.toml apps/guest/Cargo.toml spikes/iroh/Cargo.toml; do
+            echo "::group::$manifest"
+            cargo deny --manifest-path "$manifest" --config deny.toml check advisories || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+  pnpm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: npm advisories for the pnpm lockfile
+        run: |
+          npm install -g --ignore-scripts pnpm@11.25.0
+          pnpm audit

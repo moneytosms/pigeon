@@ -11,19 +11,37 @@ Get started
   tui [--room ROOM]              Terminal chat (F1 inside for keys)
   web                            Local browser window (desktop package)
   daemon start | status | stop   Manage your background daemon
+  daemon autostart on | off | status   Start the daemon when you log in
+  update [--check]               Install the newest release (install.py installs)
 
 Rooms
-  rooms                          List your rooms
-  invite [--name NAME]           Create a room and an invite link to send
+  rooms                          Your rooms with unread and mention counts
+  invite [--name NAME] [--expires 30m|2h|24h|7d] [--ends 24h|48h|7d|none]
+                                 Create a room and an invite link to send
   invite --room ROOM             Another invite for a room you host
   join [LINK]                    Ask to join (paste the link when asked)
   members --room ROOM            Members and join requests
   approve [NAME] | decline [NAME] | remove NAME
+  rename --room ROOM NAME        Host: rename the room for everyone
+  extend --room ROOM --ends 24h|48h|7d|none   Host: change a scheduled end
+  end --room ROOM --confirm ROOM_ID           Host: end the room now (final)
+  leave --room ROOM --confirm ROOM_ID         Leave and delete your copy
+  read --room ROOM               Mark a room read on this device
 
 Messages
-  send [--room ROOM] TEXT        Without --room, writes to your Local room
+  send [--room ROOM] [--channel CH] TEXT   Without --room: your Local room
   send --room ROOM --target MEMBER_ID QUESTION   Ask a teammate's pigeon
-  tail [--room ROOM] [--limit N] [--follow]
+  send --room ROOM --reply-to MESSAGE_ID TEXT
+  tail [--room ROOM] [--channel CH] [--limit N] [--follow]
+  search [--room ROOM] [--limit N] WORDS   Messages with every word
+  notify [on | off] | notify preview on | off | notify mute | unmute --room ROOM
+
+Channels
+  channels --room ROOM           Channels in display order
+  channel create | rename | archive | unarchive | move | category
+  channel topic | context | mute | unmute   (see pigeon help channel)
+  pin | unpin --room ROOM [--channel CH] MESSAGE_ID   Host only
+  pins --room ROOM [--channel CH]
 
 Your pigeon (answers teammates' questions)
   providers                      Installed agents and sign-in state
@@ -32,7 +50,8 @@ Your pigeon (answers teammates' questions)
   inbox | log [--room ROOM]      Requests waiting for you, or the sent log
   review REQUEST_ID prepare | decline | approve [EDITED_TEXT]
   trust --room ROOM MEMBER_ID on | off
-  pause on | off                 Pause or resume trusted auto-replies
+  pause [--room ROOM] on | off   Pause or resume trusted auto-replies
+  clear --room ROOM              Drop a room's binding, trust, requests and log
 
 Your own agents (private)
   ask --provider ID --project PATH QUESTION
@@ -40,7 +59,13 @@ Your own agents (private)
   query --provider ID --project PATH --session-id ID QUESTION
   cancel REQUEST_ID              Cancel an ask or query you named with --request-id
 
-ROOM is a room ID, a unique ID prefix or an exact room name.
+Network
+  relay [list] | relay add | remove HTTPS_URL | relay clear | relay only on | off
+
+ROOM is a room ID, a unique ID prefix or an exact room name. CH is a channel
+ID or name (#general, frontend). Only the host edits channels. Topics and
+context are shown to members as text; agents never take them as instructions,
+and they grant no access.
 Run pigeon help COMMAND for details and an example. --json prints one line of
 JSON (see docs/lean.md). Use -- before text that starts with '-'.
 Legacy offline sample: pigeon demo. Version: pigeon --version."#;
@@ -69,9 +94,9 @@ const fn cmd(
 pub const COMMANDS: &[Command] = &[
     cmd(
         "daemon",
-        "pigeon daemon start | status | stop",
-        "Start, check or stop your local background daemon. Other commands start it when needed; status and stop never start it.",
-        "pigeon daemon status",
+        "pigeon daemon start | status | stop | autostart on | off | status",
+        "Start, check or stop your local background daemon. Other commands start it when needed; status and stop never start it. autostart on starts it when you log in (opt-in); off undoes that.",
+        "pigeon daemon autostart on",
     ),
     cmd(
         "tui",
@@ -93,20 +118,32 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "send",
-        "pigeon send [--room ROOM] [--target MEMBER_ID] TEXT",
-        "Send a message. Without --room it goes to your Local room, which stays on this device. With --target, the message asks that member's pigeon; they review the draft before anything is published.",
-        "pigeon send --room Sprint \"Ready to test\"",
+        "pigeon send [--room ROOM] [--channel CH] [--target MEMBER_ID | --reply-to MESSAGE_ID] TEXT",
+        "Send a message, to #general unless --channel names another. Without --room it goes to your Local room, which stays on this device. With --target, the message asks that member's pigeon; they review the draft before anything is published. --reply-to answers one message.",
+        "pigeon send --room Sprint --channel frontend \"Ready to test\"",
     ),
     cmd(
         "tail",
-        "pigeon tail [--room ROOM] [--limit N] [--follow]",
+        "pigeon tail [--room ROOM] [--channel CH] [--limit N] [--follow]",
         "Show recent messages, oldest first. N is 1 to 100. --follow keeps printing new messages until Ctrl+C.",
         "pigeon tail --room Sprint --limit 20 --follow",
     ),
     cmd(
+        "search",
+        "pigeon search [--room ROOM] [--limit N] WORDS",
+        "Find messages that contain every word, newest first. N is 1 to 50.",
+        "pigeon search --room Sprint release notes",
+    ),
+    cmd(
+        "notify",
+        "pigeon notify [on | off] | pigeon notify preview on | off | pigeon notify mute | unmute --room ROOM",
+        "Turn mention and request notifications on or off, show message text in them, or silence one room.",
+        "pigeon notify mute --room Sprint",
+    ),
+    cmd(
         "rooms",
         "pigeon rooms",
-        "List your shared rooms with their state, members and join requests.",
+        "List your shared rooms with their state, unread and mention counts, members and join requests.",
         "pigeon rooms",
     ),
     cmd(
@@ -117,9 +154,9 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "invite",
-        "pigeon invite [--name NAME] [--as YOUR_NAME] | pigeon invite --room ROOM",
-        "Create a room and a one-use invite, or another invite for a room you host. New rooms are called \"<your name>'s room\" unless you name them. Send the link privately; you let in whoever asks with it. On a terminal you're asked for your display name if you haven't set one.",
-        "pigeon invite --name Sprint",
+        "pigeon invite [--name NAME] [--as YOUR_NAME] [--expires 30m|2h|24h|7d] [--ends 24h|48h|7d|none] | pigeon invite --room ROOM [--expires TIME]",
+        "Create a room and a one-use invite, or another invite for a room you host. New rooms are called \"<your name>'s room\" unless you name them. An invite expires after 24h unless --expires sets 5m to 7d. --ends schedules the end of a new room (default none: the host ends it). Send the link privately; you let in whoever asks with it. On a terminal you're asked for your display name if you haven't set one.",
+        "pigeon invite --name Sprint --expires 2h",
     ),
     cmd(
         "join",
@@ -144,6 +181,66 @@ pub const COMMANDS: &[Command] = &[
         "pigeon remove NAME [--room ROOM]",
         "Remove a member from a room you host. It stops future access; it can't erase copies they already have.",
         "pigeon remove Jo --room Sprint",
+    ),
+    cmd(
+        "rename",
+        "pigeon rename --room ROOM NAME",
+        "Host: rename the room for everyone.",
+        "pigeon rename --room Sprint \"Sprint 12\"",
+    ),
+    cmd(
+        "extend",
+        "pigeon extend --room ROOM --ends 24h|48h|7d|none",
+        "Host: push back or remove a room's scheduled end.",
+        "pigeon extend --room Sprint --ends 7d",
+    ),
+    cmd(
+        "end",
+        "pigeon end --room ROOM --confirm ROOM_ID",
+        "Host: end the room now for everyone. It is final and deletes the room; --confirm must repeat the room ID.",
+        "pigeon end --room Sprint --confirm ROOM_ID",
+    ),
+    cmd(
+        "leave",
+        "pigeon leave --room ROOM --confirm ROOM_ID",
+        "Leave a room and delete your copy. --confirm must repeat the room ID.",
+        "pigeon leave --room Sprint --confirm ROOM_ID",
+    ),
+    cmd(
+        "read",
+        "pigeon read --room ROOM",
+        "Mark a room read on this device.",
+        "pigeon read --room Sprint",
+    ),
+    cmd(
+        "channels",
+        "pigeon channels --room ROOM",
+        "List a room's channels in display order, with topics, context and pin counts.",
+        "pigeon channels --room Sprint",
+    ),
+    cmd(
+        "channel",
+        "pigeon channel create --room ROOM [--category LABEL] NAME | rename --room ROOM CH NAME | archive | unarchive --room ROOM CH | move --room ROOM CH POSITION | category --room ROOM CH [LABEL] | topic --room ROOM CH [TOPIC] | context --room ROOM CH FIELD [TEXT] | mute | unmute --room ROOM CH",
+        "Manage channels. Only the host creates or edits them; no TOPIC or TEXT clears it. FIELD is purpose, repository, workstream, conventions or owners. mute stops your pigeon answering in that channel, on this device only.",
+        "pigeon channel create --room Sprint frontend",
+    ),
+    cmd(
+        "pin",
+        "pigeon pin --room ROOM [--channel CH] MESSAGE_ID",
+        "Host: pin a message in a channel.",
+        "pigeon pin --room Sprint MESSAGE_ID",
+    ),
+    cmd(
+        "unpin",
+        "pigeon unpin --room ROOM [--channel CH] MESSAGE_ID",
+        "Host: unpin a message.",
+        "pigeon unpin --room Sprint MESSAGE_ID",
+    ),
+    cmd(
+        "pins",
+        "pigeon pins --room ROOM [--channel CH]",
+        "List pinned messages, oldest pin first.",
+        "pigeon pins --room Sprint",
     ),
     cmd(
         "providers",
@@ -189,9 +286,15 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "pause",
-        "pigeon pause on | off",
-        "Pause or resume every automatic reply, in all rooms.",
+        "pigeon pause [--room ROOM] on | off",
+        "Pause or resume automatic replies, in every room or just one.",
         "pigeon pause on",
+    ),
+    cmd(
+        "clear",
+        "pigeon clear --room ROOM",
+        "Drop a room's binding, trust, requests and log on this device.",
+        "pigeon clear --room Sprint",
     ),
     cmd(
         "ask",
@@ -216,6 +319,18 @@ pub const COMMANDS: &[Command] = &[
         "pigeon cancel REQUEST_ID",
         "Cancel an ask or query you started with --request-id, from another terminal.",
         "pigeon cancel my-question",
+    ),
+    cmd(
+        "update",
+        "pigeon update [--check]",
+        "Install the newest Pigeon release over a copy installed with install.py, restarting the daemon if it ran. --check only looks.",
+        "pigeon update --check",
+    ),
+    cmd(
+        "relay",
+        "pigeon relay [list] | pigeon relay add | remove HTTPS_URL | pigeon relay clear | pigeon relay only on | off",
+        "Show or change your Iroh relays. Add up to 4 of your own; clear returns to the built-in relays. relay only on (the default) hides your direct addresses.",
+        "pigeon relay add https://relay.example.com",
     ),
     cmd(
         "help",
