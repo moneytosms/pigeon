@@ -29,6 +29,9 @@ impl Guest {
     #[wasm_bindgen(constructor)]
     pub fn new(link: &str, name: String, seed: &[u8]) -> Result<Guest, JsValue> {
         let invite = Invite::parse(link).ok_or("Invalid or incomplete invitation.")?;
+        if invite.expired((js_sys::Date::now() / 1000.) as u64) {
+            return Err("This invitation has expired. Ask the host for a new link.".into());
+        }
         let peer = EndpointId::from_bytes(&key(&invite.host).ok_or("Invalid host.")?)
             .map_err(|_| "Invalid host.")?;
         let relay = usize::from(invite.relay);

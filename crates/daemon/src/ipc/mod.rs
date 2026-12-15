@@ -49,8 +49,10 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
     }
     let mut trusted = req.clone();
     trusted["local_name"] = json!(&*name);
-    pigeon_rooms::request(home, &trusted).map_err(|_| {
+    pigeon_rooms::request(home, &trusted).map_err(|e| {
         match req["op"].as_str() {
+            _ if e == pigeon_rooms::INVITE_EXPIRED => "invite_expired",
+            _ if e == pigeon_rooms::INVALID_EXPIRY => "invalid_expiry",
             Some("join") => "invalid_invite",
             Some("send") => "send_refused",
             _ => "room_unavailable",

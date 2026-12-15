@@ -43,7 +43,7 @@ Open **one connection per request**. Send a UTF-8 JSON object and one LF byte. R
 {"ok":true,"data":{"room":"local","id":"1","author":"local","name":"Mina","at":1800000000,"mine":true,"kind":"human","text":"Can we ship?","delivered":true}}
 ```
 
-An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable` and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
+An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable`, `invalid_invite`, `invite_expired`, `invalid_expiry` and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
 
 ## Messages and rooms
 
@@ -59,9 +59,11 @@ Every request includes `op`. A question mark after a field below marks it option
 | `subscribe` | `room?` | Continuous events, described below. |
 | `rooms` | none | Shared room summaries. |
 | `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending}`; mine is the local device ID. |
-| `invite` | `room?,name?` | `{room,link}`. Omit room to create a room. Treat the link as private. |
-| `join` | `link` | `{room,state}`; pending until the host approves. |
+| `invite` | `room?,name?,expires?` | `{room,link,expires_at}`. Omit room to create a room. `expires` is the lifetime in seconds, 300 (5 minutes) to 604800 (7 days); default 86400 (24 hours). `expires_at` is the Unix-seconds deadline, also stated in the link. Treat the link as private. |
+| `join` | `link` | `{room,state}`; pending until the host approves. Fails with `invite_expired` when the link's stated deadline passed more than 5 minutes ago. |
 | `approve`, `decline`, `remove` | `room,member` | Host action: `{room,member,state}`. Use the member ID, not the display name. |
+
+An invite is single use, and a room has at most one live invite: creating another replaces the previous one. The host stores each invite's deadline and declines a redemption after it exactly as it declines a wrong secret, so the joiner cannot tell the two apart. The deadline in the link only lets a joiner refuse a clearly stale link early; the host's stored deadline decides. Links made before invites expired carry no deadline and still parse; the host gave their stored invites 24 hours from the upgrade.
 
 Omitting the room for a message selects `local`, a private notebook outside all peer outboxes. Notes persist in SQLite, with a 32 KiB body limit. Shared room messages have a 4096-byte limit and fewer than 16 newlines. IDs and authors are opaque strings; times are Unix seconds. Never supply `kind`, `reply_to`, `author`, `local_name`, `mine` or `delivered`. A shared message can carry `target` or `reply_to`; absent values may be null. A pigeon answer references the question ID via `reply_to`. Delivery means local persistence in the notebook or host acceptance in a shared room, **not** that someone read the message.
 

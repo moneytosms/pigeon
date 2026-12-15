@@ -16,7 +16,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         ],
         Some("sessions") => &["provider", "project"],
         Some("cancel") => &["request_id"],
-        Some("invite") => &["name", "room"],
+        Some("invite") => &["name", "room", "expires"],
         Some("join") => &["link"],
         Some("approve" | "decline" | "remove") => &["room", "member"],
         Some("ask_settings" | "ask_log") => &["room"],
@@ -32,6 +32,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
                 && match k.as_str() {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
                     "enabled" | "paused" => v.is_boolean(),
+                    "expires" => v.as_u64().is_some_and(|n| {
+                        (pigeon_room_wire::INVITE_MIN_SECS..=pigeon_room_wire::INVITE_MAX_SECS)
+                            .contains(&n)
+                    }),
                     _ => v
                         .as_str()
                         .is_some_and(|s| s.len() <= 8192 && !s.contains('\0')),
@@ -56,9 +60,15 @@ mod tests {
             json!({"op":"profile","name":{"nested":true}}),
             json!({"op":"invite","relay":"https://example.org"}),
             json!({"op":"ask_trust","enabled":"true"}),
+            json!({"op":"invite","expires":"1d"}),
+            json!({"op":"invite","expires":60}),
+            json!({"op":"invite","expires":8 * 24 * 3600}),
         ] {
             assert!(!allowed(&request));
         }
         assert!(allowed(&json!({"op":"send","text":"Hello","room":"local"})));
+        assert!(allowed(
+            &json!({"op":"invite","name":"Sprint","expires":1800})
+        ));
     }
 }

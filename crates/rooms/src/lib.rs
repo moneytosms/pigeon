@@ -26,6 +26,11 @@ impl Service {
         self.state.lock().map_err(|_| "service unavailable".into())
     }
 }
+/// The error `request` returns when a joiner's link states a deadline that
+/// has clearly passed. The host would decline it anyway.
+pub const INVITE_EXPIRED: &str = "This invite has expired. Ask the room owner for a new link.";
+/// The error `request` returns for an invite lifetime outside the bounds.
+pub const INVALID_EXPIRY: &str = "Invite lifetime must be between 5 minutes and 7 days.";
 static SERVICE: OnceLock<Arc<Service>> = OnceLock::new();
 static START: Mutex<()> = Mutex::new(());
 
@@ -53,7 +58,9 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
     let mut db = service.state().map_err(|_| "Room storage unavailable")?;
     let data = db
         .local(req, service.relay.load(Ordering::Relaxed))
-        .map_err(|_| match req["op"].as_str() {
+        .map_err(|e| match req["op"].as_str() {
+            _ if e.to_string() == INVITE_EXPIRED => INVITE_EXPIRED,
+            _ if e.to_string() == INVALID_EXPIRY => INVALID_EXPIRY,
             Some("join") => {
                 "Invalid invite or already joined. Check your rooms or ask for a new link."
             }

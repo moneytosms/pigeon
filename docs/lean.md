@@ -78,7 +78,8 @@ in history or visible to other processes.
 
 ```sh
 pigeon name Mira
-pigeon --json invite --name Sprint
+pigeon --json invite --name Sprint                    # link expires in 24h
+pigeon --json invite --room "$ROOM" --expires 30m     # 5m to 7d: 30m, 2h, 7d
 pigeon --json join "$LINK"                            # guest
 pigeon --json rooms
 pigeon --json members --room "$ROOM"
@@ -86,6 +87,11 @@ pigeon approve --room "$ROOM" "$MEMBER"              # host
 pigeon send --room "$ROOM" "Ready to test"
 pigeon --json tail --room "$ROOM" --limit 20 --follow
 ```
+
+An invite works once and expires after 24 hours unless `--expires` sets
+another lifetime from 5 minutes to 7 days. Creating a new invite for a room
+replaces the previous one. The host declines an expired invite like a wrong
+one; `join` refuses a clearly stale link with `invite_expired`.
 
 ```sh
 pigeon --json providers
