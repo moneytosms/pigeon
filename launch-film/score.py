@@ -36,33 +36,35 @@ def music(dest):
  from math import pi
  # Tempo grid anchored to scene cuts. Changes in register and density every two bars.
  chords=[(38,57,60,64,65),(34,53,57,60,62),(41,57,60,64,67),(36,55,59,62,64),(43,58,62,65,69),(38,57,60,64,65),(34,53,57,60,65),(36,55,59,62,67),(41,57,60,64,69),(40,55,59,62,67),(38,57,60,64,69),(34,53,57,60,65),(43,58,62,65,70),(36,55,59,62,64),(38,57,60,64,65),(41,57,60,64,67),(34,53,57,60,65),(36,55,60,64,67),(43,58,62,65,69),(38,57,60,64,65),(34,53,57,60,65),(33,52,57,60,64),(41,57,60,64,69),(36,55,59,62,67),(38,57,60,64,65),(34,53,57,60,65),(36,55,60,64,67),(41,57,60,64,69),(41,57,60,67,72)]
- for bar,ch in enumerate(chords[:24]):
-  start=.2+bar*2
-  for i,n in enumerate(ch[1:]):tone(start+.027*i,n,2.77,.07 if bar not in (0,1,14,15,23,24) else .026,(i-1.5)*.43,'pad')
-  tone(start,ch[0],1.98,.14 if bar>1 else .085,-.05,'cello')
-  if bar in (0,1,2,7,10,14,15,23,24,27,28):continue
+ # Bars 16-23 are the agent watch, board and rules scenes; the rest follows the original 24-bar cue.
+ order=list(range(16))+[3,11,12,13,17,18,14,15]+list(range(16,24))
+ for bar,src in enumerate(order):
+  ch=chords[src];start=.2+bar*2
+  for i,n in enumerate(ch[1:]):tone(start+.027*i,n,2.77,.07 if src not in (0,1,14,15,23,24) else .026,(i-1.5)*.43,'pad')
+  tone(start,ch[0],1.98,.14 if src>1 else .085,-.05,'cello')
+  if src in (0,1,2,7,10,14,15,23,24,27,28):continue
   tone(start,ch[0]-12,1.6,.19,0,'bass')
-  pattern=[(0,2),(.375,3),(.75,4),(1.25,2),(1.5,1)] if bar%3==0 else [(0,1),(.5,3),(.75,2),(1.5,4)]
-  if bar in (11,12,13,16,17,18,19,20,21):pattern=[(0,3),(.25,2),(.50,1),(.875,4),(1,3),(1.25,2),(1.75,1)]
-  for j,(dt,idx) in enumerate(pattern):tone(start+dt,ch[idx]+(12 if (j+bar)%3==0 else 0),.58,.082+(.036 if j==0 else 0),.55*np.sin(j+bar*.83))
+  pattern=[(0,2),(.375,3),(.75,4),(1.25,2),(1.5,1)] if src%3==0 else [(0,1),(.5,3),(.75,2),(1.5,4)]
+  if src in (11,12,13,16,17,18,19,20,21):pattern=[(0,3),(.25,2),(.50,1),(.875,4),(1,3),(1.25,2),(1.75,1)]
+  for j,(dt,idx) in enumerate(pattern):tone(start+dt,ch[idx]+(12 if (j+src)%3==0 else 0),.58,.082+(.036 if j==0 else 0),.55*np.sin(j+src*.83))
   for j in range(8):
-   if bar<8 and j%2:continue
+   if src<8 and j%2:continue
    click(start+j*.25,.016 if j%2 else .029,(-1)**j*.3,3500+300*rng.random())
-  if bar not in (4,9,22,26):
+  if src not in (4,9,22,26):
    dr(start,.64)
-   dr(start+(1 if bar%2==0 else 1.25),.42)
+   dr(start+(1 if src%2==0 else 1.25),.42)
    clap(start+.5,.27);clap(start+1.5,.33)
  # A four-note question, answered up an octave after approval.
- for at,notes in [(0,[69,72,67]),(4,[74,77,81,79]),(8.3,[72,74,69]),(12.9,[65,69,72,76]),(16.4,[67,71,74]),(22,[72,76,79,84]),(27.3,[74,77,81,86]),(32,[72,76,79]),(37.4,[65,69,72,76,79]),(43,[81,79,77])]:
+ for at,notes in [(0,[69,72,67]),(4,[74,77,81,79]),(8.3,[72,74,69]),(12.9,[65,69,72,76]),(16.4,[67,71,74]),(22,[72,76,79,84]),(27.3,[74,77,81,86]),(32,[69,72,76]),(37.3,[72,74,79]),(42.6,[74,77,81,84]),(48,[72,76,79]),(53.4,[65,69,72,76,79]),(59,[81,79,77])]:
   for j,n in enumerate(notes):
    tone(at+[0,.375,.75,1.48,2.12][j],n,1.95,.135 if j==0 else .115,.46*np.sin(1.2*j+.2))
- for t in [4,8.3,12.9,16.4,22,27.3,32,37.4]:
+ for t in [4,8.3,12.9,16.4,22,27.3,32,37.3,42.6,48,53.4]:
   rush(t-.34,.69,.27,-.28);rush(t-.15,.61,.16,.44);dr(t,.83)
  for t in [.04,1.04,2.04,3.04]:click(t,.22,-.12,1382);click(t+.035,.1,.11,949)
  for j in range(21):click(8.78+j*.071,.081,-.31+(.4*j/21),690+107*rng.random())
  for t in [10.42,19.43,22.15,29.02]:
   click(t,.23,.2,1214);tone(t+.04,84,.46,.075,.34)
- for j in range(6):tone(40.2+j*.168,[41,48,53,60,65,69][j],4.37,.14,.20*(j-2))
+ for j in range(6):tone(56.2+j*.168,[41,48,53,60,65,69][j],4.37,.14,.20*(j-2))
  # Cross-channel room reflections, soft saturation, safe peaks, and final tail.
  for delay,volume in [(.11,.082),(.233,.109),(.371,.07),(.49,.054),(.707,.05)]:
   n=int(S*delay);track[n:]+=volume*track[:-n,::-1]

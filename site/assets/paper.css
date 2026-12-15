@@ -175,3 +175,9 @@ footer .brand{font-size:1.4rem}
 .out::before{width:9px;height:9px;border-top:2px solid;border-right:2px solid}
 .out::after{width:14px;height:2px;background:currentColor;transform-origin:right center;transform:rotate(-45deg)}
 .play span:before{content:"";width:0;height:0;border-block:6px solid transparent;border-left:9px solid currentColor;margin-left:2px}
+.more{display:grid;grid-template-columns:repeat(3,1fr);gap:40px 5%;margin-bottom:40px}
+.more article{border-top:1.5px solid var(--ink);padding-top:22px;min-width:0}
+.more p{color:var(--muted);margin:12px 0 16px;font-size:.95rem}
+.more code{font-size:.82rem;color:var(--blue);overflow-wrap:anywhere}
+@media(max-width:950px){.more{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.more{grid-template-columns:1fr;gap:26px}}

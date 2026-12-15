@@ -11,7 +11,7 @@ def main():
   from film import draw,FRAMES,FPS
   from score import music
   music(Path(tmp)/'score.wav')
-  frame=draw(41.9)
+  frame=draw(57.9)
   Image.frombytes('RGB',(1920,1080),frame.get_data(),'raw','BGRX').save(out/'launch.jpg',quality=93,optimize=True)
   shutil.copyfile(root/'captions.vtt',out/'launch.vtt')
   dest=Path(tmp)/'launch.mp4'

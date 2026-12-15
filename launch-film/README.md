@@ -1,9 +1,11 @@
 # One quick question · Pigeon
 
-A 47.5-second launch short at 1920 × 1080, 30 fps. There are minutes
+A 63.5-second launch short at 1920 × 1080, 30 fps. There are minutes
 until demo check-in and one route is still untested. Follow the question
 from a team room to the teammate’s private review, then back to the room
-as a clearly labeled reply.
+as a clearly labeled reply. Then a quick look at what else is private
+to you: the coding agents on your computer, your roadmap board and
+usage, and the rules for how far your pigeon goes on its own.
 
 The airmail cards, countdown, illustrated globe, carrier and terminal
 are editable vector animation. The soundtrack is an original
@@ -23,7 +25,7 @@ ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_fr
 Run from the repository root (or the directory containing
 `launch-film` in a source archive). The builder writes `launch.mp4`,
 `launch.jpg` and `launch.vtt` to the requested directory, replacing
-those files if present. It streams 1,425 full-resolution frames
+those files if present. It streams 1,905 full-resolution frames
 directly into FFmpeg, muxes the stereo 48 kHz score and decodes both
 tracks to check the result. Encoder versions can change output bytes.
 
@@ -45,6 +47,8 @@ and runs the site’s artifact validation.
   staged Chromium owner-workspace fixture (`chat-wide.png`). The crop
   shows the fictional room question and labeled pigeon answer, and
   excludes unrelated test content. The rest of the workflow is illustrated.
+  The agent watch, board and rules scenes are drawn from the app's
+  labels and states, not screen captures.
 
 ## What this cut shows
 
@@ -52,8 +56,10 @@ This is a product walkthrough using fictional data. The timer is not an
 event record. The globe does not measure latency or prove public routing.
 The green check belongs to the fictional team's staging project, not
 Pigeon's CI. The edit is not evidence that a signed-in provider answered
-across two independent networks; that field trial is pending. The film
-does not demonstrate trusted auto-replies.
+across two independent networks; that field trial is pending. The agent
+names, lane progress, finish range and usage figures are fictional. The
+rules scene shows the settings, not an automatic reply being sent; the
+film does not demonstrate trusted auto-replies.
 
 ## Sources
 

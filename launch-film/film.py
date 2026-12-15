@@ -1,4 +1,4 @@
-"""One quick question: Pigeon's illustrative 44-second launch cut."""
+"""One quick question: Pigeon's illustrative 63-second launch cut."""
 import drawing as d
 from drawing import *
 
@@ -170,6 +170,106 @@ def ship(t):
     wipe(t,4.7,D)
 
 
+SPRITE_COLS=(R,M,A,L)
+
+
+def sprite(x, y, k, t, col, blink=0):
+    """A small pixel bird for the agent watch. Square cells, like the app's sprites."""
+    cells=['..xx..','.xxxx.','xxoxxx','xxxxxx','.xxxx.','.x..x.']
+    group(x,y+3*sin(t*5+blink),0,k)
+    for r,row in enumerate(cells):
+        for q,ch in enumerate(row):
+            if ch=='x':box(q*12-36,r*12-36,12,12,2,col)
+            elif ch=='o':box(q*12-36,r*12-36,12,12,2,I)
+    done()
+
+
+def watch(t):
+    frame(t,'07 / YOUR AGENTS                                 STAGED WATCH VIEW')
+    headline(t,('Watch your','own agents.'),y=318,size=108)
+    note('Steps and ids only. No prompts.',122,662,t-.72,64,G,-.05,800)
+    card(938,170,850,720,t,D,-.02)
+    tag(36,38,'YOUR AGENTS',M,I,232)
+    text('ON THIS COMPUTER',300,72,24,L,'m')
+    rows=(('Hazel Egret','NEEDS YOU',R,'asks to run the migration'),
+          ('Docs bot','WORKING',M,'editing guide/index.html'),
+          ('Hazel Egret · Explore','WORKING',M,'reading crates/rooms'),
+          ('Sva crew','YOUR TURN',L,'finished a turn on main'))
+    for i,(name,state,col,step) in enumerate(rows):
+        a=.3+i*.28
+        if t<a:continue
+        q=out(t,a,.45);yy=128+i*142;xx=42+(44 if i==2 else 0)
+        group(xx+60*(1-q),yy)
+        box(0,0,760-(44 if i==2 else 0),122,18,H)
+        if i==0 and t>1.7:box(0,0,716,122,18,R,4,.5+.5*sin(t*7))
+        sprite(62,61,.82,t,SPRITE_COLS[i%4] if i!=2 else SPRITE_COLS[0],i)
+        text(name,124,52,38,P,'b','l',330)
+        text(step,124,96,26,L,'m','l',390)
+        tag(536-(44 if i==2 else 0),36,state,col,I,190)
+        done()
+    if t>2.2:
+        f=e(t,2.2,.7);pointer(mix(720,690,f),mix(660,195,f),t-2.9)
+    done()
+    wipe(t,5.3,L)
+
+
+def board(t):
+    frame(t,'08 / YOUR BOARD                                  STAGED DASHBOARD',L)
+    headline(t,('See the','road ahead.'),y=318,size=112)
+    note('Private until you share counts.',122,662,t-.7,64,G,-.05,800)
+    card(950,178,830,700,t,D,.02)
+    tag(34,36,'MILESTONE 1',M,I,240)
+    text('ESTIMATE',560,72,24,L,'m')
+    lanes=(('Rooms',.82,M),('Desktop',.58,L),('Docs',.35,A))
+    for i,(name,frac,col) in enumerate(lanes):
+        a=.35+i*.22
+        if t<a:continue
+        yy=150+i*112;q=out(t,a,1.1)
+        text(name,40,yy+28,36,P,'b','l',220)
+        box(250,yy,500,36,18,H)
+        box(250,yy,500*frac*q,36,18,col)
+        text(f'{round(frac*q*100)}%',760,yy+30,28,L,'m','r')
+    if t>1.3:
+        box(40,500,350,150,20,H)
+        text('FINISH RANGE',66,548,24,L,'m')
+        text('Thu to Mon',66,612,46,P,'b','l',300,e(t,1.3,.4))
+        box(418,500,332,150,20,H)
+        text('5-HOUR BLOCK',444,548,24,L,'m')
+        q=out(t,1.5,1.2)
+        box(444,580,280,28,14,I);box(444,580,280*.64*q,28,14,A)
+        text(f'{round(64*q)}% used',444,636,26,P,'m')
+    done()
+    wipe(t,5.3,D,True)
+
+
+def autonomy(t):
+    frame(t,'09 / YOUR RULES                                   STAGED SETTINGS',D)
+    title('You decide how far',112,300,98,t,P,1000)
+    title('your pigeon goes.',112,410,98,t-.18,P,1000)
+    levels=(('ASK','You start and send.',L),('DRAFT','It drafts. You send.',M),('AUTO','Sends inside your rules.',A))
+    pick=1 if t<3.5 else 2
+    for i,(lvl,what,col) in enumerate(levels):
+        a=.4+i*.25
+        if t<a:continue
+        card(112+i*560,500,520,180,t-a,H,(-.03,.02,-.02)[i])
+        box(28,26,150,50,18,col if i==pick else I)
+        text(lvl,103,61,28,I if i==pick else P,'m','c',130)
+        text(what,30,140,36,P,'b','l',460)
+        done()
+    if t>1.6:
+        f=e(t,1.6,.6);pointer(mix(900,775,f),mix(900,560,f),t-2.2) if t<2.9 else None
+    if t>2.9:
+        f=e(t,2.9,.6);pointer(mix(775,1335,f),560,t-3.5)
+    names=('CLAUDE CODE','CODEX','OPENCODE','ANTIGRAVITY','QWEN CODE','GOOSE','+ MORE OVER ACP')
+    x=112
+    for i,n in enumerate(names):
+        if t<1+i*.1:break
+        w=28+len(n)*17
+        tag(x,770,n,M if i<6 else A,I,w);x+=w+18
+    note('Auto stays off until you turn it on.',118,935,t-1.9,60,M,-.03,1200)
+    wipe(t,5.3,A)
+
+
 def recap(t):
     frame(t,'FIELD NOTES / THE QUICK LOOP                         AN ILLUSTRATION',A)
     title('One quick question.',112,280,129,t,I,1610)
@@ -199,9 +299,9 @@ def outro(t):
     if t>9.53:ink(D,e(t,9.53,.5));d.c.paint()
 
 
-CUTS=[(0,night),(4,friction),(8.3,mention),(12.9,in_flight),(16.4,review),(22,answer),(27.3,ship),(32,recap),(37.4,outro)]
+CUTS=[(0,night),(4,friction),(8.3,mention),(12.9,in_flight),(16.4,review),(22,answer),(27.3,ship),(32,watch),(37.3,board),(42.6,autonomy),(48,recap),(53.4,outro)]
 FPS=30
-DURATION=47.5
+DURATION=63.5
 FRAMES=round(FPS*DURATION)
 
 
@@ -218,7 +318,7 @@ def draw(t):
 
 if __name__=='__main__':
     from PIL import Image,ImageDraw
-    times=[1.5,3,6,8,10,12,15,18,20.4,23,25,29.9,35.1,39.5,45.4]
+    times=[1.5,6,10,15,20.4,25,29.9,34.5,36.5,40,42,45,47,51,61]
     sheet=Image.new('RGB',(3*512,5*288))
     for n,t in enumerate(times):
         im=draw(t)
