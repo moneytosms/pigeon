@@ -14,14 +14,15 @@ export function followsQuestion(receipt: Message, question: Message) {
     receipt.room === question.room &&
     receipt.author === question.target &&
     receipt.reply_to === question.id &&
-    (receipt.kind === "pigeon" || !!receiptText(receipt))
+    // A reply in person from the target answers the question too.
+    (receipt.kind === "pigeon" || receipt.kind === "human" || !!receiptText(receipt))
   );
 }
 
 export function requestState(question: Message, rows: Message[], now: number) {
   if (!question.mine || question.kind !== "human" || !question.target) return;
   const answer = rows.find((row) => followsQuestion(row, question));
-  if (answer) return answer.kind === "pigeon" ? "Answered" : receiptText(answer);
+  if (answer) return answer.kind === "ask_status" ? receiptText(answer) : "Answered";
   if (now - question.at >= 15 * 60) return "Expired";
   return question.delivered ? "Checking…" : "Queued";
 }
