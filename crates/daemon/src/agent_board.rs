@@ -158,6 +158,14 @@ fn outcome(trigger: &str, outcome: &str, provider: Option<&str>) -> Run {
 
 /// One refresh. `owner` runs come from the owner pressing Run now; `timer`
 /// runs come from the schedule and never wait on an approval-only provider.
+/// Whether a timed run may ask `provider` with nobody there. Today only
+/// providers cleared for unattended use qualify. This is the one place an
+/// owner opt-in (an autonomy setting) should widen it.
+pub(crate) fn may_run_unattended(home: &Path, provider: &str) -> bool {
+    let _ = home;
+    crate::provider::automatic_provider_ready(provider)
+}
+
 fn run_once(home: &Path, trigger: &str, force: bool) -> Out<Value> {
     let _running = match RUN.try_lock() {
         Ok(g) => g,
@@ -184,7 +192,7 @@ fn run_once(home: &Path, trigger: &str, force: bool) -> Out<Value> {
         })?;
         return Ok(json!({"outcome":"unchanged"}));
     }
-    if trigger == "timer" && !crate::provider::automatic_provider_ready(&provider) {
+    if trigger == "timer" && !may_run_unattended(home, &provider) {
         edit(home, |s| {
             s.pending = true;
             record(s, outcome(trigger, "needs_owner", Some(&provider)));
@@ -256,7 +264,7 @@ fn view(home: &Path) -> Out<Value> {
         "unattended": saved
             .provider
             .as_deref()
-            .map(crate::provider::automatic_provider_ready),
+            .map(|p| may_run_unattended(home, p)),
         "sends": SENDS,
         "pending": saved.pending,
         "paused": saved.paused,
