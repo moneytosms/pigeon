@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, OpenOptions},
     io::{Read, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
@@ -19,6 +19,7 @@ const MAX_QUEUED_PER_PROJECT: usize = 24;
 const RATE_WINDOW: u64 = 60;
 const PEER_RATE: usize = 4;
 const GLOBAL_RATE: usize = 12;
+const MAX_PAUSED_ROOMS: usize = 256;
 static LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -40,6 +41,8 @@ enum Phase {
     Sent,
     Declined,
     Failed,
+    /// The owner replied in person. No draft is published and no receipt sent.
+    Cancelled,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Entry {
@@ -63,6 +66,19 @@ struct State {
     queue: BTreeMap<String, Entry>,
     paused: bool,
     auto_epoch: u64,
+    /// Per-room kill switch. Independent of the binding so rebinding or
+    /// clearing a room never silently resumes it.
+    #[serde(default)]
+    paused_rooms: BTreeSet<String>,
+    /// When each room was last cleared. Requests sent at or before this time
+    /// never re-enter the queue, so a clear cannot be undone by a rescan.
+    #[serde(default)]
+    cleared: BTreeMap<String, u64>,
+}
+impl State {
+    fn room_paused(&self, room: &str) -> bool {
+        self.paused_rooms.contains(room)
+    }
 }
 
 pub struct Job {
@@ -203,7 +219,7 @@ pub fn enqueue_verified(
         let Some(binding) = s.rooms.get(room) else {
             return Ok(false);
         };
-        if s.queue.contains_key(request_id) {
+        if s.queue.contains_key(request_id) || s.cleared.get(room).is_some_and(|t| at <= *t) {
             return Ok(false);
         }
         // Keep one bounded window of terminal entries for dedupe and sent-log history.
@@ -285,6 +301,7 @@ pub fn next(home: &Path, automatic_providers: &[&str]) -> Result<Option<Job>, St
             .filter(|(_, e)| {
                 e.phase == Phase::Checking
                     && fresh(e.time, clock())
+                    && !s.paused_rooms.contains(&e.room)
                     && s.rooms.get(&e.room).is_some_and(|binding| {
                         binding.epoch == e.epoch
                             && (e.owner_prepared
@@ -340,6 +357,7 @@ pub fn finish(
                 e.automatic = contained
                     && !looks_secret(answer)
                     && !s.paused
+                    && !s.paused_rooms.contains(&e.room)
                     && e.auto_epoch == s.auto_epoch
                     && s.rooms
                         .get(&e.room)
@@ -350,6 +368,35 @@ pub fn finish(
         }
         Ok(())
     })
+}
+
+/// The owner posted a human reply to these questions in `room`. Stop the
+/// pigeon for each one unless publishing already began; a publish already in
+/// flight is refused by room storage instead. Returns provider runs to cancel.
+fn cancel_answered(home: &Path, room: &str, request_ids: &[&str]) -> Result<Vec<String>, String> {
+    transaction(home, |s| {
+        let mut running = Vec::new();
+        for id in request_ids {
+            let Some(e) = s.queue.get_mut(*id).filter(|e| e.room == room) else {
+                continue;
+            };
+            if e.phase == Phase::Running {
+                running.push((*id).to_owned());
+            }
+            if matches!(e.phase, Phase::Checking | Phase::Running | Phase::Review) {
+                e.phase = Phase::Cancelled;
+                e.answer = None;
+                e.automatic = false;
+            }
+        }
+        Ok(running)
+    })
+}
+
+pub(crate) fn owner_answered(home: &Path, room: &str, request_ids: &[&str]) {
+    for id in cancel_answered(home, room, request_ids).unwrap_or_default() {
+        let _ = crate::provider::request(&json!({"op":"cancel","request_id":id}));
+    }
 }
 
 fn looks_secret(value: &str) -> bool {
@@ -400,6 +447,14 @@ pub fn publish(
         let Some(b) = s.rooms.get(&e.room).filter(|b| b.epoch == e.epoch) else {
             return Err(fail("stale_ask"));
         };
+        // A paused room never publishes, not even an owner-approved draft.
+        if s.paused_rooms.contains(&e.room) {
+            return if automatic {
+                Ok(false)
+            } else {
+                Err(fail("room_paused"))
+            };
+        }
         if automatic
             && (edit.is_some()
                 || s.paused
@@ -431,6 +486,7 @@ pub fn publish(
                 .ok_or_else(|| fail("unknown_ask"))?;
             if e.phase != Phase::Publishing
                 || !fresh(e.time, clock())
+                || s.paused_rooms.contains(&e.room)
                 || !s.rooms.get(&e.room).is_some_and(|b| {
                     b.epoch == e.epoch
                         && (!automatic
@@ -481,7 +537,7 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
             Ok(
                 json!({"configured":binding.is_some(),"provider":binding.map(|b| &b.provider),
                     "project":binding.map(|b| &b.project),"trusted":binding.map(|b| b.trusted.as_slice()).unwrap_or_default(),
-                    "paused":s.paused}),
+                    "paused":s.paused,"room_paused":s.room_paused(room)}),
             )
         }
         "ask_binding" => {
@@ -539,6 +595,54 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
             }
             Ok(json!({"enabled":enable}))
         }
+        "ask_pause" if req.get("room").is_some() => {
+            let room = raw(req, "room")?;
+            let paused = req
+                .get("paused")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| fail("invalid_request"))?;
+            if !id(room, 32) {
+                return Err(fail("invalid_room"));
+            }
+            let mut cancelled = Vec::new();
+            if paused {
+                if !s.paused_rooms.contains(room) && s.paused_rooms.len() >= MAX_PAUSED_ROOMS {
+                    return Err(fail("too_many_paused_rooms"));
+                }
+                s.paused_rooms.insert(room.to_owned());
+                // A room kill switch stops owner-prepared work too.
+                for (id, entry) in &mut s.queue {
+                    if entry.room == room && entry.phase == Phase::Running {
+                        entry.phase = Phase::Declined;
+                        cancelled.push(id.clone());
+                    }
+                }
+            } else {
+                s.paused_rooms.remove(room);
+            }
+            Ok(json!({"room":room,"paused":paused,"cancelled":cancelled}))
+        }
+        "ask_clear" => {
+            let room = raw(req, "room")?;
+            if !id(room, 32) {
+                return Err(fail("invalid_room"));
+            }
+            let now = clock();
+            let cancelled = s
+                .queue
+                .iter()
+                .filter(|(_, e)| e.room == room && e.phase == Phase::Running)
+                .map(|(k, _)| k.clone())
+                .collect::<Vec<_>>();
+            let before = s.queue.len();
+            s.queue.retain(|_, e| e.room != room);
+            let removed = before - s.queue.len();
+            s.rooms.remove(room);
+            // Older entries are already rejected as stale by enqueue_verified.
+            s.cleared.retain(|_, t| now.saturating_sub(*t) <= EXPIRY);
+            s.cleared.insert(room.to_owned(), now);
+            Ok(json!({"cleared":true,"removed":removed,"cancelled":cancelled}))
+        }
         "ask_pause" => {
             let paused = req
                 .get("paused")
@@ -594,13 +698,19 @@ pub(crate) fn owner_request(home: &Path, req: &Value) -> Result<Value, String> {
         return Ok(json!({"sent":sent}));
     }
     let result = request(home, req)?;
-    if req["op"] == "ask_pause" {
+    if req["op"] == "ask_pause" || req["op"] == "ask_clear" {
         if let Some(ids) = result["cancelled"].as_array() {
             for id in ids {
                 let _ = crate::provider::request(&json!({"op":"cancel","request_id":id}));
             }
         }
-        return Ok(json!({"paused":result["paused"]}));
+        return Ok(if req["op"] == "ask_clear" {
+            json!({"cleared":true,"removed":result["removed"]})
+        } else if req.get("room").is_some() {
+            json!({"room":result["room"],"paused":result["paused"]})
+        } else {
+            json!({"paused":result["paused"]})
+        });
     }
     if req["op"] == "ask_review" && req["decision"] == "decline" {
         let _ = crate::provider::request(&json!({"op":"cancel","request_id":req["request_id"]}));
@@ -690,7 +800,8 @@ pub(crate) fn start(home: PathBuf) {
                         let Some(mine) = room["mine"].as_str().filter(|id| !id.is_empty()) else {
                             continue;
                         };
-                        if room["state"] != "open" {
+                        // Asks still arrive directly from members while the host is away.
+                        if room["state"] != "open" && room["direct"] != true {
                             continue;
                         }
                         let through = clock();
@@ -704,12 +815,19 @@ pub(crate) fn start(home: PathBuf) {
                         let Some(rows) = rows.as_array() else {
                             continue;
                         };
+                        // Human replies never wake a pigeon, even when they
+                        // also mention someone: only a root question does.
+                        let mut answered = Vec::new();
                         for row in rows {
                             if row["kind"] != "human"
                                 || row["mine"] != false
                                 || row["target"].as_str() != Some(mine)
                                 || !row["reply_to"].is_null()
                             {
+                                continue;
+                            }
+                            if row["replied"] != false {
+                                answered.extend(row["id"].as_str());
                                 continue;
                             }
                             let fields = (
@@ -725,6 +843,9 @@ pub(crate) fn start(home: PathBuf) {
                             {
                                 let _ = enqueue_verified(&home, id, key, author, body, time);
                             }
+                        }
+                        if !answered.is_empty() {
+                            owner_answered(&home, key, &answered);
                         }
                     }
                 }
@@ -750,6 +871,7 @@ pub(crate) fn start(home: PathBuf) {
                                         Ok(s.queue.get(&job.request_id).is_some_and(|e| {
                                             e.phase == Phase::Running
                                                 && e.room == job.room
+                                                && !s.room_paused(&e.room)
                                                 && s.rooms
                                                     .get(&e.room)
                                                     .is_some_and(|b| b.epoch == e.epoch)
@@ -943,6 +1065,261 @@ mod tests {
             }
             assert_eq!(calls, 2);
         }
+    }
+
+    const OTHER: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    const PEER2: &str = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+
+    fn trust_in(home: &Path, room: &str, member: &str) {
+        request(
+            home,
+            &json!({"op":"ask_trust","room":room,"member":member,"enabled":true}),
+        )
+        .unwrap();
+    }
+    fn room_pause(home: &Path, room: &str, paused: bool) -> Value {
+        owner_request(home, &json!({"op":"ask_pause","room":room,"paused":paused})).unwrap()
+    }
+    /// A provider job that the owner action cancels while it is running.
+    /// The authorization closure answers true, so only the cancel flag stops it.
+    fn cancelled_mid_run(home: &Path, request_id: &str, action: Value) -> String {
+        crate::provider::request_if_authorized(
+            &json!({"op":"ask","request_id":request_id,"provider":"codex",
+                "project":home,"question":"Which test?"}),
+            || {
+                owner_request(home, &action).unwrap();
+                true
+            },
+        )
+        .unwrap_err()
+    }
+
+    #[test]
+    fn room_pause_blocks_only_that_room() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        bind(&home, OTHER);
+        trust_in(&home, ROOM, PEER);
+        trust_in(&home, OTHER, PEER2);
+        assert_eq!(
+            room_pause(&home, ROOM, true),
+            json!({"room":ROOM,"paused":true})
+        );
+        let settings = request(&home, &json!({"op":"ask_settings","room":ROOM})).unwrap();
+        assert_eq!(
+            (settings["paused"].clone(), settings["room_paused"].clone()),
+            (json!(false), json!(true))
+        );
+        let other = request(&home, &json!({"op":"ask_settings","room":OTHER})).unwrap();
+        assert_eq!(other["room_paused"], false);
+
+        // Queued items in the paused room stay queued; owner preparation does not run them.
+        assert!(enqueue_verified(&home, ID, ROOM, PEER, "Paused room?", clock()).unwrap());
+        request(
+            &home,
+            &json!({"op":"ask_review","request_id":ID,"decision":"prepare"}),
+        )
+        .unwrap();
+        let second = "dddddddddddddddddddddddddddddddd";
+        assert!(enqueue_verified(&home, second, OTHER, PEER2, "Other room?", clock()).unwrap());
+        assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, second);
+        finish(&home, second, Ok("Forty"), true).unwrap();
+        assert!(publish(&home, second, true, None, |_| Ok(())).unwrap());
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+        let inbox = request(&home, &json!({"op":"ask_inbox","room":ROOM})).unwrap();
+        assert_eq!(inbox[0]["status"], "checking");
+
+        // Resume: the queued item runs, but a draft cannot publish while paused again.
+        room_pause(&home, ROOM, false);
+        assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, ID);
+        finish(&home, ID, Ok("Forty"), true).unwrap();
+        room_pause(&home, ROOM, true);
+        assert!(!publish(&home, ID, true, None, |_| panic!()).unwrap());
+        assert_eq!(
+            publish(&home, ID, false, None, |_| panic!()).unwrap_err(),
+            "room_paused"
+        );
+        room_pause(&home, ROOM, false);
+        assert!(publish(&home, ID, false, None, |_| Ok(())).unwrap());
+    }
+
+    #[test]
+    fn room_pause_cancels_running_work_in_that_room() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust_in(&home, ROOM, PEER);
+        let run = "11111111111111111111111111111111";
+        assert!(enqueue_verified(&home, run, ROOM, PEER, "Running?", clock()).unwrap());
+        assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, run);
+        let error = cancelled_mid_run(
+            &home,
+            run,
+            json!({"op":"ask_pause","room":ROOM,"paused":true}),
+        );
+        assert_eq!(error, "cancelled");
+        assert!(finish(&home, run, Ok("Forty"), true).is_err());
+        let inbox = request(&home, &json!({"op":"ask_inbox","room":ROOM})).unwrap();
+        assert_eq!(inbox[0]["status"], "declined");
+    }
+
+    #[test]
+    fn global_pause_wins_over_an_unpaused_room() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust_in(&home, ROOM, PEER);
+        room_pause(&home, ROOM, false);
+        owner_request(&home, &json!({"op":"ask_pause","paused":true})).unwrap();
+        let settings = request(&home, &json!({"op":"ask_settings","room":ROOM})).unwrap();
+        assert_eq!(
+            (settings["paused"].clone(), settings["room_paused"].clone()),
+            (json!(true), json!(false))
+        );
+        assert!(enqueue_verified(&home, ID, ROOM, PEER, "Global pause?", clock()).unwrap());
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+        // Room pause does not lift global pause, and lifting room pause does not either.
+        room_pause(&home, ROOM, true);
+        room_pause(&home, ROOM, false);
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+    }
+
+    #[test]
+    fn clear_cancels_running_work_and_leaves_other_rooms_untouched() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        bind(&home, OTHER);
+        trust_in(&home, ROOM, PEER);
+        trust_in(&home, OTHER, PEER2);
+        // A sent log entry and a running request in the cleared room.
+        queue(&home, "Forty", true);
+        assert!(publish(&home, ID, true, None, |_| Ok(())).unwrap());
+        let run = "22222222222222222222222222222222";
+        assert!(enqueue_verified(&home, run, ROOM, PEER, "Still running?", clock()).unwrap());
+        assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, run);
+        // Another room keeps its binding, trust and queue.
+        let kept = "33333333333333333333333333333333";
+        assert!(enqueue_verified(&home, kept, OTHER, PEER2, "Other room?", clock()).unwrap());
+
+        let error = cancelled_mid_run(&home, run, json!({"op":"ask_clear","room":ROOM}));
+        assert_eq!(error, "cancelled");
+        assert!(finish(&home, run, Ok("Forty"), true).is_err());
+        assert!(publish(&home, run, false, None, |_| panic!()).is_err());
+
+        let settings = request(&home, &json!({"op":"ask_settings","room":ROOM})).unwrap();
+        assert_eq!(settings["configured"], false);
+        assert_eq!(settings["trusted"], json!([]));
+        assert_eq!(
+            request(&home, &json!({"op":"ask_inbox","room":ROOM})).unwrap(),
+            json!([])
+        );
+        assert_eq!(
+            request(&home, &json!({"op":"ask_log","room":ROOM})).unwrap(),
+            json!([])
+        );
+        let other = request(&home, &json!({"op":"ask_settings","room":OTHER})).unwrap();
+        assert_eq!(
+            (other["configured"].clone(), other["trusted"].clone()),
+            (json!(true), json!([PEER2]))
+        );
+        let inbox = request(&home, &json!({"op":"ask_inbox"})).unwrap();
+        assert_eq!(inbox.as_array().unwrap().len(), 1);
+        assert_eq!(inbox[0]["request_id"], kept);
+
+        // A rescan after rebinding cannot bring cleared requests back.
+        bind(&home, ROOM);
+        assert!(!enqueue_verified(&home, run, ROOM, PEER, "Still running?", clock() - 1).unwrap());
+        assert_eq!(
+            owner_request(&home, &json!({"op":"ask_clear","room":ROOM})).unwrap(),
+            json!({"cleared":true,"removed":0})
+        );
+    }
+
+    #[test]
+    fn room_operations_reject_invalid_rooms_and_read_old_state() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        for req in [
+            json!({"op":"ask_pause","room":"../x","paused":true}),
+            json!({"op":"ask_clear","room":"ABC"}),
+        ] {
+            assert_eq!(request(&home, &req).unwrap_err(), "invalid_room");
+        }
+        assert!(request(&home, &json!({"op":"ask_clear"})).is_err());
+        assert!(request(&home, &json!({"op":"ask_pause","room":ROOM})).is_err());
+        assert!(request(&home, &json!({"op":"ask_pause","room":7,"paused":true})).is_err());
+
+        // A state file from before per-room pause still loads, and stays globally paused.
+        let old = json!({"rooms":{},"queue":{},"paused":true,"auto_epoch":3});
+        let location = home.join("teammate-requests.json");
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&location)
+            .unwrap();
+        file.write_all(old.to_string().as_bytes()).unwrap();
+        drop(file);
+        let settings = request(&home, &json!({"op":"ask_settings","room":ROOM})).unwrap();
+        assert_eq!(
+            (settings["paused"].clone(), settings["room_paused"].clone()),
+            (json!(true), json!(false))
+        );
+        room_pause(&home, ROOM, true);
+        assert_eq!(
+            request(&home, &json!({"op":"ask_settings","room":ROOM})).unwrap()["room_paused"],
+            true
+        );
+    }
+
+    #[test]
+    fn owner_reply_cancels_queued_running_and_drafted_requests() {
+        const OTHER: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+        for stage in ["queued", "running", "review"] {
+            let temp = tempfile::tempdir().unwrap();
+            let home = temp.path().canonicalize().unwrap();
+            bind(&home, ROOM);
+            assert!(enqueue_verified(&home, ID, ROOM, PEER, "Which branch?", clock()).unwrap());
+            let prepare = json!({"op":"ask_review","request_id":ID,"decision":"prepare"});
+            if stage != "queued" {
+                request(&home, &prepare).unwrap();
+                assert!(next(&home, &[]).unwrap().is_some());
+            }
+            if stage == "review" {
+                finish(&home, ID, Ok("Draft answer"), true).unwrap();
+            }
+            // Same ID in another room is not this question.
+            assert!(cancel_answered(&home, OTHER, &[ID]).unwrap().is_empty());
+            let running = cancel_answered(&home, ROOM, &[ID]).unwrap();
+            assert_eq!(running.len(), usize::from(stage == "running"));
+            let inbox = request(&home, &json!({"op":"ask_inbox"})).unwrap();
+            assert_eq!(inbox[0]["status"], "cancelled");
+            assert!(inbox[0]["answer"].is_null());
+            // Nothing resumes, publishes or tells the asker it was declined.
+            assert!(next(&home, &[]).unwrap().is_none());
+            assert!(finish(&home, ID, Ok("Late answer"), true).is_err());
+            assert!(publish(&home, ID, false, None, |_| panic!()).is_err());
+            assert!(publish(&home, ID, true, None, |_| panic!()).is_err());
+            assert!(request(&home, &prepare).is_err());
+            flush_receipts(&home, |_| panic!("no receipt after an owner reply")).unwrap();
+            assert!(!enqueue_verified(&home, ID, ROOM, PEER, "Which branch?", clock()).unwrap());
+        }
+    }
+
+    #[test]
+    fn owner_reply_leaves_sent_and_publishing_requests_alone() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        queue(&home, "Forty", true);
+        assert!(publish(&home, ID, false, None, |_| Err(fail("transport_error"))).is_err());
+        assert!(cancel_answered(&home, ROOM, &[ID]).unwrap().is_empty());
+        assert_eq!(
+            request(&home, &json!({"op":"ask_inbox"})).unwrap()[0]["status"],
+            "publishing"
+        );
     }
 
     #[test]

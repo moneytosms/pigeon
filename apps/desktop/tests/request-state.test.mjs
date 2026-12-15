@@ -22,11 +22,15 @@ test("only my structured questions show queue, delivery and expiry status", () =
 test("only a correlated response resolves a question, even after expiry", () => {
   const answer = { ...receipt, kind: "pigeon", text: "The unit test" };
   assert.equal(requestState(question, [answer], 1500), "Answered");
+  const inPerson = { ...receipt, kind: "human", text: "It's the unit test" };
+  assert.equal(requestState(question, [inPerson], 1500), "Answered");
+  assert.deepEqual(visibleRows([question, inPerson]), [question, inPerson]);
   assert.equal(requestState(question, [receipt], 1500), "Teammate declined");
   assert.equal(requestState(question, [{ ...receipt, text: "failed" }], 1500), "Pigeon couldn’t answer");
   for (const invalid of [
     { ...receipt, room: "other" }, { ...receipt, author: "charlie" },
-    { ...receipt, reply_to: "other" }, { ...receipt, kind: "human" },
+    { ...receipt, reply_to: "other" }, { ...receipt, kind: "pigeon", author: "charlie" },
+    { ...receipt, kind: "human", author: "charlie" },
     { ...receipt, text: "unknown" },
   ]) assert.equal(requestState(question, [invalid], 999), "Checking…");
 });

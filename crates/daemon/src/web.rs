@@ -391,6 +391,16 @@ pub fn serve() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn view_invite_expiry_bounds_match_the_wire() {
+        use pigeon_room_wire::{INVITE_MAX_SECS, INVITE_MIN_SECS};
+        let invite = |n: u64| serde_json::json!({"op":"invite","expires":n});
+        assert!(super::view::allowed(&invite(INVITE_MIN_SECS)));
+        assert!(super::view::allowed(&invite(INVITE_MAX_SECS)));
+        assert!(!super::view::allowed(&invite(INVITE_MIN_SECS - 1)));
+        assert!(!super::view::allowed(&invite(INVITE_MAX_SECS + 1)));
+    }
+
     use super::*;
     fn once(headers: &str, body: &str) -> bool {
         let view = LocalView {

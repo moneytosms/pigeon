@@ -2,6 +2,8 @@
 //! The daemon supplies trusted state, not the peer. No payload is executable.
 #![forbid(unsafe_code)]
 
+pub mod search;
+
 pub use ed25519_dalek::SigningKey;
 use ed25519_dalek::{Signature, Signer, VerifyingKey};
 

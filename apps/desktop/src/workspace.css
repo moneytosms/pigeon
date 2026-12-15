@@ -176,6 +176,26 @@ body {
   color: var(--accent);
   margin-left: auto;
 }
+.workspace .nav button.unread span {
+  color: var(--text);
+  font-weight: 600;
+}
+.workspace .nav button b.count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--border);
+  color: var(--text);
+  font-size: 12px;
+  text-align: center;
+}
+.workspace .nav button b + b.count {
+  margin-left: 4px;
+}
+.workspace .nav button b.count.mention {
+  background: var(--accent);
+  color: var(--sidebar);
+}
 .workspace .identity {
   margin-top: auto;
   border-top: 1px solid var(--border);
@@ -260,6 +280,17 @@ body {
   transform: translateX(-50%);
   border: 1px solid var(--border);
   background: var(--rail);
+}
+.workspace .jump.first-unread {
+  top: 12px;
+  bottom: auto;
+}
+.workspace .unread-divider {
+  color: var(--accent);
+}
+.workspace .unread-divider::after,
+.workspace .unread-divider::before {
+  border-color: var(--accent);
 }
 .workspace .start {
   height: 100%;
@@ -582,4 +613,114 @@ body {
   display: block;
   margin-block-start: 0.25rem;
   font-size: 0.75rem;
+}
+
+.workspace .nav .update-hint {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  opacity: 0.8;
+}
+
+.workspace .notify-settings {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 14px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.workspace .notify-settings small {
+  color: var(--muted);
+}
+.workspace .notify-settings button {
+  justify-self: start;
+}
+.workspace .toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  display: grid;
+  gap: 8px;
+  z-index: 10;
+  max-width: min(360px, calc(100vw - 32px));
+}
+.workspace .toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.3);
+}
+.workspace .toast-open {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  flex: 1;
+}
+.workspace .toast-open span {
+  color: var(--muted);
+}
+
+/* Search */
+.workspace header .search-open {
+  margin-left: auto;
+}
+.search-panel .scope {
+  gap: 0.5rem;
+  align-items: center;
+  color: var(--muted);
+}
+.search-panel .hint {
+  color: var(--subtle);
+  font-size: 0.85em;
+}
+.search-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.search-results button {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.6rem;
+  background: transparent;
+  border: 1px solid transparent;
+}
+.search-results button:hover,
+.search-results button:focus-visible {
+  background: var(--selected);
+}
+.search-results .where {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.search-results .where svg {
+  width: 0.9em;
+  height: 0.9em;
+}
+.search-results time {
+  margin-left: auto;
+  color: var(--subtle);
+}
+.search-results .text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.search-results mark {
+  background: var(--action);
+  color: var(--text);
+  border-radius: 2px;
 }

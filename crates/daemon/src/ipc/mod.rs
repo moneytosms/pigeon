@@ -37,7 +37,8 @@ struct Server {
 static NAME: Mutex<String> = Mutex::new(String::new());
 
 /// Called only with local owner actions or vetted, independently approved
-/// replies. Never accept a message kind or a reply-to from the client.
+/// replies. Never accept a message kind from the client. A client reply-to is
+/// only ever a human reply in a shared room; see `Server::dispatch`.
 pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
     let name = NAME.lock().map_err(|_| "unavailable")?;
     if name.is_empty() {
@@ -56,6 +57,10 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
             return e;
         }
         match req["op"].as_str() {
+            Some("join") if e == pigeon_rooms::INVITE_NEEDS_UPDATE => "invite_needs_update",
+            _ if e == pigeon_rooms::DEVICE_KEY_ERROR => pigeon_rooms::DEVICE_KEY_ERROR,
+            _ if e == pigeon_rooms::INVITE_EXPIRED => "invite_expired",
+            _ if e == pigeon_rooms::INVALID_EXPIRY => "invalid_expiry",
             Some("join") => "invalid_invite",
             Some("send") => "send_refused",
             _ => "room_unavailable",
@@ -89,24 +94,85 @@ impl Server {
         self.db.lock().map_err(|_| "storage".into())
     }
     fn status(&self) -> Out<Value> {
-        Ok(json!({"pid":std::process::id(),"name":self.store()?.owner_name().map_err(storage)?}))
+        let mut status = json!({
+            "pid":std::process::id(),
+            "name":self.store()?.owner_name().map_err(storage)?,
+            "app":pigeon_room_wire::APP_VERSION,
+            "protocol":pigeon_room_wire::PROTOCOL,
+        });
+        if let Some(update) = pigeon_rooms::update_hint(&self.home) {
+            status["update"] = update;
+        }
+        // Present only when a newer release is published. See update.rs.
+        if let Some(release) = crate::update::status() {
+            status["release"] = release;
+        }
+        Ok(status)
+    }
+    /// Local search over owner notes and shared room history. Terms never
+    /// leave this device.
+    fn search(&self, req: &Value) -> Out<Value> {
+        let query = req["query"].as_str().ok_or("invalid")?;
+        let terms = pigeon_core::search::terms(query).ok_or("invalid")?;
+        let limit = match req.get("limit") {
+            None => 20,
+            Some(n) => n
+                .as_u64()
+                .filter(|n| (1..=50).contains(n))
+                .ok_or("invalid")?,
+        };
+        let only = req.get("room").map(|_| room(req)).transpose()?;
+        let mut hits = Vec::new();
+        if only.is_none_or(|r| r == "local") {
+            for note in self
+                .store()?
+                .search_owner_notes(&terms, limit as usize)
+                .map_err(storage)?
+            {
+                let mut v = local(note);
+                v["room_name"] = json!("Local");
+                hits.push(v);
+            }
+        }
+        if only != Some("local") {
+            let named = !NAME.lock().map_err(|_| "unavailable")?.is_empty();
+            let mut forward = json!({"op":"search","query":query,"limit":limit});
+            if let Some(r) = only {
+                forward["room"] = json!(r);
+            }
+            match rooms(&self.home, &forward) {
+                Ok(Value::Array(found)) => hits.extend(found),
+                Ok(_) => return Err("room_unavailable".into()),
+                // Without a name there are no shared rooms to search yet.
+                Err(_) if !named && only.is_none() => {}
+                Err(e) => return Err(e),
+            }
+        }
+        hits.sort_by_key(|v| std::cmp::Reverse(v["at"].as_u64().unwrap_or(0)));
+        hits.truncate(limit as usize);
+        Ok(Value::Array(hits))
     }
     fn dispatch(&self, req: &Value) -> Out<Value> {
         if self.stop.load(Ordering::SeqCst) {
             return Err("stopping".into());
         }
-        if [
-            "kind",
-            "reply_to",
-            "author",
-            "local_name",
-            "mine",
-            "delivered",
-        ]
-        .iter()
-        .any(|k| req.get(k).is_some())
+        if ["kind", "author", "local_name", "mine", "delivered"]
+            .iter()
+            .any(|k| req.get(k).is_some())
         {
             return Err("invalid".into());
+        }
+        if let Some(parent) = req.get("reply_to") {
+            // Only a person's reply in a shared room. The message kind stays
+            // human; pigeon answers and receipts never come from a client.
+            if op(req)? != "send"
+                || room(req)? == "local"
+                || !parent
+                    .as_str()
+                    .is_some_and(|id| pigeon_room_wire::valid_id(id, 32))
+            {
+                return Err("invalid".into());
+            }
         }
         match op(req)? {
             "status" => self.status(),
@@ -162,11 +228,46 @@ impl Server {
                         .collect(),
                 ))
             }
+            "notify_settings" => {
+                let flag = |key: &str| match req.get(key) {
+                    None => Ok(None),
+                    Some(Value::Bool(b)) => Ok(Some(*b)),
+                    Some(_) => Err("invalid".to_owned()),
+                };
+                let (enabled, preview, muted) =
+                    (flag("enabled")?, flag("preview")?, flag("muted")?);
+                let mut db = self.store()?;
+                match (req.get("room"), muted) {
+                    (None, None) => (),
+                    (Some(Value::String(room)), Some(muted)) => {
+                        db.set_muted(room, muted).map_err(storage)?
+                    }
+                    _ => return Err("invalid".into()),
+                }
+                db.set_notify(enabled, preview).map_err(storage)?;
+                let saved = db.notify_settings().map_err(storage)?;
+                Ok(json!({"enabled":saved.enabled,"preview":saved.preview,"muted":saved.muted}))
+            }
+            "read" if room(req)? == "local" => {
+                Ok(json!({"room":"local","unread":0,"mentions":0,"first_unread":null}))
+            }
+            "search" => self.search(req),
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
-            | "ask_settings" => crate::asks::owner_request(&self.home, req),
+            | "ask_settings" | "ask_clear" => crate::asks::owner_request(&self.home, req),
+            "send" if req.get("reply_to").is_some() => {
+                let sent = rooms(&self.home, req)?;
+                // Answering a teammate's question yourself stops your pigeon.
+                if let (Some(room), Some(parent)) =
+                    (sent["room"].as_str(), sent["reply_to"].as_str())
+                {
+                    crate::asks::owner_answered(&self.home, room, &[parent]);
+                }
+                Ok(sent)
+            }
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
-            | "tail" | "channels" | "channel_create" | "channel_rename" | "channel_archive"
+            | "tail" | "read" | "room_rename" | "room_extend" | "room_end" | "room_leave"
+            | "channels" | "channel_create" | "channel_rename" | "channel_archive"
             | "channel_move" => rooms(&self.home, req),
             _ => Err("unsupported".into()),
         }
@@ -214,7 +315,7 @@ impl Server {
         let mut heartbeat = Instant::now();
         while !self.stop.load(Ordering::SeqCst) {
             let membership = rooms(&self.home, &json!({"op":"members","room":id}))?;
-            let summary = json!({"event":"status","room":id,"state":membership["state"],"members":membership["members"],"pending":membership["pending"]});
+            let summary = json!({"event":"status","room":id,"state":membership["state"],"direct":membership["direct"],"members":membership["members"],"pending":membership["pending"]});
             let current = rooms(&self.home, &req)?;
             let rows = current.as_array().ok_or("room_unavailable")?;
             if summary != state || heartbeat.elapsed() >= Duration::from_secs(10) {
@@ -374,8 +475,14 @@ pub fn serve() -> Out<()> {
     });
     let listener = bind(&home)?;
     let _cleanup = Cleanup(home.join("daemon.sock"));
-    rooms(&home, &json!({"op":"rooms"}))?;
+    // A locked OS secret store keeps rooms closed but the daemon up. Each
+    // later room request retries, so unlocking the store brings rooms back.
+    match rooms(&home, &json!({"op":"rooms"})) {
+        Err(e) if e == pigeon_rooms::DEVICE_KEY_ERROR => (),
+        other => drop(other?),
+    }
     crate::asks::start(home.clone());
+    crate::update::start(home.clone());
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((socket, _)) => {
