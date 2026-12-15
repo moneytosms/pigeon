@@ -43,7 +43,9 @@ fn trusted(path: &Path) -> bool {
     })
 }
 pub(super) fn executable(name: &str) -> Option<PathBuf> {
-    if !matches!(name, "claude" | "codex" | "opencode" | "agy" | "git") {
+    if !(matches!(name, "claude" | "codex" | "opencode" | "agy" | "git")
+        || super::acp::known_binary(name))
+    {
         return None;
     }
     let mut roots: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();

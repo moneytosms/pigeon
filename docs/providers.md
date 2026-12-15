@@ -18,7 +18,7 @@ Windows can display the guide but the diagnostic refuses to launch a CLI.
 | [Claude Code](https://code.claude.com/docs/en/cli-reference) | `claude auth login` | Local version and `auth status`; only a reported `claude.ai` login counts |
 | [Antigravity](https://antigravity.google/docs/changelog/) | `agy login` (1.5.28+) | Local version and `login --status`; exit status only, no billing or account inference |
 | [OpenCode](https://opencode.ai/docs/cli/commands/) | Manage accounts in OpenCode | File preflight only. `opencode auth list` is a private inventory, not proof of an active login |
-| Other ACP agents | Keep using your installed client independently | Refused. No arbitrary executable, discovery, or command is accepted |
+| [17 ACP agents](acp-agents.md) (Gemini CLI, Qwen Code, goose, Copilot, Cursor and more) | Sign in with the agent's own command; turn it on with `PIGEON_ACP_AGENTS` | Off by default. When on: `--version` only. No login check. Any other executable is still refused |
 
 Native **file preflight** requires the canonical path to a trusted native
 executable named exactly `codex`, `claude`, `agy` or `opencode`. It checks

@@ -939,9 +939,9 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
             let provider = raw(req, "provider")?;
             let project = PathBuf::from(raw(req, "project")?);
             if !id(room, 32)
-                || !(matches!(provider, "codex" | "claude" | "opencode" | "agy")
-                    || (provider == "fake"
-                        && std::env::var("PIGEON_TEST_PROVIDER").ok().as_deref() == Some("1")))
+                // Every listed adapter, including approval-only ACP agents; the
+                // test double is listed only when PIGEON_TEST_PROVIDER=1.
+                || crate::provider::get(provider).is_err()
                 || !project.is_absolute()
                 || !project.is_dir()
                 || project.canonicalize().ok().as_ref() != Some(&project)
