@@ -1,6 +1,8 @@
 //! One codec for a native or browser participant. The host is an admitted
 //! participant, not the Iroh relay. Only an authenticated link to that pinned
-//! host may supply roster and receipt information.
+//! host may supply receipts. A roster is trusted only when the pinned host
+//! signed it, so admitted native members can pass it to each other and keep
+//! talking for the rest of its lease while the host is away.
 #![forbid(unsafe_code)]
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use ed25519_dalek::{Signature, Signer, VerifyingKey};
@@ -8,12 +10,40 @@ pub use pigeon_core::SigningKey;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
-pub const ALPN: &[u8] = b"pigeon/team/1";
+/// Room protocol spoken by this build. Bump it, and the ALPN below, whenever
+/// a peer on the previous protocol could no longer parse what we send.
+pub const PROTOCOL: u32 = 2;
+/// Oldest protocol a host still serves. A newer joiner is told to update.
+pub const MIN_PROTOCOL: u32 = 2;
+const _: () = assert!(MIN_PROTOCOL <= PROTOCOL);
+/// Pigeon release this build belongs to (kept equal to the CLI and desktop
+/// versions by a test). Peers use it only for an "update available" hint.
+pub const APP_VERSION: &str = "0.9.0";
+pub const ALPN: &[u8] = b"pigeon/team/2";
+/// The first room protocol. A host accepts it only to recognise an out of
+/// date member and close the connection; nothing from a room is sent on it.
+pub const ALPN_V1: &[u8] = b"pigeon/team/1";
+/// QUIC application close code for "this peer's Pigeon is out of date".
+pub const CLOSE_OUTDATED: u32 = 426;
+/// Member-to-member delivery while the host is unreachable.
+pub const PEER_ALPN: &[u8] = b"pigeon/team-peer/1";
+/// A host-signed roster authorizes direct delivery for at most this long.
+pub const LEASE: u64 = 3600;
+/// Clock skew tolerated for issue and send times, in seconds.
+pub const SKEW: u64 = 300;
 pub const LINK: &str = "https://moneytosms.github.io/pigeon/guest/#";
 pub const PAGE: usize = 16;
 pub const MAX_MEMBERS: usize = 10;
 pub const MAX_REQUEST: usize = 16 * 1024;
 pub const MAX_RESPONSE: usize = 200 * 1024;
+/// Invite lifetime bounds in seconds. The host stores and enforces the
+/// deadline; the link repeats it only so a joiner can refuse a stale link.
+pub const INVITE_DEFAULT_SECS: u64 = 24 * 60 * 60;
+pub const INVITE_MIN_SECS: u64 = 5 * 60;
+pub const INVITE_MAX_SECS: u64 = 7 * 24 * 60 * 60;
+/// A joiner refuses a link only once it is this far past its deadline, so a
+/// slightly fast local clock does not reject a link the host still accepts.
+pub const INVITE_CLOCK_SKEW_SECS: u64 = 5 * 60;
 /// Upper bound on channels per room, archived ones included. Keeps the
 /// host-signed channel list small enough to ride along with a sync page.
 pub const MAX_CHANNELS: usize = 32;
@@ -59,6 +89,46 @@ fn safe(c: char) -> bool {
     !c.is_control()
         && !matches!(c,'\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
 }
+/// A short release string such as `0.9.0` or `1.2.0-rc.1`. Anything else
+/// from a peer is ignored.
+pub fn valid_app(s: &str) -> bool {
+    version(s).is_some()
+}
+/// Semver precedence, with pre-releases ordered by plain string compare
+/// (enough for `rc.1` style tags). `None` for a malformed string.
+pub fn newer_app(a: &str, b: &str) -> Option<bool> {
+    Some(version(a)? > version(b)?)
+}
+fn version(s: &str) -> Option<((u64, u64, u64), bool, &str)> {
+    let tag = |t: &str| {
+        !t.is_empty()
+            && t.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    };
+    if s.is_empty() || s.len() > 32 {
+        return None;
+    }
+    let (core, build) = s.split_once('+').unwrap_or((s, "x"));
+    let (core, pre) = match core.split_once('-') {
+        Some((core, pre)) if tag(pre) => (core, pre),
+        Some(_) => return None,
+        None => (core, ""),
+    };
+    if !tag(build) {
+        return None;
+    }
+    let mut parts = core.split('.').map(|p| {
+        (!p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| p.parse().ok())
+            .flatten()
+    });
+    let triple = (parts.next()??, parts.next()??, parts.next()??);
+    if parts.next().is_some() {
+        return None;
+    }
+    // A release sorts after its own pre-releases.
+    Some((triple, pre.is_empty(), pre))
+}
 pub fn valid_name(s: &str) -> bool {
     !s.is_empty()
         && s == s.trim()
@@ -67,6 +137,22 @@ pub fn valid_name(s: &str) -> bool {
         && s.chars().all(safe)
 }
 
+fn signed_by(author: &str, bytes: &[u8], signature: &str) -> bool {
+    if signature.len() != 86 {
+        return false;
+    }
+    let Some(k) = key(author).and_then(|k| VerifyingKey::from_bytes(&k).ok()) else {
+        return false;
+    };
+    let Some(sig) = B64
+        .decode(signature)
+        .ok()
+        .and_then(|b| Signature::from_slice(&b).ok())
+    else {
+        return false;
+    };
+    k.verify_strict(bytes, &sig).is_ok()
+}
 /// A channel name: a visible label without spaces or a leading `#`, at most
 /// 32 characters. A name may not look like a channel ID, so a lookup by ID or
 /// name is never ambiguous. Uniqueness is case-insensitive (see `same_name`).
@@ -92,8 +178,29 @@ pub struct Invite {
     pub host: String,
     pub nonce: String,
     pub relay: u8,
+    /// Unix seconds after which the host declines redemption. Absent in
+    /// links made before invites expired; the host still enforces its own
+    /// stored deadline for those.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<u64>,
+    /// Absent in invites made before protocol 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<u32>,
+}
+/// Why an invitation link was refused.
+#[derive(Debug, PartialEq, Eq)]
+pub enum InviteError {
+    Invalid,
+    /// Made by a newer Pigeon that speaks a protocol this build doesn't.
+    NeedsUpdate,
 }
 impl Invite {
+    /// True when the link states a deadline that passed more than
+    /// [`INVITE_CLOCK_SKEW_SECS`] ago. Advisory only: the host decides.
+    pub fn expired(&self, now: u64) -> bool {
+        self.expires
+            .is_some_and(|end| now >= end.saturating_add(INVITE_CLOCK_SKEW_SECS))
+    }
     pub fn link(&self) -> String {
         format!(
             "{LINK}{}",
@@ -101,17 +208,36 @@ impl Invite {
         )
     }
     pub fn parse(link: &str) -> Option<Self> {
-        if link.len() > 768 {
-            return None;
+        Self::check(link).ok()
+    }
+    /// Like `parse`, but says when the link only needs a newer Pigeon. The
+    /// protocol number is read leniently first, so a future invite with extra
+    /// fields is reported as such instead of as a broken link.
+    pub fn check(link: &str) -> Result<Self, InviteError> {
+        #[derive(Deserialize)]
+        struct Version {
+            protocol: Option<u32>,
         }
-        let bytes = B64.decode(link.strip_prefix(LINK)?).ok()?;
-        let i: Self = serde_json::from_slice(&bytes).ok()?;
-        key(&i.host)?;
+        let bad = InviteError::Invalid;
+        if link.len() > 768 {
+            return Err(bad);
+        }
+        let bytes = B64
+            .decode(link.strip_prefix(LINK).ok_or(InviteError::Invalid)?)
+            .map_err(|_| InviteError::Invalid)?;
+        let v: Version = serde_json::from_slice(&bytes).map_err(|_| InviteError::Invalid)?;
+        if v.protocol.is_some_and(|p| p > PROTOCOL) {
+            return Err(InviteError::NeedsUpdate);
+        }
+        let i: Self = serde_json::from_slice(&bytes).map_err(|_| InviteError::Invalid)?;
+        key(&i.host).ok_or(InviteError::Invalid)?;
         (valid_id(&i.room, 32)
             && valid_id(&i.nonce, 64)
             && usize::from(i.relay) < RELAYS.len()
+            && i.expires.is_none_or(|t| t > 0 && t < i64::MAX as u64)
             && i.link() == link)
             .then_some(i)
+            .ok_or(bad)
     }
 }
 
@@ -153,8 +279,12 @@ impl Message {
             && self.text.chars().filter(|c| *c == '\n').count() < 16
             && self.text.chars().all(|c| safe(c) || c == '\n')
             && match self.kind.as_str() {
+                // A human reply only names its parent. The host checks that
+                // the parent exists in the same room before accepting it.
                 "human" => {
-                    self.reply_to.is_none()
+                    self.reply_to
+                        .as_ref()
+                        .is_none_or(|id| valid_id(id, 32) && id != &self.id)
                         && self
                             .target
                             .as_ref()
@@ -198,20 +328,84 @@ pub struct Signed {
 impl Signed {
     pub fn verify(&self, room: &str) -> bool {
         let m = &self.message;
-        if m.room != room || !m.valid() || self.signature.len() != 86 {
-            return false;
+        m.room == room && m.valid() && signed_by(&m.author, &m.signing_bytes(), &self.signature)
+    }
+}
+
+/// One admitted native member in a host-signed roster. Browser guests are
+/// never listed: a tab cannot accept member-to-member connections.
+#[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Seat {
+    pub id: String,
+    pub name: String,
+    pub relay: u8,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Roster {
+    pub room: String,
+    pub host: String,
+    pub revision: u64,
+    pub issued: u64,
+    pub expires: u64,
+    pub members: Vec<Seat>,
+}
+impl Roster {
+    fn valid(&self) -> bool {
+        valid_id(&self.room, 32)
+            && self.revision > 0
+            && self.revision < i64::MAX as u64
+            && self.issued > 0
+            && self.expires > self.issued
+            && self.expires - self.issued <= LEASE
+            && self.members.len() <= MAX_MEMBERS
+            && self.members.iter().any(|m| m.id == self.host)
+            && self.members.iter().enumerate().all(|(i, m)| {
+                key(&m.id).is_some()
+                    && valid_name(&m.name)
+                    && usize::from(m.relay) < RELAYS.len()
+                    && !self.members[..i].iter().any(|o| o.id == m.id)
+            })
+    }
+    fn signing_bytes(&self) -> Vec<u8> {
+        let mut b = b"PIGEON-TEAM-ROSTER-V1\0".to_vec();
+        serde_json::to_writer(&mut b, self).expect("typed roster");
+        b
+    }
+    pub fn sign(self, k: &SigningKey) -> Option<SignedRoster> {
+        if !self.valid() || self.host != hex(&k.verifying_key().to_bytes()) {
+            return None;
         }
-        let Some(k) = key(&m.author).and_then(|k| VerifyingKey::from_bytes(&k).ok()) else {
-            return false;
-        };
-        let Some(sig) = B64
-            .decode(&self.signature)
-            .ok()
-            .and_then(|b| Signature::from_slice(&b).ok())
-        else {
-            return false;
-        };
-        k.verify_strict(&m.signing_bytes(), &sig).is_ok()
+        let signature = B64.encode(k.sign(&self.signing_bytes()).to_bytes());
+        Some(SignedRoster {
+            roster: self,
+            signature,
+        })
+    }
+    pub fn seat(&self, id: &str) -> Option<&Seat> {
+        self.members.iter().find(|m| m.id == id)
+    }
+    /// True while the lease authorizes traffic at `now` (seconds).
+    pub fn live(&self, now: u64) -> bool {
+        self.issued <= now.saturating_add(SKEW) && now < self.expires
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SignedRoster {
+    pub roster: Roster,
+    pub signature: String,
+}
+impl SignedRoster {
+    /// Checks the signature against the host pinned by the invitation, never
+    /// against a key named inside the roster alone.
+    pub fn verify(&self, room: &str, host: &str) -> bool {
+        let r = &self.roster;
+        r.room == room
+            && r.host == host
+            && r.valid()
+            && signed_by(host, &r.signing_bytes(), &self.signature)
     }
 }
 
@@ -232,17 +426,35 @@ pub struct Request {
     pub nonce: Option<String>,
     pub after: u64,
     pub post: Option<Signed>,
+    /// Sender's room protocol. Absent only from builds before protocol 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<u32>,
+    /// Sender's Pigeon release, for the update hint only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// The sender's home relay index, so peers can reach it directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<u8>,
+    /// A member asks the host to remove it. Absent on ordinary syncs, so the
+    /// encoding older hosts accept is unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leave: bool,
     /// Version of the host-signed channel list this member already holds.
     /// Absent for peers that predate channels; the host then sends no list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channels: Option<u64>,
 }
+// One response per sync round trip; boxing the Open variant would only add
+// churn at every match site.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Response {
     Pending,
     Declined,
     Removed,
+    /// The host ended the room or its scheduled end passed. Final.
+    Ended,
     Rejected {
         id: String,
     },
@@ -251,9 +463,26 @@ pub enum Response {
         members: Vec<Member>,
         events: Vec<(u64, Signed)>,
         accepted: Option<String>,
+        /// Host's room protocol and release, for the update hint only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        protocol: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        roster: Option<SignedRoster>,
+        /// Scheduled end in Unix seconds, set by the host. Absent when the
+        /// room lasts until the host ends it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ends: Option<u64>,
         /// Sent only when the member's list version differs from the host's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         channels: Option<SignedChannels>,
+    },
+    /// The joiner's protocol is older than this host serves. Carries no room
+    /// data, only what the joiner needs to say "update Pigeon".
+    UpdateRequired {
+        protocol: u32,
+        app: String,
     },
 }
 impl Response {
@@ -262,13 +491,17 @@ impl Response {
             name,
             members,
             events,
+            roster,
+            ends,
             channels,
             ..
         } = self
         else {
             return true;
         };
-        if !valid_name(name)
+        if roster.as_ref().is_some_and(|r| !r.verify(room, host))
+            || !valid_name(name)
+            || ends.is_some_and(|t| t == 0 || t >= i64::MAX as u64)
             || members.len() > MAX_MEMBERS
             || events.len() > PAGE
             || !members.iter().any(|m| m.id == host && !m.guest)
@@ -294,6 +527,35 @@ impl Response {
         }
         true
     }
+}
+
+/// A member pushes its own signed message (or only its newest roster) to
+/// another member while the host is unreachable. The receiver authenticates
+/// the connection, so the post must be authored by the connected peer.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PeerRequest {
+    pub room: String,
+    pub roster: SignedRoster,
+    pub post: Option<Signed>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PeerResponse {
+    /// The receiver holds a live roster naming both sides. `accepted` is
+    /// sent only after the post was committed (or was already present).
+    Open {
+        roster: SignedRoster,
+        accepted: Option<String>,
+    },
+    Rejected {
+        id: String,
+    },
+    /// No direct delivery: unknown room, expired lease or not a member. A
+    /// newer host-signed roster is returned when the receiver holds one.
+    Closed {
+        roster: Option<SignedRoster>,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize, Eq, PartialEq, Debug)]
@@ -479,6 +741,209 @@ impl SignedChannels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_version_matches_release() {
+        // The CLI and desktop app carry the release number. This constant is
+        // what peers see, so it must move with them.
+        for manifest in [
+            include_str!("../../cli/Cargo.toml"),
+            include_str!("../../../apps/desktop/src-tauri/Cargo.toml"),
+        ] {
+            let line = manifest
+                .lines()
+                .find(|l| l.starts_with("version = "))
+                .unwrap();
+            assert_eq!(line, format!("version = \"{APP_VERSION}\""));
+        }
+        assert!(valid_app(APP_VERSION));
+        assert_ne!(ALPN, ALPN_V1);
+    }
+
+    #[test]
+    fn release_strings_compare_by_semver() {
+        assert_eq!(newer_app("0.10.0", "0.9.0"), Some(true));
+        assert_eq!(newer_app("0.9.0", "0.10.0"), Some(false));
+        assert_eq!(newer_app("1.0.0", "1.0.0-rc.2"), Some(true));
+        assert_eq!(newer_app("1.0.0-rc.2", "1.0.0-rc.1"), Some(true));
+        assert_eq!(newer_app("0.9.0", "0.9.0"), Some(false));
+        assert_eq!(newer_app("0.9.0+build.5", "0.9.0"), Some(false));
+        for bad in [
+            "",
+            "1",
+            "1.2",
+            "1.2.3.4",
+            "v1.2.3",
+            "1.2.3-",
+            "1.2.3+",
+            "1.2.3-rc+",
+            "01234567890.0.0",
+            "1.2.3 ",
+            "1.2.3-r c",
+            "1..3",
+            "1.2.3-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ] {
+            assert!(!valid_app(bad), "{bad}");
+            assert_eq!(newer_app(bad, "0.1.0"), None);
+        }
+    }
+
+    fn encoded(json: &str) -> String {
+        format!("{LINK}{}", B64.encode(json))
+    }
+    fn sample(extra: &str) -> String {
+        let host = hex(&SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes());
+        format!(
+            r#"{{"room":"{}","host":"{host}","nonce":"{}","relay":0{extra}}}"#,
+            "a".repeat(32),
+            "b".repeat(64)
+        )
+    }
+
+    #[test]
+    fn invites_carry_and_check_the_protocol() {
+        // An invite from before protocol 2 still parses and round-trips.
+        let old = Invite::check(&encoded(&sample(""))).unwrap();
+        assert_eq!(old.protocol, None);
+        let new = Invite {
+            protocol: Some(PROTOCOL),
+            ..old
+        };
+        let link = new.link();
+        assert_eq!(Invite::check(&link).unwrap().protocol, Some(PROTOCOL));
+        // A newer Pigeon's invite, even with fields this build doesn't know,
+        // asks for an update rather than looking broken.
+        let future = encoded(&sample(&format!(
+            r#","protocol":{},"channel":"x""#,
+            PROTOCOL + 1
+        )));
+        assert_eq!(Invite::check(&future).err(), Some(InviteError::NeedsUpdate));
+        assert!(Invite::parse(&future).is_none());
+        // Same protocol with unknown fields, or garbage, is just invalid.
+        let odd = encoded(&sample(&format!(r#","protocol":{PROTOCOL},"channel":"x""#)));
+        assert_eq!(Invite::check(&odd).err(), Some(InviteError::Invalid));
+        for bad in [
+            encoded("{}"),
+            encoded(r#"{"protocol":"9"}"#),
+            format!("{LINK}%%%"),
+            "https://example.org/#x".into(),
+        ] {
+            assert_eq!(Invite::check(&bad).err(), Some(InviteError::Invalid));
+        }
+        // A non-canonical encoding of an otherwise valid invite stays refused.
+        let spaced = encoded(&sample(&format!(r#", "protocol":{PROTOCOL}"#)));
+        assert_eq!(Invite::check(&spaced).err(), Some(InviteError::Invalid));
+    }
+
+    #[test]
+    fn old_and_new_requests_share_one_shape() {
+        let old = r#"{"room":"r","name":"Ada","guest":false,"nonce":null,"after":0,"post":null}"#;
+        let r: Request = serde_json::from_str(old).unwrap();
+        assert_eq!((r.protocol, r.app.as_deref()), (None, None));
+        // Absent version fields serialize exactly as before.
+        assert_eq!(serde_json::to_string(&r).unwrap(), old);
+        let reply: Response =
+            serde_json::from_str(r#"{"status":"update_required","protocol":3,"app":"1.0.0"}"#)
+                .unwrap();
+        assert!(matches!(
+            reply,
+            Response::UpdateRequired { protocol: 3, .. }
+        ));
+        assert!(reply.verify("r", "h", "m", 0));
+    }
+
+    fn sample_invite(expires: Option<u64>) -> Invite {
+        Invite {
+            room: "ab".repeat(16),
+            host: hex(&SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes()),
+            nonce: "cd".repeat(32),
+            relay: 1,
+            expires,
+            protocol: None,
+        }
+    }
+    #[test]
+    fn invite_link_round_trip_with_and_without_expiry() {
+        let stamped = sample_invite(Some(1_800_000_000));
+        let parsed = Invite::parse(&stamped.link()).unwrap();
+        assert_eq!(parsed.expires, Some(1_800_000_000));
+        assert_eq!(parsed.link(), stamped.link());
+        // A link made before expiry existed carries no field and still parses.
+        let legacy = sample_invite(None).link();
+        assert!(
+            !B64.decode(legacy.strip_prefix(LINK).unwrap())
+                .map(|b| String::from_utf8(b).unwrap().contains("expires"))
+                .unwrap()
+        );
+        assert_eq!(Invite::parse(&legacy).unwrap().expires, None);
+    }
+    #[test]
+    fn invite_expiry_is_validated_and_compared_with_skew() {
+        let encode = |json: String| format!("{LINK}{}", B64.encode(json));
+        let base = serde_json::to_value(sample_invite(None)).unwrap();
+        for bad in [json_expires(&base, "null"), json_expires(&base, "0")] {
+            assert!(Invite::parse(&encode(bad)).is_none());
+        }
+        assert!(Invite::parse(&encode(json_expires(&base, "\"soon\""))).is_none());
+        let i = sample_invite(Some(1000));
+        assert!(!i.expired(999));
+        assert!(!i.expired(1000 + INVITE_CLOCK_SKEW_SECS - 1));
+        assert!(i.expired(1000 + INVITE_CLOCK_SKEW_SECS));
+        assert!(!sample_invite(None).expired(u64::MAX));
+    }
+    fn json_expires(base: &serde_json::Value, raw: &str) -> String {
+        let mut s = base.to_string();
+        s.pop();
+        format!("{s},\"expires\":{raw}}}")
+    }
+    #[test]
+    fn lifetime_fields_keep_the_old_encoding() {
+        let old = r#"{"room":"r","name":"Ada","guest":false,"nonce":null,"after":3,"post":null}"#;
+        let req: Request = serde_json::from_str(old).unwrap();
+        assert!(!req.leave);
+        assert_eq!(serde_json::to_string(&req).unwrap(), old);
+        let open = r#"{"status":"open","name":"Team","members":[],"events":[],"accepted":null}"#;
+        let resp: Response = serde_json::from_str(open).unwrap();
+        assert!(matches!(resp, Response::Open { ends: None, .. }));
+        assert_eq!(serde_json::to_string(&resp).unwrap(), open);
+        assert_eq!(
+            serde_json::to_string(&Response::Ended).unwrap(),
+            r#"{"status":"ended"}"#
+        );
+    }
+    fn human(key: &SigningKey, reply_to: Option<String>) -> Message {
+        Message {
+            room: "a".repeat(32),
+            id: "b".repeat(32),
+            author: hex(&key.verifying_key().to_bytes()),
+            name: "Ada".into(),
+            text: "Same here".into(),
+            at: 1,
+            kind: "human".into(),
+            target: None,
+            reply_to,
+            channel: None,
+        }
+    }
+
+    #[test]
+    fn human_replies_name_one_other_message() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let plain = human(&key, None).sign(&key).unwrap();
+        // Messages without a reply keep their original signed encoding.
+        assert!(
+            plain
+                .message
+                .signing_bytes()
+                .ends_with(br#""reply_to":null}"#)
+        );
+        let reply = human(&key, Some("c".repeat(32))).sign(&key).unwrap();
+        assert!(reply.verify(&"a".repeat(32)));
+        assert!(human(&key, Some("b".repeat(32))).sign(&key).is_none());
+        assert!(human(&key, Some("C".repeat(32))).sign(&key).is_none());
+        assert!(human(&key, Some("c".repeat(31))).sign(&key).is_none());
+    }
+
     const ROOM: &str = "0123456789abcdef0123456789abcdef";
     fn signer(n: u8) -> (SigningKey, String) {
         let k = SigningKey::from_bytes(&[n; 32]);
@@ -678,8 +1143,34 @@ mod tests {
             members,
             events: Vec::new(),
             accepted: Some("ab".repeat(16)),
+            protocol: Some(PROTOCOL),
+            app: Some(APP_VERSION.into()),
+            // A full direct-delivery roster rides along with the list.
+            roster: Roster {
+                room: ROOM.into(),
+                host: host_id.clone(),
+                revision: u64::from(u32::MAX),
+                issued: 1_800_000_000,
+                expires: 1_800_000_000 + LEASE,
+                members: (0..MAX_MEMBERS as u8)
+                    .map(|n| Seat {
+                        id: signer(n + 1).1,
+                        name: "\"".repeat(40),
+                        relay: 0,
+                    })
+                    .collect(),
+            }
+            .sign(&host),
+            ends: Some(u64::from(u32::MAX)),
             channels: Some(signed),
         };
+        assert!(matches!(
+            &response,
+            Response::Open {
+                roster: Some(_),
+                ..
+            }
+        ));
         let size = serde_json::to_vec(&response).unwrap().len();
         assert!(size < MAX_RESPONSE, "{size}");
         assert!(response.verify(ROOM, &host_id, &signer(2).1, 0));
