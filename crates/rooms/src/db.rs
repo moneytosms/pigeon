@@ -428,17 +428,24 @@ impl State {
         let mut out = Vec::new();
         for row in rows {
             let (id, host, relay, relays) = row?;
-            // Stored from a validated invite; re-check rather than trust disk.
-            let custom: Option<Vec<String>> = match relays {
-                Some(raw) => match serde_json::from_str::<Vec<String>>(&raw) {
-                    Ok(list) if valid_relays(&list) => Some(list),
-                    _ => continue,
-                },
-                None => None,
+            let Some(custom) = Self::room_relays(relays) else {
+                continue;
             };
             out.push((id, host, relay_order(custom.as_deref(), relay)));
         }
         Ok(out)
+    }
+    /// A joined room's own relay list from its invite: `Some(None)` for the
+    /// built-ins, `None` when what is on disk fails validation. Stored from a
+    /// validated invite; re-checked rather than trusted.
+    fn room_relays(raw: Option<String>) -> Option<Option<Vec<String>>> {
+        match raw {
+            Some(raw) => match serde_json::from_str::<Vec<String>>(&raw) {
+                Ok(list) if valid_relays(&list) => Some(Some(list)),
+                _ => None,
+            },
+            None => Some(None),
+        }
     }
     /// The owner's own relays; empty means the built-in relays.
     pub fn relays(&self) -> Fallible<Vec<String>> {
@@ -1212,22 +1219,40 @@ impl State {
             .filter(|r| r.roster.live(now()) && r.roster.seat(&self.me).is_some()))
     }
     /// Members to push to directly: other native members of rooms whose host
-    /// has not answered recently, while this device holds a live lease.
-    pub fn peer_plan(&self) -> Fallible<Vec<(String, String, u8)>> {
+    /// has not answered recently, while this device holds a live lease. Each
+    /// comes with the relays to try, in order: the host's own relays when the
+    /// invite named them (members follow the host there, so both ends are on
+    /// them), otherwise the built-ins from the member's home relay. Never a
+    /// relay the host did not list.
+    pub fn peer_plan(&self) -> Fallible<Vec<(String, String, Vec<String>)>> {
         let mut st = self.db.prepare(
-            "SELECT r.id FROM rooms r JOIN rosters p ON p.room=r.id
+            "SELECT r.id,r.relay,r.relays FROM rooms r JOIN rosters p ON p.room=r.id
              WHERE r.host!=? AND r.state='open' ORDER BY r.rowid",
         )?;
         let rooms = st
-            .query_map([&self.me], |r| r.get::<_, String>(0))?
+            .query_map([&self.me], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, u8>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut plan = Vec::new();
-        for room in rooms {
+        for (room, relay, relays) in rooms {
+            let Some(custom) = Self::room_relays(relays) else {
+                continue;
+            };
             if let Some(signed) = self.direct_roster(&room)? {
                 let r = &signed.roster;
                 for seat in &r.members {
                     if seat.id != self.me && seat.id != r.host {
-                        plan.push((room.clone(), seat.id.clone(), seat.relay));
+                        let start = if custom.is_some() { relay } else { seat.relay };
+                        plan.push((
+                            room.clone(),
+                            seat.id.clone(),
+                            relay_order(custom.as_deref(), start),
+                        ));
                     }
                 }
             }

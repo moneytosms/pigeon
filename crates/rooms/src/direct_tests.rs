@@ -84,7 +84,7 @@ fn members_keep_talking_while_host_is_away_and_host_sequences_once() {
     host_away(&b, &room);
     assert_eq!(
         a.peer_plan().unwrap(),
-        vec![(room.clone(), b.me.clone(), 0)]
+        vec![(room.clone(), b.me.clone(), relay_order(None, 0))]
     );
     let shown = summary(&mut a, &room);
     assert_eq!(
@@ -347,4 +347,34 @@ fn guests_get_no_roster_and_conflicting_rosters_fail_closed() {
     current.members[1].name = "Someone else".into();
     let conflicting = current.sign(&h.key).unwrap();
     assert!(State::install_roster(&a.db, &a.me, &room, &h.me, &conflicting).is_err());
+}
+
+#[test]
+fn members_reach_each_other_on_the_hosts_own_relays() {
+    let (mut h, mut a, mut b) = (device("Meera"), device("Ada"), device("Ivy"));
+    let own = [
+        "https://relay.example.org/",
+        "https://backup.example.net:8443/",
+    ];
+    for url in own {
+        local(&mut h, json!({"op":"relays_set","add":url}));
+    }
+    let id = local(&mut h, json!({"op":"invite","name":"Own"}))["room"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for m in [&mut a, &mut b] {
+        admit(&mut h, m, &id);
+    }
+    for m in [&mut a, &mut b] {
+        exchange(&mut h, m, &id);
+    }
+    host_away(&a, &id);
+    let plan = a.peer_plan().unwrap();
+    assert_eq!(plan.len(), 1);
+    let (room, peer, relays) = &plan[0];
+    assert_eq!((room, peer), (&id, &b.me));
+    // Only the relays the host listed, from its home relay, never a built-in.
+    assert_eq!(relays, &own.map(String::from).to_vec());
+    assert!(relays.iter().all(|r| !RELAYS.contains(&r.as_str())));
 }
