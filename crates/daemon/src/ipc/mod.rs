@@ -217,7 +217,7 @@ impl Server {
         let mut heartbeat = Instant::now();
         while !self.stop.load(Ordering::SeqCst) {
             let membership = rooms(&self.home, &json!({"op":"members","room":id}))?;
-            let summary = json!({"event":"status","room":id,"state":membership["state"],"members":membership["members"],"pending":membership["pending"]});
+            let summary = json!({"event":"status","room":id,"state":membership["state"],"direct":membership["direct"],"members":membership["members"],"pending":membership["pending"]});
             let current = rooms(&self.home, &req)?;
             let rows = current.as_array().ok_or("room_unavailable")?;
             if summary != state || heartbeat.elapsed() >= Duration::from_secs(10) {

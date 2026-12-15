@@ -77,7 +77,7 @@ function releaseTag(tag: unknown) {
     : undefined;
 }
 
-function note({ state, compat }: Pick<Room, "state" | "compat">) {
+function note({ state, compat, direct }: Pick<Room, "state" | "compat" | "direct">) {
   if (compat === "host_outdated")
     return "The host’s Pigeon is out of date. Messages will sync once they update.";
   if (compat === "update_required")
@@ -90,7 +90,9 @@ function note({ state, compat }: Pick<Room, "state" | "compat">) {
     case "removed":
       return "You’re no longer a member of this room.";
     case "offline":
-      return "Host offline. Pigeon will retry when they reconnect.";
+      return direct
+        ? "Host offline. Messages go straight to teammates who are online."
+        : "Host offline. Pigeon will retry when they reconnect.";
     default:
       return "";
   }

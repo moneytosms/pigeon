@@ -51,6 +51,7 @@ checksum is a hard failure.
 1. Run `pigeon tui` and choose your name. The initial **local** timeline stays
    on this machine. Use **F9** there to create a shared room and display a
    private invitation. Share it with one friend and keep the host daemon online.
+   If it goes offline, members [deliver directly](host-offline.md) for up to an hour.
 2. Your friend opens **F3** and pastes the link. In that shared room, use
    **F7** to inspect the request, then **A** to approve or **D** to decline.
    Check the short member ID with the person, especially for duplicate names.

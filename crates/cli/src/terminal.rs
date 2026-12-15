@@ -186,6 +186,9 @@ impl View {
         let state = plain(&self.roster, "state");
         if !state.is_empty() && state != "open" {
             title.push_str(&format!(" · {state}"));
+            if self.roster["direct"] == true {
+                title.push_str(" · direct to members");
+            }
         }
         let note = version_note(&self.roster);
         if !note.is_empty() {
@@ -730,6 +733,14 @@ mod tests {
             "Pigeon · Sprint · The host's Pigeon is out of date · F7 Join requests: 1"
         );
         view.roster["compat"] = Value::Null;
+        view.roster["state"] = json!("offline");
+        view.roster["direct"] = json!(true);
+        assert_eq!(
+            view.header(),
+            "Pigeon · Sprint · offline · direct to members · F7 Join requests: 1"
+        );
+        view.roster["state"] = json!("open");
+        assert_eq!(view.header(), "Pigeon · Sprint · F7 Join requests: 1");
         assert_eq!(view.recipient(&json!({"target":"x"})), " · @you");
         assert_eq!(view.recipient(&json!({"target":"y"})), " · @Ash");
         assert_eq!(view.recipient(&json!({"text":"@Ash"})), "");

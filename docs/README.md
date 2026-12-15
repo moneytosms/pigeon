@@ -12,7 +12,7 @@ If you’re opening Pigeon for the first time, [try the candidate](../README.md#
 ## Understand the design
 
 - [Illustrated architecture](architecture.md) and [editable drawings](art/README.md).
-- [Security boundaries](security.md), [device keys](identity.md), [membership](membership.md) and [native receipts](receipts.md).
+- [Security boundaries](security.md), [device keys](identity.md), [membership](membership.md), [native receipts](receipts.md) and [rooms while the host is offline](host-offline.md).
 - [Transport choices](transport-options.md), [Iroh proof](../spikes/iroh/README.md), [browser transport](browser-transport.md) and [local browser security](live-security.md).
 
 ## Reproduce a result

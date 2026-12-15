@@ -219,6 +219,7 @@ impl Guest {
             post: self.pending.clone(),
             protocol: Some(PROTOCOL),
             app: Some(APP_VERSION.into()),
+            relay: None,
         };
         let packet = serde_json::to_vec(&request).map_err(|_| ())?;
         if packet.len() > MAX_REQUEST {

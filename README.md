@@ -46,7 +46,8 @@ python3 install.py lean --from-dir . --launch
 - **Windows:** The separate artifact is a desktop preview, not the shared-daemon
   candidate. Use Linux or macOS for the teammate workflow.
 
-The **Local** room is not shared. Keep the host daemon online for live delivery.
+The **Local** room is not shared. Keep the host daemon online to admit people and for browser
+guests. If it goes offline, members [keep talking directly](docs/host-offline.md) for up to an hour.
 Removing someone stops future access; it cannot erase copies they already received.
 
 ## Ask a teammate’s Pigeon

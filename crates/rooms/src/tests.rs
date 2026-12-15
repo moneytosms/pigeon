@@ -411,6 +411,7 @@ fn update_hint_tracks_only_newer_releases_from_real_peers() {
         post: None,
         protocol: Some(PROTOCOL),
         app: Some("50.0.0".into()),
+        relay: None,
     };
     assert!(matches!(
         h.accept(&stranger.me, req),
