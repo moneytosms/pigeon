@@ -1,12 +1,12 @@
 # What works in the v0.9 candidate?
 
-This is a **source preview**, not a production release. Start with the [teammate journey](teammate-flow.md) or [two-profile chat](../README.md#send-a-message-between-two-browser-profiles). The [specification](../SPEC.md#10-implementation-plan-and-acceptance-gates) describes the target, not what has passed. No complete milestone is signed off.
+This is a **source preview**, not a production release. Start with the [teammate journey](teammate-flow.md) or [the candidate](../README.md#try-the-candidate). The [specification](../SPEC.md#10-implementation-plan-and-acceptance-gates) describes the target, not what has passed. No complete milestone is signed off.
 
 ## Which build do I need?
 
 | Surface | Entry point | What to expect |
 | --- | --- | --- |
-| Browser sample | [`pnpm web`](../README.md#explore-the-browser-demo) | Example rooms, drafts, mentions and search. Reload resets the sample. No network chat. |
+| Owner web | [`pnpm web`](../README.md#build-from-source) | Your own daemon's rooms in a local browser window, opt-in and loopback only. Ctrl+C revokes it. |
 | Browser on one computer | [`pnpm room:human`](live-room-preview.md) | Tab room uses WebRTC. Server room uses an in-memory encrypted queue. Neither is a public service. |
 | Host-device browser room | [Separate relay build](browser-relay.md) | The host admits guests, reads and forwards their messages, and must stay online. No shared endpoint is configured. |
 | Local CLI | [`pigeon demo`, `local`, `history`](local-cli.md) | One writer. Local history is readable on disk. A Unix snapshot can open as a [read-only native view](../apps/desktop/src-tauri/README.md#open-one-channel-from-a-local-preview). |

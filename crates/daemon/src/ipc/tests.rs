@@ -78,7 +78,12 @@ fn scratch_room_persists_but_cannot_impersonate_a_reply() {
     assert_eq!(sent["name"], "Mina");
     drop(s);
     let s = open(&home);
-    assert_eq!(s.dispatch(&json!({"op":"status"})).unwrap()["name"], "Mina");
+    let status = s.dispatch(&json!({"op":"status"})).unwrap();
+    assert_eq!(status["name"], "Mina");
+    // This build's own versions; no update hint without a newer peer.
+    assert_eq!(status["app"], pigeon_room_wire::APP_VERSION);
+    assert_eq!(status["protocol"], pigeon_room_wire::PROTOCOL);
+    assert!(status.get("update").is_none());
     assert_eq!(
         s.dispatch(&json!({"op":"tail","room":"local","limit":1}))
             .unwrap(),

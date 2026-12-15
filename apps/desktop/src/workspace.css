@@ -615,6 +615,14 @@ body {
   font-size: 0.75rem;
 }
 
+.workspace .nav .update-hint {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  opacity: 0.8;
+}
+
 .workspace .notify-settings {
   border: 1px solid var(--border);
   border-radius: 8px;

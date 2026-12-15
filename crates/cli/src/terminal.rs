@@ -1,5 +1,5 @@
 //! A presentation client only. Approval, naming and membership are daemon operations.
-use super::commands::{clean, ensure, message};
+use super::commands::{clean, ensure, message, version_note};
 use crossterm::{
     cursor::{Hide, MoveTo, Show},
     event::{
@@ -136,6 +136,8 @@ struct View {
     notice: String,
     target: Option<(String, String)>,
     review: Option<Value>,
+    /// Quiet update hint from the daemon's status, if any.
+    update: Option<String>,
 }
 impl View {
     fn new(room: String) -> Self {
@@ -153,6 +155,7 @@ impl View {
             notice: String::new(),
             target: None,
             review: None,
+            update: None,
         }
     }
     fn reset(&mut self, mode: Mode) {
@@ -183,10 +186,20 @@ impl View {
         let state = plain(&self.roster, "state");
         if !state.is_empty() && state != "open" {
             title.push_str(&format!(" · {state}"));
+            if self.roster["direct"] == true {
+                title.push_str(" · direct to members");
+            }
+        }
+        let note = version_note(&self.roster);
+        if !note.is_empty() {
+            title.push_str(&format!(" · {note}"));
         }
         let n = self.roster["pending"].as_array().map_or(0, Vec::len);
         if n > 0 {
             title.push_str(&format!(" · F7 Join requests: {n}"));
+        }
+        if self.update.is_some() {
+            title.push_str(" · Update available: pigeon update");
         }
         title
     }
@@ -583,7 +596,12 @@ impl View {
                     } else if self.mode == Mode::Rooms {
                         rooms_detail(v)
                     } else {
-                        plain(v, "state")
+                        let state = plain(v, "state");
+                        match version_note(v) {
+                            "" => state,
+                            note if state.is_empty() => note.into(),
+                            note => format!("{state} · {note}"),
+                        }
                     };
                     let id = clip(&plain(v, "id"), 8, false);
                     lines.push(format!(
@@ -650,6 +668,7 @@ pub fn run(room: String) -> Result<(), String> {
     if status["name"] == "" {
         view.reset(Mode::Name);
     }
+    view.update = super::commands::update_hint(&status);
     terminal::enable_raw_mode().map_err(|_| "terminal unavailable")?;
     let _guard = Screen;
     execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)
@@ -725,6 +744,20 @@ mod tests {
     fn distinguish_asks_from_plain_messages_and_unwrap_invites() {
         let mut view = View::new("room".into());
         view.roster = json!({"name":"Sprint","state":"open","mine":"x","members":[{"id":"y","name":"Ash"}],"pending":[{}]});
+        assert_eq!(view.header(), "Pigeon · Sprint · F7 Join requests: 1");
+        view.roster["compat"] = json!("host_outdated");
+        assert_eq!(
+            view.header(),
+            "Pigeon · Sprint · The host's Pigeon is out of date · F7 Join requests: 1"
+        );
+        view.roster["compat"] = Value::Null;
+        view.roster["state"] = json!("offline");
+        view.roster["direct"] = json!(true);
+        assert_eq!(
+            view.header(),
+            "Pigeon · Sprint · offline · direct to members · F7 Join requests: 1"
+        );
+        view.roster["state"] = json!("open");
         assert_eq!(view.header(), "Pigeon · Sprint · F7 Join requests: 1");
         assert_eq!(view.recipient(&json!({"target":"x"})), " · @you");
         assert_eq!(view.recipient(&json!({"target":"y"})), " · @Ash");
