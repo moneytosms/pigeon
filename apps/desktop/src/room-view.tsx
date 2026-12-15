@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -6,6 +12,7 @@ import {
   Bird,
   CheckCheck,
   Clock3,
+  Reply,
   Send,
   X,
 } from "lucide-react";
@@ -14,6 +21,7 @@ import { usePigeonMentions } from "./pigeon-mentions.tsx";
 import { bodyOk } from "./message.ts";
 import { receiptText, requestState, visibleRows } from "./request-state.ts";
 import { shouldMarkRead } from "./unread.ts";
+import type { ReplyChip } from "./reply.ts";
 import {
   initials,
   time,
@@ -27,11 +35,17 @@ export function ChatHistory({
   firstUnread,
   unread = 0,
   read,
+  above,
+  tools,
 }: {
   rows: Message[];
   firstUnread?: string | null;
   unread?: number;
   read?: (through: string) => void;
+  // Optional extras from newer daemons: a quote or pin mark above a
+  // message, and per-message buttons such as Reply or Pin.
+  above?: (m: Message) => ReactNode;
+  tools?: (m: Message) => ReactNode;
 }) {
   const end = useRef(true);
   const [jump, showJump] = useState(false);
@@ -40,7 +54,7 @@ export function ChatHistory({
   // cursor moves, so the person can still see where new messages began.
   const [marker] = useState(firstUnread ?? undefined);
   const divider = useRef<HTMLDivElement>(null);
-  const [above, showAbove] = useState(false);
+  const [unreadAbove, showAbove] = useState(false);
   const marked = useRef<string>(undefined);
   const [visible_, setVisible] = useState(
     () => document.visibilityState === "visible" && document.hasFocus(),
@@ -196,6 +210,7 @@ export function ChatHistory({
                       )}
                     </div>
                   )}
+                  {above?.(m)}
                   <div className="bubble">
                     <span dir="auto">{receiptText(m) ?? m.text}</span>
                     <small title={time(m.at, true)}>
@@ -209,13 +224,14 @@ export function ChatHistory({
                     </small>
                   </div>
                   {progress && <small className="request-state">{progress}</small>}
+                  {tools?.(m)}
                 </div>
               </article>
             </div>
           );
         })}
       </div>
-      {above && (
+      {unreadAbove && (
         <button className="jump first-unread" onClick={firstNew}>
           <ArrowUp />
           Jump to first unread
@@ -236,11 +252,18 @@ export function WriteMessage({
   room,
   members,
   sent,
+  channel,
+  reply,
+  clearReply,
 }: {
   api: API;
   room: string;
   members: Person[];
   sent: () => void;
+  // Set only on daemons with channels and replies.
+  channel?: string;
+  reply?: ReplyChip;
+  clearReply?: () => void;
 }) {
   const [draft, edit] = useState("");
   const [target, ask] = useState<string>();
@@ -259,6 +282,9 @@ export function WriteMessage({
     });
   });
   const invalid = !bodyOk(draft) || (!!target && !chosen);
+  useEffect(() => {
+    if (reply) input.current?.focus();
+  }, [reply?.id]);
   async function submit() {
     if (invalid || busy) return;
     sending(true);
@@ -271,9 +297,12 @@ export function WriteMessage({
         room,
         text: draft,
         ...(chosen ? { target: chosen.id } : {}),
+        ...(channel ? { channel } : {}),
+        ...(reply ? { reply_to: reply.id } : {}),
       });
       edit("");
       ask(undefined);
+      clearReply?.();
       sent();
     } catch {
       fail(true);
@@ -284,6 +313,23 @@ export function WriteMessage({
   }
   return (
     <div className="write">
+      {reply && (
+        <div className="target">
+          <Reply />
+          <span className="reply-chip">
+            Replying to <strong dir="auto">{reply.name}</strong>
+            {reply.snippet && (
+              <>
+                {": "}
+                <span dir="auto">{reply.snippet}</span>
+              </>
+            )}
+          </span>
+          <button aria-label="Cancel reply" onClick={() => clearReply?.()}>
+            <X />
+          </button>
+        </div>
+      )}
       {target && (
         <div className="target">
           <Bird />
@@ -368,7 +414,10 @@ export function WriteMessage({
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void submit();
-            } else if (e.key === "Escape") ask(undefined);
+            } else if (e.key === "Escape") {
+              ask(undefined);
+              clearReply?.();
+            }
           }}
           onChange={(e) => {
             if (emoji.change(e)) return;

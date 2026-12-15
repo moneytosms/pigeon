@@ -1,0 +1,259 @@
+/* Channels, replies, pins, room settings and join details. */
+.workspace .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.workspace .grow {
+  flex: 1;
+  min-width: 0;
+}
+.workspace .row.wrap {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.workspace code {
+  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text);
+  background: var(--raised);
+  border-radius: 5px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+.workspace button.danger {
+  color: var(--warning);
+}
+.workspace header .ends {
+  white-space: nowrap;
+}
+
+/* Sidebar channels */
+.workspace .channel-actions {
+  gap: 0;
+}
+.workspace .nav .channel-actions button {
+  width: auto;
+  padding-inline: 8px;
+}
+.workspace .channels h4 {
+  margin: 10px 0 2px;
+  padding-left: 10px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Channel bar under the room header */
+.workspace .channel-bar {
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--border);
+}
+.workspace .channel-bar > .row {
+  gap: 6px;
+  min-height: 36px;
+}
+.workspace .channel-bar > .row > strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace .channel-bar .channel-actions {
+  margin-left: auto;
+}
+.workspace .channel-bar .channel-actions button {
+  color: var(--muted);
+}
+.workspace .tag {
+  font-size: 12px;
+  color: var(--warning);
+  white-space: nowrap;
+}
+.workspace .topic {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+}
+.workspace .context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.workspace .context div {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+}
+.workspace .context dt {
+  color: var(--subtle);
+}
+.workspace .context dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Messages: quote, pin mark and per-message buttons */
+.workspace .above {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--subtle);
+}
+.workspace .above :is(.quote, .pin-mark) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.workspace .above .quote {
+  border-left: 2px solid var(--border);
+  padding-left: 7px;
+}
+.workspace .above .quote > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace .above svg {
+  width: 13px;
+  height: 13px;
+}
+/* A small toolbar over the message corner, shown on hover or focus. */
+.workspace .line .speech {
+  position: relative;
+}
+.workspace .tools {
+  display: flex;
+  gap: 2px;
+  position: absolute;
+  top: -14px;
+  right: 4px;
+  z-index: 1;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  opacity: 0;
+}
+.workspace .own .tools {
+  right: auto;
+  left: 4px;
+}
+.workspace .line:hover .tools,
+.workspace .tools:focus-within {
+  opacity: 1;
+}
+/* Touch screens have no hover: keep the buttons in the flow, visible. */
+@media (hover: none) {
+  .workspace .tools {
+    position: static;
+    opacity: 1;
+    background: none;
+    border: 0;
+  }
+}
+.workspace .tools button {
+  min-height: 28px;
+  padding: 3px 6px;
+  color: var(--muted);
+}
+.workspace .tools svg {
+  width: 15px;
+  height: 15px;
+}
+.workspace .reply-chip {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sheets */
+.workspace .channel-manager ul,
+.workspace .pins ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.workspace .channel-row {
+  gap: 2px;
+  padding: 2px 0;
+}
+.workspace .channel-row small {
+  display: block;
+}
+.workspace .channel-row button {
+  padding-inline: 7px;
+}
+.workspace .channel-edit {
+  background: var(--raised);
+  border-radius: 10px;
+  padding: 2px 12px 12px;
+  margin: 6px 0;
+}
+.workspace .channel-edit input {
+  background: var(--sidebar);
+}
+.workspace .pins li {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--border);
+  padding: 8px 0;
+}
+.workspace .pins li p {
+  white-space: pre-wrap;
+  color: var(--text);
+  margin: 2px 0 0;
+}
+.workspace .room-settings section {
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+}
+.workspace .invite-details p {
+  margin-block: 8px;
+}
+
+/* Join waiting details */
+.workspace .joining {
+  margin: 10px 16px;
+}
+.workspace .joining .state {
+  margin: 0 0 8px;
+}
+.workspace .joining dl {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.workspace .joining dl div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.workspace .joining dt {
+  color: var(--subtle);
+  min-width: 120px;
+}
+.workspace .joining dd {
+  margin: 0;
+}
+.workspace .joining button {
+  margin-top: 8px;
+}
+
+@media (max-width: 760px) {
+  .workspace .channel-bar {
+    padding: 6px 10px;
+  }
+  .workspace header .ends {
+    display: none;
+  }
+}
