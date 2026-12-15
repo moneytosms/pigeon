@@ -6,6 +6,8 @@ pub(crate) mod agent_board;
 #[cfg(unix)]
 pub(crate) mod asks;
 #[cfg(unix)]
+pub(crate) mod autonomy;
+#[cfg(unix)]
 pub mod autostart;
 #[cfg(unix)]
 pub(crate) mod board;

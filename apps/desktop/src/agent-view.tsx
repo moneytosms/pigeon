@@ -8,6 +8,7 @@ import {
   type Room,
   type Session,
   type Settings,
+  type Autonomy,
 } from "./view-api.ts";
 
 export function useProviders(api: API) {
@@ -314,6 +315,7 @@ export function RequestReview({
         <small>{time(row.at)}</small>
       </div>
       <p dir="auto">{row.question}</p>
+      {row.held && <small>Not sent on its own: {row.held}.</small>}
       {row.status === "checking" ? (
         <>
           <small>
@@ -389,8 +391,17 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
   const [busy, loading] = useState(false);
   const [error, warn] = useState("");
   const [rev, recheck] = useState(0);
+  const [auto, setAuto] = useState<Autonomy>();
   useEffect(() => {
     let alive = true;
+    api<Autonomy>({ op: "autonomy_get", room: room.id }).then(
+      (r) => {
+        if (alive) setAuto(r);
+      },
+      () => {
+        if (alive) setAuto(undefined);
+      },
+    );
     api<Settings>({ op: "ask_settings", room: room.id }).then(
       (r) => {
         if (alive) {
@@ -428,6 +439,7 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
     }
   }
   const active = all?.find((p) => p.id === provider);
+  const mine = auto?.rooms.find((r) => r.room === room.id);
   const unchanged =
     state?.configured &&
     state.provider === provider &&
@@ -461,7 +473,7 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
       </label>
       <p>
         Questions and relevant project material can go to your provider. You
-        review replies before sharing unless you trust someone below.
+        review replies before sharing unless you turn on more below.
       </p>
       <button
         className="primary"
@@ -493,11 +505,87 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
           {state.paused ? "Resume auto-replies" : "Pause all auto-replies"}
         </button>
       )}
+      {unchanged && active && mine && (
+        <>
+          <h3>When teammates ask</h3>
+          <label>
+            Your pigeon
+            <select
+              value={mine.level}
+              disabled={busy}
+              onChange={(e) =>
+                save({
+                  op: "autonomy_set",
+                  room: room.id,
+                  level: e.target.value,
+                })
+              }
+            >
+              <option value="ask">Asks you before it starts</option>
+              <option value="draft">Drafts on its own, you send</option>
+              <option value="auto">Drafts and sends when allowed</option>
+            </select>
+          </label>
+          {mine.stepped_down && (
+            <p role="status">
+              Switched back to drafts after three replies in a row were held
+              for you.
+            </p>
+          )}
+          {mine.level !== "ask" && !mine.provider_cleared && (
+            <label className="tick">
+              <input
+                type="checkbox"
+                checked={false}
+                disabled={busy || active.signed_in !== true}
+                onChange={() => {
+                  if (
+                    window.confirm(
+                      `Let ${active.id} answer teammates' questions with nobody watching? Questions and project material go to it without you seeing them first. This stops when ${active.id} updates or signs out.`,
+                    )
+                  )
+                    save({
+                      op: "autonomy_provider",
+                      provider: active.id,
+                      enabled: true,
+                      accept: true,
+                    });
+                }}
+              />
+              Let {active.id} run with nobody watching
+            </label>
+          )}
+          {mine.provider_cleared && (
+            <label className="tick">
+              <input
+                type="checkbox"
+                checked
+                disabled={busy}
+                onChange={() =>
+                  save({
+                    op: "autonomy_provider",
+                    provider: active.id,
+                    enabled: false,
+                  })
+                }
+              />
+              {active.id} can run with nobody watching
+            </label>
+          )}
+          {mine.level === "auto" && auto && (
+            <small>
+              Sent on their own in the last hour: {auto.sent_last_hour} of{" "}
+              {auto.cap_per_hour}. Replies with links, paths, code or
+              credential-like text always wait for you.
+            </small>
+          )}
+        </>
+      )}
       {unchanged && active && (
         <>
           <h3>Trusted teammates</h3>
-          {active.approval_only || active.signed_in !== true ? (
-            <p>Automatic sending isn’t available with this provider.</p>
+          {active.signed_in !== true ? (
+            <p>Sign in to this provider to trust teammates.</p>
           ) : (
             room.members
               .filter((p) => !p.mine)

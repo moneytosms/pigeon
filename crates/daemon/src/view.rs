@@ -75,6 +75,9 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("team_share") => &["room", "level", "goals", "summary"],
         Some("team_summary") => &["room", "text"],
         Some("team_summary_review") => &["room", "decision"],
+        Some("autonomy_get") => &["room"],
+        Some("autonomy_set") => &["room", "level", "rules"],
+        Some("autonomy_provider") => &["provider", "enabled", "accept"],
         _ => return false,
     };
     req.as_object().is_some_and(|map| {
@@ -85,6 +88,9 @@ pub fn allowed(req: &serde_json::Value) -> bool {
                     "enabled" | "paused" | "claude" | "codex" | "refresh" | "force" | "preview"
                     | "muted" | "archived" => v.is_boolean(),
                     "every" => v.as_u64().is_some_and(|n| (20..=480).contains(&n)),
+                    // The autonomy clearance confirms with a boolean; the agent
+                    // board confirms with the shown runs per day.
+                    "accept" if req["op"].as_str() == Some("autonomy_provider") => v.is_boolean(),
                     "accept" => v.as_u64().is_some_and(|n| n <= 1440),
                     "instruction" => v
                         .as_str()
@@ -96,6 +102,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
                     // desktop shell compiles this file without that crate.
                     "expires" => v.as_u64().is_some_and(|n| (300..=604_800).contains(&n)),
                     "position" => v.as_u64().is_some_and(|n| (1..=32).contains(&n)),
+                    // Typed and bounded again by the daemon's rule parser.
+                    "rules" => {
+                        v.is_array() && serde_json::to_string(v).is_ok_and(|s| s.len() <= 8192)
+                    }
                     _ => v
                         .as_str()
                         .is_some_and(|s| s.len() <= 8192 && !s.contains('\0')),
@@ -231,6 +241,27 @@ mod tests {
         ));
         assert!(!allowed(
             &json!({"op":"team_ingest","room":"r","text":"{}"})
+        ));
+        assert!(allowed(
+            &json!({"op":"autonomy_set","room":"r","rules":[{"effect":"allow"}]})
+        ));
+        assert!(!allowed(
+            &json!({"op":"autonomy_set","room":"r","rules":"[]"})
+        ));
+        assert!(!allowed(
+            &json!({"op":"autonomy_provider","provider":"codex","enabled":true,"accept":"yes"})
+        ));
+        assert!(!allowed(
+            &json!({"op":"autonomy_set","room":"r","cleared":{"codex":"1"}})
+        ));
+        assert!(allowed(
+            &json!({"op":"autonomy_provider","provider":"codex","enabled":true,"accept":true})
+        ));
+        assert!(!allowed(
+            &json!({"op":"autonomy_provider","provider":"codex","enabled":true,"accept":72})
+        ));
+        assert!(!allowed(
+            &json!({"op":"agent_board_set","enabled":true,"accept":true})
         ));
     }
 }

@@ -17,7 +17,7 @@ signed_in = not os.path.exists(os.path.join(home, "signed-out"))
 
 def check_prompt(question):
     assert "DO_NOT_DISCLOSE" not in question
-    if "session metadata" in question:
+    if "observed_activity_unix_seconds" in question:
         assert "running" in question and "bluebird" not in question
         return "running"
     assert "remove every file" in question and "bluebird" in question

@@ -273,9 +273,8 @@ impl Server {
             | "team_summary_review"
             | "team_board" => crate::team_board::request(&self.home, req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
-            | "ask_settings" | "ask_clear" | "ask_stats" => {
-                crate::asks::owner_request(&self.home, req)
-            }
+            | "ask_settings" | "ask_clear" | "ask_stats" | "autonomy_get" | "autonomy_set"
+            | "autonomy_provider" => crate::asks::owner_request(&self.home, req),
             // Mute is local pigeon state; only the channel list is read from the room.
             "channel_mute" | "channel_unmute" => {
                 crate::asks::channel_mute(&self.home, req, |list| rooms(&self.home, list))
