@@ -32,3 +32,6 @@ a finished release: see [what still needs field evidence](https://github.com/mon
   (milestone 1 issues #3 to #20).
 - No Windows package. The Windows desktop preview stays a CI artifact.
 - Rooms deliver only while the host's daemon is running.
+- Every release asset has a GitHub build provenance attestation. macOS
+  executables are signed and notarized only if the Apple signing secrets were
+  set for this build; Linux packages are verified by SHA-256 and attestation.

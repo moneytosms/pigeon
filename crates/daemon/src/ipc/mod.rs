@@ -49,8 +49,9 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
     }
     let mut trusted = req.clone();
     trusted["local_name"] = json!(&*name);
-    pigeon_rooms::request(home, &trusted).map_err(|_| {
+    pigeon_rooms::request(home, &trusted).map_err(|e| {
         match req["op"].as_str() {
+            Some("join") if e == pigeon_rooms::INVITE_NEEDS_UPDATE => "invite_needs_update",
             Some("join") => "invalid_invite",
             Some("send") => "send_refused",
             _ => "room_unavailable",
@@ -84,8 +85,15 @@ impl Server {
         self.db.lock().map_err(|_| "storage".into())
     }
     fn status(&self) -> Out<Value> {
-        let mut status =
-            json!({"pid":std::process::id(),"name":self.store()?.owner_name().map_err(storage)?});
+        let mut status = json!({
+            "pid":std::process::id(),
+            "name":self.store()?.owner_name().map_err(storage)?,
+            "app":pigeon_room_wire::APP_VERSION,
+            "protocol":pigeon_room_wire::PROTOCOL,
+        });
+        if let Some(update) = pigeon_rooms::update_hint(&self.home) {
+            status["update"] = update;
+        }
         // Present only when a newer release is published. See update.rs.
         if let Some(release) = crate::update::status() {
             status["release"] = release;

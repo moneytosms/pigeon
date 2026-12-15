@@ -77,7 +77,11 @@ function releaseTag(tag: unknown) {
     : undefined;
 }
 
-function note(state: Room["state"]) {
+function note({ state, compat }: Pick<Room, "state" | "compat">) {
+  if (compat === "host_outdated")
+    return "The host’s Pigeon is out of date. Messages will sync once they update.";
+  if (compat === "update_required")
+    return "This room needs a newer Pigeon. Update Pigeon to keep syncing.";
   switch (state) {
     case "pending":
       return "Waiting for the host to approve you. Keep this window open.";
@@ -175,8 +179,12 @@ export function Workspace({ api }: { api: API }) {
     try {
       await action();
       refresh();
-    } catch {
-      warn(reason);
+    } catch (e) {
+      warn(
+        (e instanceof Error ? e.message : e) === "invite_needs_update"
+          ? "This invite needs a newer Pigeon. Update Pigeon, then join again."
+          : reason,
+      );
     } finally {
       pending(false);
     }
@@ -350,6 +358,7 @@ export function Workspace({ api }: { api: API }) {
                 : [
                     m.guest && "Browser guest",
                     m.online === false ? "Offline" : "Online",
+                    m.outdated && "Pigeon out of date",
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -451,9 +460,9 @@ export function Workspace({ api }: { api: API }) {
         ) : (
           <>
             {local && controls}
-            {note(room.state) && (
+            {note(room) && (
               <p className="state" role="status">
-                {note(room.state)}
+                {note(room)}
               </p>
             )}
             {room.owner && room.pending.length > 0 && (

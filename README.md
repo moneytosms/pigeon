@@ -73,13 +73,27 @@ of a signed-in provider run.
 
 ## Build from source
 
-Use the pinned Rust toolchain, Node.js 24 and pnpm 11.25.0:
+Use rustup (it installs the pinned toolchain on first use), Node.js 24,
+pnpm 11.25.0, Python 3 and a C compiler (SQLite builds from source). From the
+repository root:
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 sh scripts/check.sh
-cargo run --locked -p pigeon-cli -- tui
 ```
+
+Then run one surface. They share the same daemon, name and rooms:
+
+```sh
+# Terminal chat
+cargo run --locked -p pigeon-cli -- tui
+# Your daemon in a local browser window (needs a default browser)
+pnpm web
+```
+
+The desktop window needs the Tauri system libraries; see
+[run from source](apps/desktop/src-tauri/README.md#run-from-source).
+`cargo run --locked -p pigeon-cli -- --help` lists the scriptable commands.
 
 [Daemon API](docs/daemon-api.md) · [Milestone scope](docs/milestone-1.md) ·
 [Release gates](docs/release-0.9.md) · [Film source](launch-film/)

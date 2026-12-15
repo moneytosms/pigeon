@@ -43,29 +43,22 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         return json.loads(result.stdout)["data"]
 
     def stop_group(app):
-        """Stop the app and every helper it started, then wait until all have exited."""
-        def group_gone():
+        # Stop every process the launch started, then wait until the group is
+        # gone so the temporary home can be removed without a race.
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(app.pid, sig)
+            except ProcessLookupError:
+                pass
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
+                app.poll()
                 try:
                     os.killpg(app.pid, 0)
                 except ProcessLookupError:
-                    return True
+                    return
                 time.sleep(0.1)
-            return False
-
-        try:
-            os.killpg(app.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            app.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            pass
-        if not group_gone():
-            os.killpg(app.pid, signal.SIGKILL)
-            app.wait(timeout=10)
-            assert group_gone(), "desktop helper processes did not exit"
+        raise AssertionError("desktop processes did not exit")
 
     def desktop_smoke():
         # No pre-existing daemon: the installed webview must make its own
@@ -74,8 +67,8 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         def launched(command, label):
             output = home / "desktop-smoke.log"
             with output.open("wb") as log:
-                # Own process group: the webview's helper processes keep
-                # writing caches under HOME after the app itself exits.
+                # Own process group: the webview spawns helper processes that
+                # outlive the launcher and keep writing caches into HOME.
                 app = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT,
                                        start_new_session=True)
                 try:
