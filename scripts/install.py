@@ -21,6 +21,10 @@ MAX = 256 * 1024 * 1024
 MAC = sys.platform == "darwin"
 APP = "Pigeon.app/Contents/MacOS"
 MARKER = ".pigeon-install"
+# Records which published tag is installed so `upgrade` can tell when it is
+# already current. Absent for --from-dir installs, which always reinstall.
+VERSION = ".pigeon-version"
+TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 DESKTOP = "pigeon-desktop"
 
 
@@ -43,6 +47,25 @@ def digest(path):
         while chunk := f.read(1024 * 1024):
             h.update(chunk)
     return h.hexdigest()
+
+
+def latest_tag():
+    """Resolve the newest published release from GitHub's own redirect."""
+    request = urllib.request.Request(f"{BASE}/latest", method="HEAD")
+    with urllib.request.urlopen(request, timeout=45) as response:
+        final = response.geturl()
+    require(final.startswith(BASE + "/tag/"), "no published release found")
+    tag = final[len(BASE + "/tag/"):]
+    require(TAG.fullmatch(tag), "unexpected release tag")
+    return tag
+
+
+def installed_tag(current):
+    marker = current / VERSION
+    if marker.is_symlink() or not marker.is_file():
+        return None
+    tag = marker.read_text(encoding="ascii").strip()
+    return tag if TAG.fullmatch(tag) else None
 
 
 def get(args, name, target, limit):
@@ -141,6 +164,14 @@ def apply(args):
         if args.mode == "upgrade":
             require(old, "nothing installed; choose desktop or lean")
             args.mode = old
+            if not args.from_dir and not args.version:
+                # Pin the download to one tag so "latest" cannot move mid-install.
+                args.version = latest_tag()
+                if installed_tag(current) == args.version:
+                    print(f"Pigeon {args.version} is already up to date.")
+                    return False
+        elif args.mode != "uninstall" and not args.from_dir and not args.version:
+            args.version = latest_tag()
 
         def links(flavor):
             if not flavor or flavor == "uninstall":
@@ -173,6 +204,8 @@ def apply(args):
                 require(expected == f"{digest(package)}  {name}", "SHA-256 verification failed")
                 stage.mkdir(mode=0o700)
                 unpack(package, stage, args.mode)
+                if args.version:
+                    (stage / VERSION).write_text(args.version + "\n", encoding="ascii")
 
             if old:
                 stop(bin_path(current, old) / "pigeon")
@@ -202,7 +235,9 @@ def apply(args):
         print("Pigeon removed. Identity, rooms and history retained.")
     else:
         entry = DESKTOP if args.mode == "desktop" else "pigeon tui"
-        print(f"Installed {args.mode}. Run ~/.local/bin/{entry}")
+        release = f" {args.version}" if args.version else ""
+        print(f"Installed {args.mode}{release}. Run ~/.local/bin/{entry}")
+    return True
 
 
 def main():
@@ -215,7 +250,7 @@ def main():
     args = parser.parse_args()
     if args.mode == "uninstall" and args.launch:
         parser.error("cannot launch while uninstalling")
-    if args.version and not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.version):
+    if args.version and not TAG.fullmatch(args.version):
         parser.error("invalid version")
     previous = os.umask(0o077)
     try:

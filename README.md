@@ -11,6 +11,17 @@ approve or decline it without handing over a session, transcript or API key.
 
 ## Try the candidate
 
+From a [published release](https://github.com/moneytosms/pigeon/releases), on Linux or
+macOS with Python 3.9 or newer:
+
+```sh
+curl -fsSLO https://github.com/moneytosms/pigeon/releases/latest/download/install.py
+python3 install.py desktop --launch   # or: lean
+```
+
+`python3 install.py upgrade` later moves you to the newest release. Before the
+first release is published, use a CI candidate instead:
+
 Use an unsigned Linux or Apple silicon macOS candidate from the
 [package workflow](https://github.com/moneytosms/pigeon/actions/workflows/release-candidate.yml).
 Choose a successful run for your revision, extract the outer artifact and review
