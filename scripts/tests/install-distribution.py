@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,31 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
                                 capture_output=True, timeout=30)
         return json.loads(result.stdout)["data"]
 
+    def stop_group(app):
+        """Stop the app and every helper it started, then wait until all have exited."""
+        def group_gone():
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    os.killpg(app.pid, 0)
+                except ProcessLookupError:
+                    return True
+                time.sleep(0.1)
+            return False
+
+        try:
+            os.killpg(app.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            app.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        if not group_gone():
+            os.killpg(app.pid, signal.SIGKILL)
+            app.wait(timeout=10)
+            assert group_gone(), "desktop helper processes did not exit"
+
     def desktop_smoke():
         # No pre-existing daemon: the installed webview must make its own
         # status request and start the correct sibling CLI.
@@ -48,7 +74,10 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         def launched(command, label):
             output = home / "desktop-smoke.log"
             with output.open("wb") as log:
-                app = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+                # Own process group: the webview's helper processes keep
+                # writing caches under HOME after the app itself exits.
+                app = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
                 try:
                     deadline = time.monotonic() + 45
                     while time.monotonic() < deadline and app.poll() is None:
@@ -68,9 +97,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
                         f"exit={app.poll()}, socket_exists={(state / 'daemon.sock').exists()}\n{tail}"
                     )
                 finally:
-                    if app.poll() is None:
-                        app.terminate()
-                        app.wait(timeout=10)
+                    stop_group(app)
 
         launched([sys.executable, "-B", artifacts / "install.py", "desktop",
                   "--from-dir", artifacts, "--launch"], "installed desktop alias")
