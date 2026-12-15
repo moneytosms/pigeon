@@ -70,6 +70,16 @@ pub fn message(m: &Value) -> String {
     )
 }
 
+/// Plain words for a version problem on a room summary or a member row.
+pub fn version_note(v: &Value) -> &'static str {
+    match v["compat"].as_str() {
+        Some("host_outdated") => "The host's Pigeon is out of date",
+        Some("update_required") => "Update Pigeon to keep syncing this room",
+        _ if v["outdated"] == true => "Pigeon out of date",
+        _ => "",
+    }
+}
+
 fn print_data(data: &Value, machine: bool) -> io::Result<()> {
     let mut out = io::stdout().lock();
     if machine {
@@ -94,7 +104,23 @@ fn print_item(out: &mut impl Write, item: &Value) -> io::Result<()> {
     } else if item["text"].is_string() && item["author"].is_string() {
         writeln!(out, "{}", message(item))
     } else {
-        writeln!(out, "{}", clean(&item.to_string()))
+        writeln!(out, "{}", clean(&item.to_string()))?;
+        // A room summary also says in words when versions stand in the way.
+        let room = version_note(item);
+        if !room.is_empty() {
+            writeln!(out, "{room}.")?;
+        }
+        let rows = [&item["members"], &item["pending"]];
+        for m in rows.into_iter().filter_map(Value::as_array).flatten() {
+            if !version_note(m).is_empty() {
+                let name = clean(m["name"].as_str().unwrap_or("A member"));
+                writeln!(
+                    out,
+                    "{name}'s Pigeon is out of date. Ask them to update it."
+                )?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -365,5 +391,28 @@ mod tests {
     #[test]
     fn render_inert() {
         assert_eq!(clean("Hi\x1b[1m\u{202e}\n👋"), "Hi�[1m�↵👋");
+    }
+    #[test]
+    fn version_problems_read_as_words() {
+        let mut out = Vec::new();
+        let room = json!({"name":"Sprint","state":"open","compat":"update_required",
+            "members":[{"name":"Ada\u{202e}","outdated":true},{"name":"Bo"}],"pending":[]});
+        print_item(&mut out, &room).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let lines: Vec<_> = text.lines().skip(1).collect();
+        assert_eq!(
+            lines,
+            [
+                "Update Pigeon to keep syncing this room.",
+                "Ada�'s Pigeon is out of date. Ask them to update it."
+            ]
+        );
+        let mut out = Vec::new();
+        print_item(
+            &mut out,
+            &json!({"name":"Sprint","state":"open","members":[]}),
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(out).unwrap().lines().count(), 1);
     }
 }
