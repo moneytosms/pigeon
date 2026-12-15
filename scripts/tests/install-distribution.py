@@ -50,6 +50,10 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
                 os.killpg(app.pid, sig)
             except ProcessLookupError:
                 pass
+            except PermissionError:
+                # macOS answers EPERM once only exited members remain.
+                if app.poll() is not None:
+                    return
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
                 app.poll()
@@ -57,6 +61,9 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
                     os.killpg(app.pid, 0)
                 except ProcessLookupError:
                     return
+                except PermissionError:
+                    if app.poll() is not None:
+                        return
                 time.sleep(0.1)
         raise AssertionError("desktop processes did not exit")
 
