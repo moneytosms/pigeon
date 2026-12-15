@@ -3,6 +3,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Unused invite links kept per room. Older ones stop working past this.
+pub(crate) const MAX_OPEN_INVITES: i64 = 32;
+
 pub(crate) type Fallible<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 fn random<const N: usize>() -> Fallible<[u8; N]> {
     let mut bytes = [0; N];
@@ -66,7 +69,7 @@ impl State {
         CREATE TABLE IF NOT EXISTS identity(id INTEGER PRIMARY KEY CHECK(id=1),seed BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,host TEXT NOT NULL,relay INTEGER NOT NULL,state TEXT NOT NULL,nonce TEXT,cursor INTEGER NOT NULL DEFAULT 0,seen INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS members(room TEXT,device TEXT,name TEXT NOT NULL,guest INTEGER NOT NULL,seen INTEGER NOT NULL,state TEXT NOT NULL,first_seq INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(room,device));
-        CREATE TABLE IF NOT EXISTS invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS invite_tokens(room TEXT NOT NULL,proof BLOB NOT NULL,PRIMARY KEY(room,proof));
         CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id),UNIQUE(room,reply_to));
         CREATE TABLE IF NOT EXISTS private_receipts(seq INTEGER PRIMARY KEY,recipient TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS by_room ON events(room,seq);
@@ -76,6 +79,22 @@ impl State {
             AND json_extract(packet,'$.message.kind')='human'
             AND json_extract(packet,'$.message.target') IS NOT NULL;
         ")?;
+        // Earlier versions kept one outstanding link per room, so a second
+        // invite silently voided the first. Carry those proofs over once.
+        if db
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='invites'",
+                [],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some()
+        {
+            db.execute_batch(
+                "INSERT OR IGNORE INTO invite_tokens(room,proof) SELECT room,proof FROM invites;
+                 DROP TABLE invites;",
+            )?;
+        }
         let mut seed = zeroize::Zeroizing::new([0u8; 32]);
         if let Some(bytes) = db
             .query_row("SELECT seed FROM identity WHERE id=1", [], |r| {
@@ -339,6 +358,22 @@ impl State {
                 },
             )
             .optional()?;
+        // A device that was declined or removed may ask again, but only with
+        // a fresh, unused link. It waits for approval like anyone else.
+        // Clients may keep resending a spent link, so only an unused one counts.
+        let refused = existing
+            .as_ref()
+            .is_some_and(|(state, ..)| state == "declined" || state == "removed");
+        let fresh = refused
+            && match r.nonce.as_ref().filter(|s| valid_id(s, 64)) {
+                Some(token) => tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM invite_tokens WHERE room=? AND proof=?)",
+                    params![room, &Sha256::digest(token.as_bytes())[..]],
+                    |row| row.get::<_, bool>(0),
+                )?,
+                None => false,
+            };
+        let existing = existing.filter(|_| !fresh);
         let Some((state, first, guest)) = existing else {
             let Some(token) = r.nonce.as_ref().filter(|s| valid_id(s, 64)) else {
                 return Ok(Response::Declined);
@@ -350,14 +385,14 @@ impl State {
             )?;
             if count >= MAX_MEMBERS as u64
                 || tx.execute(
-                    "DELETE FROM invites WHERE room=? AND proof=?",
+                    "DELETE FROM invite_tokens WHERE room=? AND proof=?",
                     params![room, &Sha256::digest(token.as_bytes())[..]],
                 )? != 1
             {
                 return Ok(Response::Declined);
             }
             tx.execute(
-                "INSERT INTO members VALUES(?,?,?,?,?,'pending',0)",
+                "INSERT OR REPLACE INTO members VALUES(?,?,?,?,?,'pending',0)",
                 params![room, peer, r.name, r.guest, now()],
             )?;
             tx.commit()?;
@@ -502,8 +537,15 @@ impl State {
                 };
                 let nonce = hex(&random::<32>()?);
                 tx.execute(
-                    "INSERT OR REPLACE INTO invites(room,proof) VALUES(?,?)",
+                    "INSERT INTO invite_tokens(room,proof) VALUES(?,?)",
                     params![id, &Sha256::digest(nonce.as_bytes())[..]],
+                )?;
+                // Every unused link stays valid until it is used. Keep the
+                // newest few so an old pile of links can't grow forever.
+                tx.execute(
+                    "DELETE FROM invite_tokens WHERE room=?1 AND rowid NOT IN
+                     (SELECT rowid FROM invite_tokens WHERE room=?1 ORDER BY rowid DESC LIMIT ?2)",
+                    params![id, MAX_OPEN_INVITES],
                 )?;
                 tx.commit()?;
                 let link = Invite {
@@ -522,7 +564,15 @@ impl State {
                     return Err("self join".into());
                 }
                 let id = &invite.room;
-                self.db.execute("INSERT INTO rooms(id,name,host,relay,state,nonce,seen) VALUES(?,'Joining…',?,?,'pending',?,?)",params![id,invite.host,invite.relay,invite.nonce,now()])?;
+                // A fresh link from the same host lets a declined or removed
+                // device ask again. Anything else keeps the existing row.
+                let retried = self.db.execute(
+                    "UPDATE rooms SET relay=?,state='pending',nonce=?,seen=? WHERE id=? AND host=? AND state IN ('declined','removed')",
+                    params![invite.relay, invite.nonce, now(), id, invite.host],
+                )?;
+                if retried == 0 {
+                    self.db.execute("INSERT INTO rooms(id,name,host,relay,state,nonce,seen) VALUES(?,'Joining…',?,?,'pending',?,?)",params![id,invite.host,invite.relay,invite.nonce,now()])?;
+                }
                 Ok(json!({"room":id,"id":id,"state":"pending"}))
             }
             "approve" | "decline" | "remove" => {

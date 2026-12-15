@@ -74,9 +74,9 @@ function note(state: Room["state"]) {
     case "pending":
       return "Waiting for the host to approve you. Keep this window open.";
     case "declined":
-      return "The host declined this profile’s request to join.";
+      return "This link was declined or already used. Ask the host for a new link to try again.";
     case "removed":
-      return "You’re no longer a member of this room.";
+      return "You’re no longer a member of this room. A new link from the host lets you ask to rejoin.";
     case "offline":
       return "Host offline. Pigeon will retry when they reconnect.";
     default:
