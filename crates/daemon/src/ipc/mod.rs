@@ -37,7 +37,8 @@ struct Server {
 static NAME: Mutex<String> = Mutex::new(String::new());
 
 /// Called only with local owner actions or vetted, independently approved
-/// replies. Never accept a message kind or a reply-to from the client.
+/// replies. Never accept a message kind from the client. A client reply-to is
+/// only ever a human reply in a shared room; see `Server::dispatch`.
 pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
     let name = NAME.lock().map_err(|_| "unavailable")?;
     if name.is_empty() {
@@ -150,18 +151,23 @@ impl Server {
         if self.stop.load(Ordering::SeqCst) {
             return Err("stopping".into());
         }
-        if [
-            "kind",
-            "reply_to",
-            "author",
-            "local_name",
-            "mine",
-            "delivered",
-        ]
-        .iter()
-        .any(|k| req.get(k).is_some())
+        if ["kind", "author", "local_name", "mine", "delivered"]
+            .iter()
+            .any(|k| req.get(k).is_some())
         {
             return Err("invalid".into());
+        }
+        if let Some(parent) = req.get("reply_to") {
+            // Only a person's reply in a shared room. The message kind stays
+            // human; pigeon answers and receipts never come from a client.
+            if op(req)? != "send"
+                || room(req)? == "local"
+                || !parent
+                    .as_str()
+                    .is_some_and(|id| pigeon_room_wire::valid_id(id, 32))
+            {
+                return Err("invalid".into());
+            }
         }
         match op(req)? {
             "status" => self.status(),
@@ -238,6 +244,16 @@ impl Server {
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
             | "ask_settings" | "ask_clear" => crate::asks::owner_request(&self.home, req),
+            "send" if req.get("reply_to").is_some() => {
+                let sent = rooms(&self.home, req)?;
+                // Answering a teammate's question yourself stops your pigeon.
+                if let (Some(room), Some(parent)) =
+                    (sent["room"].as_str(), sent["reply_to"].as_str())
+                {
+                    crate::asks::owner_answered(&self.home, room, &[parent]);
+                }
+                Ok(sent)
+            }
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
             | "tail" | "read" | "room_rename" | "room_extend" | "room_end" | "room_leave" => {
                 rooms(&self.home, req)

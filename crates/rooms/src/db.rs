@@ -146,21 +146,29 @@ impl State {
         CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,host TEXT NOT NULL,relay INTEGER NOT NULL,state TEXT NOT NULL,nonce TEXT,cursor INTEGER NOT NULL DEFAULT 0,seen INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS members(room TEXT,device TEXT,name TEXT NOT NULL,guest INTEGER NOT NULL,seen INTEGER NOT NULL,state TEXT NOT NULL,first_seq INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(room,device));
         CREATE TABLE IF NOT EXISTS invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL,expires INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id),UNIQUE(room,reply_to));
+        CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id));
         CREATE TABLE IF NOT EXISTS private_receipts(seq INTEGER PRIMARY KEY,recipient TEXT NOT NULL);
+        ")?;
+        Self::migrate_replies(&db)?;
+        db.execute_batch(
+            "
         CREATE TABLE IF NOT EXISTS compat(room TEXT NOT NULL,device TEXT NOT NULL,problem TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(room,device));
         CREATE TABLE IF NOT EXISTS newest_peer(id INTEGER PRIMARY KEY CHECK(id=1),app TEXT NOT NULL,protocol INTEGER NOT NULL,at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS rosters(room TEXT PRIMARY KEY,packet TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS seats(room TEXT,device TEXT,relay INTEGER NOT NULL,PRIMARY KEY(room,device));
         CREATE TABLE IF NOT EXISTS peer_acks(room TEXT,id TEXT,peer TEXT,ok INTEGER NOT NULL,PRIMARY KEY(room,id,peer));
         CREATE INDEX IF NOT EXISTS by_room ON events(room,seq);
+        CREATE INDEX IF NOT EXISTS by_reply ON events(room,reply_to) WHERE reply_to IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS one_answer ON events(room,reply_to)
+            WHERE json_extract(packet,'$.message.kind') IN ('pigeon','ask_status');
         CREATE INDEX IF NOT EXISTS by_ask_target ON events(
             room,json_extract(packet,'$.message.target'),json_extract(packet,'$.message.at'),seq
         ) WHERE delivered=1 AND reply_to IS NULL
             AND json_extract(packet,'$.message.kind')='human'
             AND json_extract(packet,'$.message.target') IS NOT NULL;
         CREATE TABLE IF NOT EXISTS reads(room TEXT PRIMARY KEY,seq INTEGER NOT NULL);
-        ")?;
+        ",
+        )?;
         Self::migrate(&mut db)?;
         Self::migrate_lifetime(&db)?;
         if had_rooms && !had_reads {
@@ -321,6 +329,41 @@ impl State {
         tx.commit()?;
         Ok(())
     }
+    /// Older databases allowed one event of any kind per reply_to. Human
+    /// replies may now share a parent, so rebuild the table without that
+    /// constraint. Sequence numbers are cursors and receipt keys: keep them.
+    fn migrate_replies(db: &Connection) -> Fallible<()> {
+        let schema: String = db.query_row(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='events'",
+            [],
+            |r| r.get(0),
+        )?;
+        if !schema.contains("UNIQUE(room,reply_to)") {
+            return Ok(());
+        }
+        db.execute_batch(
+            "
+        BEGIN IMMEDIATE;
+        CREATE TABLE events_replies(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id));
+        INSERT INTO events_replies(seq,room,id,author,packet,delivered,reply_to)
+            SELECT seq,room,id,author,packet,delivered,reply_to FROM events ORDER BY seq;
+        CREATE TEMP TABLE events_sequence AS
+            SELECT COALESCE((SELECT MAX(seq) FROM sqlite_sequence WHERE name='events'),0) AS seq;
+        DROP TABLE events;
+        ALTER TABLE events_replies RENAME TO events;
+        DELETE FROM sqlite_sequence WHERE name IN ('events','events_replies');
+        INSERT INTO sqlite_sequence(name,seq)
+            SELECT 'events',MAX((SELECT seq FROM temp.events_sequence),COALESCE((SELECT MAX(seq) FROM events),0));
+        DROP TABLE temp.events_sequence;
+        COMMIT;
+        ",
+        )
+        .inspect_err(|_| {
+            let _ = db.execute_batch("ROLLBACK");
+        })?;
+        Ok(())
+    }
+
     pub fn remote_rooms(&self) -> Fallible<Vec<(String, String, u8)>> {
         let mut st = self.db.prepare(
             "SELECT id,host,relay FROM rooms WHERE host!=? AND state IN ('pending','open','leaving')",
@@ -507,6 +550,7 @@ impl State {
         let parent: Signed = serde_json::from_str(&prev)?;
         if !parent.verify(&response.room)
             || parent.message.kind != "human"
+            || parent.message.reply_to.is_some()
             || parent.message.target.as_deref() != Some(&response.author)
         {
             return Err("not addressed".into());
@@ -560,7 +604,11 @@ impl State {
                 |_| Ok(()),
             )?;
         }
-        if m.reply_to.is_some() {
+        if m.kind == "human" {
+            if let Some(parent) = &m.reply_to {
+                Self::reply_parent(tx, room, parent, peer)?;
+            }
+        } else if m.reply_to.is_some() {
             let recipient = Self::recipient(tx, m)?;
             // Membership is authority, not the historical existence of a question.
             tx.query_row(
@@ -569,6 +617,20 @@ impl State {
                 |_| Ok(()),
             )?;
         }
+        Ok(())
+    }
+    // A human reply must name a public message that the author could read in
+    // this room. Private receipts and refused or pre-admission history do not
+    // qualify, and the reply never reveals anything about its parent itself.
+    fn reply_parent(tx: &Connection, room: &str, parent: &str, author: &str) -> Fallible<()> {
+        tx.query_row(
+            "SELECT 1 FROM events e WHERE e.room=? AND e.id=? AND e.delivered>=0
+             AND json_extract(e.packet,'$.message.kind') IN ('human','pigeon')
+             AND NOT EXISTS(SELECT 1 FROM private_receipts WHERE seq=e.seq)
+             AND e.seq>COALESCE((SELECT first_seq FROM members WHERE room=? AND device=?),0)",
+            params![room, parent, room, author],
+            |_| Ok(()),
+        )?;
         Ok(())
     }
     fn roster(db: &Connection, room: &str, me: &str, kind: &str) -> Fallible<Vec<Member>> {
@@ -719,9 +781,11 @@ impl State {
                 });
             }
             // A terminal response may be retried by ID but cannot be replaced.
-            if event.message.reply_to.is_some()
+            // Human replies are ordinary chat: many may share one parent.
+            if event.message.kind != "human"
                 && tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM events WHERE room=? AND reply_to=? AND id!=?)",
+                    "SELECT EXISTS(SELECT 1 FROM events WHERE room=? AND reply_to=? AND id!=?
+                     AND json_extract(packet,'$.message.kind') IN ('pigeon','ask_status'))",
                     params![room, event.message.reply_to, event.message.id],
                     |row| row.get::<_, bool>(0),
                 )?
@@ -1336,12 +1400,24 @@ impl State {
                 };
                 let signed = msg.sign(&self.key).ok_or("invalid message")?;
                 Self::validate_post(&tx, &signed, room, &self.me)?;
+                if signed.message.kind == "pigeon"
+                    && tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM events WHERE room=? AND reply_to=? AND author=?
+                         AND json_extract(packet,'$.message.kind')='human')",
+                        params![room, signed.message.reply_to, self.me],
+                        |r| r.get::<_, bool>(0),
+                    )?
+                {
+                    // The owner already answered in person; never publish a draft.
+                    return Err("answered by owner".into());
+                }
                 if signed.message.kind == "ask_status" {
                     // A restart between durable enqueue and updating the local
                     // request record must not duplicate a terminal receipt.
                     let previous: Option<String> = tx
                         .query_row(
-                            "SELECT packet FROM events WHERE room=? AND reply_to=? AND author=?",
+                            "SELECT packet FROM events WHERE room=? AND reply_to=? AND author=?
+                             AND json_extract(packet,'$.message.kind') IN ('pigeon','ask_status')",
                             params![room, signed.message.reply_to, self.me],
                             |r| r.get(0),
                         )
@@ -1427,11 +1503,16 @@ impl State {
                 self.summary(room)
             }
             // Owner daemon lookup only. This operation is not exposed over IPC.
+            // `replied` marks a question this device already answered with a
+            // human reply, so the owner daemon must not draft or publish one.
             "targeted_asks" => {
                 let from = req["from"].as_u64().ok_or("invalid start")?;
                 let through = req["through"].as_u64().ok_or("invalid end")?;
                 let mut stmt = self.db.prepare(
-                    "SELECT e.packet FROM events e
+                    "SELECT e.packet,EXISTS(SELECT 1 FROM events answer WHERE answer.room=e.room
+                        AND answer.reply_to=e.id AND answer.author=?
+                        AND json_extract(answer.packet,'$.message.kind')='human')
+                     FROM events e
                      JOIN members m ON m.room=e.room AND m.device=e.author AND m.state='open'
                      JOIN rooms r ON r.id=e.room AND r.state='open'
                      WHERE e.room=? AND e.author!=? AND e.delivered=1 AND e.reply_to IS NULL
@@ -1442,12 +1523,14 @@ impl State {
                      ORDER BY e.seq DESC LIMIT 128",
                 )?;
                 let mut values = Vec::new();
-                for raw in stmt
-                    .query_map(params![room, self.me, self.me, from, through], |row| {
-                        row.get::<_, String>(0)
-                    })?
-                {
-                    values.push(wire_value(&serde_json::from_str(&raw?)?, &self.me, true)?);
+                for row in stmt.query_map(
+                    params![self.me, room, self.me, self.me, from, through],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
+                )? {
+                    let (raw, replied) = row?;
+                    let mut value = wire_value(&serde_json::from_str(&raw)?, &self.me, true)?;
+                    value["replied"] = json!(replied);
+                    values.push(value);
                 }
                 values.reverse();
                 Ok(json!(values))

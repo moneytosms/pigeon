@@ -241,8 +241,12 @@ impl Message {
             && self.text.chars().filter(|c| *c == '\n').count() < 16
             && self.text.chars().all(|c| safe(c) || c == '\n')
             && match self.kind.as_str() {
+                // A human reply only names its parent. The host checks that
+                // the parent exists in the same room before accepting it.
                 "human" => {
-                    self.reply_to.is_none()
+                    self.reply_to
+                        .as_ref()
+                        .is_none_or(|id| valid_id(id, 32) && id != &self.id)
                         && self
                             .target
                             .as_ref()
@@ -679,5 +683,36 @@ mod tests {
             serde_json::to_string(&Response::Ended).unwrap(),
             r#"{"status":"ended"}"#
         );
+    }
+    fn human(key: &SigningKey, reply_to: Option<String>) -> Message {
+        Message {
+            room: "a".repeat(32),
+            id: "b".repeat(32),
+            author: hex(&key.verifying_key().to_bytes()),
+            name: "Ada".into(),
+            text: "Same here".into(),
+            at: 1,
+            kind: "human".into(),
+            target: None,
+            reply_to,
+        }
+    }
+
+    #[test]
+    fn human_replies_name_one_other_message() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let plain = human(&key, None).sign(&key).unwrap();
+        // Messages without a reply keep their original signed encoding.
+        assert!(
+            plain
+                .message
+                .signing_bytes()
+                .ends_with(br#""reply_to":null}"#)
+        );
+        let reply = human(&key, Some("c".repeat(32))).sign(&key).unwrap();
+        assert!(reply.verify(&"a".repeat(32)));
+        assert!(human(&key, Some("b".repeat(32))).sign(&key).is_none());
+        assert!(human(&key, Some("C".repeat(32))).sign(&key).is_none());
+        assert!(human(&key, Some("c".repeat(31))).sign(&key).is_none());
     }
 }

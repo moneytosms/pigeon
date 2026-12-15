@@ -75,7 +75,8 @@ fn request_state(row: &Value, rows: &[Value], now: u64) -> &'static str {
         r["room"] == row["room"]
             && r["author"] == row["target"]
             && r["reply_to"] == row["id"]
-            && (r["kind"] == "pigeon" || r["kind"] == "ask_status")
+            // A reply in person from the target answers the question too.
+            && (r["kind"] == "pigeon" || r["kind"] == "ask_status" || r["kind"] == "human")
     }) {
         return "";
     }
@@ -738,7 +739,11 @@ mod tests {
         assert_eq!(request_state(&q, std::slice::from_ref(&r), 910), "");
         assert!(message(&r).contains("request status: declined"));
         r["kind"] = json!("pigeon");
-        assert_eq!(request_state(&q, &[r], 910), "");
+        assert_eq!(request_state(&q, std::slice::from_ref(&r), 910), "");
+        r["kind"] = json!("human");
+        assert_eq!(request_state(&q, std::slice::from_ref(&r), 909), "");
+        r["author"] = json!("b");
+        assert_eq!(request_state(&q, &[r], 909), " · checking");
     }
     #[test]
     fn distinguish_asks_from_plain_messages_and_unwrap_invites() {

@@ -109,6 +109,7 @@ pigeon --json providers
 pigeon bind --room "$ROOM" --provider codex --project "$PWD"
 pigeon --json settings --room "$ROOM"
 pigeon send --room "$ROOM" --target "$MEMBER" "Where are the tests?"
+pigeon send --room "$ROOM" --reply-to "$MESSAGE" "In crates/rooms"  # reply in person
 pigeon --json inbox --room "$ROOM"                    # recipient
 pigeon review "$REQUEST" prepare                     # if checking
 pigeon --json inbox --room "$ROOM"                    # inspect draft

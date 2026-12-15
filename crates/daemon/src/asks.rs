@@ -41,6 +41,8 @@ enum Phase {
     Sent,
     Declined,
     Failed,
+    /// The owner replied in person. No draft is published and no receipt sent.
+    Cancelled,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Entry {
@@ -366,6 +368,35 @@ pub fn finish(
         }
         Ok(())
     })
+}
+
+/// The owner posted a human reply to these questions in `room`. Stop the
+/// pigeon for each one unless publishing already began; a publish already in
+/// flight is refused by room storage instead. Returns provider runs to cancel.
+fn cancel_answered(home: &Path, room: &str, request_ids: &[&str]) -> Result<Vec<String>, String> {
+    transaction(home, |s| {
+        let mut running = Vec::new();
+        for id in request_ids {
+            let Some(e) = s.queue.get_mut(*id).filter(|e| e.room == room) else {
+                continue;
+            };
+            if e.phase == Phase::Running {
+                running.push((*id).to_owned());
+            }
+            if matches!(e.phase, Phase::Checking | Phase::Running | Phase::Review) {
+                e.phase = Phase::Cancelled;
+                e.answer = None;
+                e.automatic = false;
+            }
+        }
+        Ok(running)
+    })
+}
+
+pub(crate) fn owner_answered(home: &Path, room: &str, request_ids: &[&str]) {
+    for id in cancel_answered(home, room, request_ids).unwrap_or_default() {
+        let _ = crate::provider::request(&json!({"op":"cancel","request_id":id}));
+    }
 }
 
 fn looks_secret(value: &str) -> bool {
@@ -784,12 +815,19 @@ pub(crate) fn start(home: PathBuf) {
                         let Some(rows) = rows.as_array() else {
                             continue;
                         };
+                        // Human replies never wake a pigeon, even when they
+                        // also mention someone: only a root question does.
+                        let mut answered = Vec::new();
                         for row in rows {
                             if row["kind"] != "human"
                                 || row["mine"] != false
                                 || row["target"].as_str() != Some(mine)
                                 || !row["reply_to"].is_null()
                             {
+                                continue;
+                            }
+                            if row["replied"] != false {
+                                answered.extend(row["id"].as_str());
                                 continue;
                             }
                             let fields = (
@@ -805,6 +843,9 @@ pub(crate) fn start(home: PathBuf) {
                             {
                                 let _ = enqueue_verified(&home, id, key, author, body, time);
                             }
+                        }
+                        if !answered.is_empty() {
+                            owner_answered(&home, key, &answered);
                         }
                     }
                 }
@@ -1230,6 +1271,54 @@ mod tests {
         assert_eq!(
             request(&home, &json!({"op":"ask_settings","room":ROOM})).unwrap()["room_paused"],
             true
+        );
+    }
+
+    #[test]
+    fn owner_reply_cancels_queued_running_and_drafted_requests() {
+        const OTHER: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+        for stage in ["queued", "running", "review"] {
+            let temp = tempfile::tempdir().unwrap();
+            let home = temp.path().canonicalize().unwrap();
+            bind(&home, ROOM);
+            assert!(enqueue_verified(&home, ID, ROOM, PEER, "Which branch?", clock()).unwrap());
+            let prepare = json!({"op":"ask_review","request_id":ID,"decision":"prepare"});
+            if stage != "queued" {
+                request(&home, &prepare).unwrap();
+                assert!(next(&home, &[]).unwrap().is_some());
+            }
+            if stage == "review" {
+                finish(&home, ID, Ok("Draft answer"), true).unwrap();
+            }
+            // Same ID in another room is not this question.
+            assert!(cancel_answered(&home, OTHER, &[ID]).unwrap().is_empty());
+            let running = cancel_answered(&home, ROOM, &[ID]).unwrap();
+            assert_eq!(running.len(), usize::from(stage == "running"));
+            let inbox = request(&home, &json!({"op":"ask_inbox"})).unwrap();
+            assert_eq!(inbox[0]["status"], "cancelled");
+            assert!(inbox[0]["answer"].is_null());
+            // Nothing resumes, publishes or tells the asker it was declined.
+            assert!(next(&home, &[]).unwrap().is_none());
+            assert!(finish(&home, ID, Ok("Late answer"), true).is_err());
+            assert!(publish(&home, ID, false, None, |_| panic!()).is_err());
+            assert!(publish(&home, ID, true, None, |_| panic!()).is_err());
+            assert!(request(&home, &prepare).is_err());
+            flush_receipts(&home, |_| panic!("no receipt after an owner reply")).unwrap();
+            assert!(!enqueue_verified(&home, ID, ROOM, PEER, "Which branch?", clock()).unwrap());
+        }
+    }
+
+    #[test]
+    fn owner_reply_leaves_sent_and_publishing_requests_alone() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        queue(&home, "Forty", true);
+        assert!(publish(&home, ID, false, None, |_| Err(fail("transport_error"))).is_err());
+        assert!(cancel_answered(&home, ROOM, &[ID]).unwrap().is_empty());
+        assert_eq!(
+            request(&home, &json!({"op":"ask_inbox"})).unwrap()[0]["status"],
+            "publishing"
         );
     }
 
