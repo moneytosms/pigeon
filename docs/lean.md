@@ -95,9 +95,9 @@ pigeon --json channel create --room "$ROOM" --category Build frontend   # host
 pigeon channel rename --room "$ROOM" frontend web                       # host, same ID
 pigeon channel move --room "$ROOM" web 1                                # host, 1 = top
 pigeon channel category --room "$ROOM" web                              # host, clear label
-pigeon channel archive --room "$ROOM" web                               # host, read-only
 pigeon send --room "$ROOM" --channel web "Login page is up"
-pigeon --json tail --room "$ROOM" --channel "#web" --follow
+pigeon --json tail --room "$ROOM" --channel "#web" --limit 20
+pigeon channel archive --room "$ROOM" web                               # host, read-only
 ```
 
 `--channel` takes a channel ID or name. Without it, send and tail use
