@@ -43,13 +43,13 @@
 <article><svg viewBox="0 0 120 82" aria-hidden="true"><path d="M54 12V4M43 4H64M77 21L83 13M79 10L88 17" stroke="#ffcf69"/><circle cx="54" cy="45" r="31" fill="#c9d5ff"/><path d="M54 45V22A23 23 0 0 1 77 45Z" fill="#ea5436"/><path d="M53 45L38 51M12 24H22M3 39H14M9 52H13" stroke="#fffaf0"/></svg>
 <h3>The host stays in charge</h3><p>The host’s Pigeon handles live delivery. Removing a member stops future access, but can’t erase copies they received.</p></article>
 </div>
-<a class="line" href="guide/#relay">Read about room and relay access <span aria-hidden="true">→</span></a>
+<a class="line" href="guide/#rooms">Read about room and relay access <span aria-hidden="true">→</span></a>
 </div></section>
 <section class="wrap section" id="film">
 <div class="intro"><div><p class="eyebrow">The launch film</p><h2>One quick question.</h2></div><p>The demo clock is ticking. One teammate needs an answer, and the other is still in the middle of a fix. A dramatized look at the approval-only workflow.</p></div>
 <div class="cinema">
 <video controls preload="none" playsinline poster="assets/launch.jpg" aria-label="One quick question, the Pigeon launch film"><source src="assets/launch.mp4" type="video/mp4"><source src="assets/launch.webm" type="video/webm"><track default src="assets/launch.vtt" kind="captions" label="English" srclang="en">Your browser does not support video.</video>
-<div class="fallback" hidden><img src="assets/flight.svg" alt="" width="270" height="230"><p>The film is unavailable in this copy.</p><a href="guide/#relay">Follow the room walkthrough instead →</a></div></div>
+<div class="fallback" hidden><img src="assets/flight.svg" alt="" width="270" height="230"><p>The film is unavailable in this copy.</p><a href="guide/#rooms">Follow the room walkthrough instead →</a></div></div>
 <div class="caption"><a href="assets/launch.mp4" download id="download">Download MP4 ↓</a><a href="guide/#agents">Read the walkthrough →</a></div>
 </section>
 <div class="airmail"></div>
@@ -59,9 +59,9 @@
 <div class="choices" role="group" aria-label="Installation options">
 <a href="#browser" aria-controls="browser">Browser</a><a href="#desktop" aria-controls="desktop">Desktop</a><a href="#terminal" aria-controls="terminal">Terminal</a>
 </div>
-<article class="option" id="browser"><div><h3>Two ways to use the browser.</h3><p>Open your owner workspace locally with the desktop package, or use a room invite as a guest when the matching guest build is deployed.</p><a class="line" href="guide/#browser">Browser setup →</a></div><div><pre><code>pigeon web</code></pre><p class="aside">The owner link is private. Browser guests don’t run agents.</p></div></article>
-<article class="option" id="desktop"><div><h3>Give chat its own window.</h3><p>Download and extract your platform’s latest tested candidate artifact. Then run this from the extracted folder.</p><a class="line" href="guide/#desktop">Install Desktop →</a></div><div><pre><code>python3 install.py desktop --from-dir . --launch</code></pre><p class="aside">Unsigned candidate. See the guide for system dependencies.</p></div></article>
-<article class="option" id="terminal"><div><h3>Stay at the keyboard.</h3><p>Install the lean package to use Pigeon without a graphical app.</p><a class="line" href="guide/#terminal">Set up the terminal →</a></div><div><pre><code>python3 install.py lean --from-dir . --launch
+<article class="option" id="browser"><div><h3>Two ways to use the browser.</h3><p>Open your owner workspace locally with the desktop package, or use a room invite as a guest when the matching guest build is deployed.</p><a class="line" href="guide/#owner-web">Browser setup →</a></div><div><pre><code>pigeon web</code></pre><p class="aside">The owner link is private. Browser guests don’t run agents.</p></div></article>
+<article class="option" id="desktop"><div><h3>Give chat its own window.</h3><p>Download and extract your platform’s latest tested candidate artifact. Then run this from the extracted folder.</p><a class="line" href="guide/#install">Install Desktop →</a></div><div><pre><code>python3 install.py desktop --from-dir . --launch</code></pre><p class="aside">Unsigned candidate. See the guide for system dependencies.</p></div></article>
+<article class="option" id="terminal"><div><h3>Stay at the keyboard.</h3><p>Install the lean package to use Pigeon without a graphical app.</p><a class="line" href="guide/#install">Set up the terminal →</a></div><div><pre><code>python3 install.py lean --from-dir . --launch
 pigeon tui</code></pre><p class="aside">F3 joins a room. F9 creates an invite.</p></div></article>
 </section></main>
 <footer><div class="wrap"><a class="brand" href="./"><img src="assets/pigeon.svg" width="36" height="36" alt="">pigeon</a><p>A source preview. Use fictional data.<br>This site doesn’t host a chat service.</p><nav aria-label="More"><a href="guide/">Guide</a><a href="https://github.com/moneytosms/pigeon/blob/main/docs/security.md">Security</a><a href="https://github.com/moneytosms/pigeon">Source <span class="out" aria-hidden="true">↗</span></a></nav></div></footer>

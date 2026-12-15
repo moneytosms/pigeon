@@ -100,6 +100,14 @@ footer .brand{font-size:1.4rem}
 .guide summary:hover{color:var(--blue)}
 .guide section>:last-child{margin-bottom:0}
 .guide .note{border-inline-start:4px solid var(--accent);background:#f8efd9;padding:16px 20px;border-radius:0 8px 8px 0}
+.guide h3{scroll-margin-top:28px}
+.table-scroll{overflow-x:auto;margin-block:22px}
+.guide table{border-collapse:collapse;width:100%;font-size:.95rem}
+.guide caption{text-align:start;font-weight:700;padding-bottom:8px}
+.guide :is(th,td){text-align:start;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--rule)}
+.guide th{font-weight:700}
+.guide kbd{font:600 .85em/1 ui-monospace,"Courier New",monospace;border:1px solid var(--rule);border-bottom-width:2px;border-radius:5px;padding:2px 5px;background:#fff;white-space:nowrap}
+.mast nav a[aria-current="page"]{text-decoration:underline;text-underline-offset:.3em}
 @media(max-width:950px){
   .hero{grid-template-columns:50% 50%}
   .hero h1{font-size:clamp(52px,7.8vw,75px)}
