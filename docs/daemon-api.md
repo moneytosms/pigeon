@@ -54,16 +54,31 @@ Every request includes `op`. A question mark after a field below marks it option
 | `status` | none | `{pid,name}`. Empty name means setup is needed for shared rooms. |
 | `profile` | `name?` | Read or set the display name; returns status. |
 | `stop` | none | `{stopping:true}`. The Rust client waits for socket retirement. |
-| `send` | `room?,text,target?` | Stored message. Only shared rooms allow a target member ID. |
-| `tail` | `room?,limit?` | Messages oldest first, default last 50. Use 1 to 100. |
+| `send` | `room?,text,target?,channel?` | Stored message. Only shared rooms allow a target member ID or a channel. |
+| `tail` | `room?,limit?,channel?` | Messages oldest first, default last 50. Use 1 to 100. With `channel`, only that channel. |
 | `subscribe` | `room?` | Continuous events, described below. |
 | `rooms` | none | Shared room summaries. |
 | `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending}`; mine is the local device ID. |
 | `invite` | `room?,name?` | `{room,link}`. Omit room to create a room. Treat the link as private. |
 | `join` | `link` | `{room,state}`; pending until the host approves. |
 | `approve`, `decline`, `remove` | `room,member` | Host action: `{room,member,state}`. Use the member ID, not the display name. |
+| `channels` | `room` | `{room,owner,version,channels}` in display order, described below. |
+| `channel_create` | `room,name,category?` | Host action: the new channel. |
+| `channel_rename` | `room,channel,name` | Host action: the channel, same ID. |
+| `channel_archive` | `room,channel,archived?` | Host action. `archived` defaults to true; false reopens it. |
+| `channel_move` | `room,channel,position?,category?` | Host action. Position 1 is the top. An empty category clears it. |
 
 Omitting the room for a message selects `local`, a private notebook outside all peer outboxes. Notes persist in SQLite, with a 32 KiB body limit. Shared room messages have a 4096-byte limit and fewer than 16 newlines. IDs and authors are opaque strings; times are Unix seconds. Never supply `kind`, `reply_to`, `author`, `local_name`, `mine` or `delivered`. A shared message can carry `target` or `reply_to`; absent values may be null. A pigeon answer references the question ID via `reply_to`. Delivery means local persistence in the notebook or host acceptance in a shared room, **not** that someone read the message.
+
+### Channels
+
+Every shared room starts with `#general`, whose ID equals the room ID. A channel row is `{id,name,category,archived,general,position}`. Wherever a request takes `channel`, pass the stable ID or the current name, with or without `#`, ignoring case; prefer IDs, because names can change. Without `channel`, `send` posts to `#general`, and messages from older peers that carry no channel belong to `#general`. Every message reply includes its resolved `channel` ID. A pigeon reply or request receipt always stays in its question's channel.
+
+Only the room host changes channels. Names are 1 to 32 visible characters without spaces or a leading `#`, unique in the room ignoring case, archived channels included. A category is an optional label of up to 40 characters. A room holds at most 32 channels. `#general` can be renamed but not archived. An archived channel stays readable; the host refuses new posts to it, including posts queued before a member learned of the archive (they appear with `failed:true`).
+
+Each change produces a new version of the room's channel list, signed by the host. Members receive the whole list during their normal sync whenever their version is older, and verify it against the host key in their invite. A member admitted later therefore sees every channel, even though it receives no messages from before its admission. Until a member's first sync, it sees `#general` only. All channels have the same membership; a channel is not private.
+
+Channel errors use these codes: `not_owner`, `unknown_channel`, `channel_exists`, `channel_limit`, `channel_archived`, `general_channel`, `invalid_name`, `invalid_category`, `invalid_position` and `invalid_channel`. The `local` notebook has no channels; passing `channel` there is `invalid`.
 
 ### Live events
 
@@ -76,7 +91,7 @@ Omitting the room for a message selects `local`, a private notebook outside all 
 {"event":"message","message":{"id":"2","room":"local","text":"Next","at":1800000001,"mine":true,"delivered":true,"kind":"human","author":"local","name":"Mina"}}
 ```
 
-A shared-room status contains `room,state,members,pending`; a `delivery` event updates an existing message by ID. Status repeats roughly every ten seconds. A final `stopping` status, EOF or an error ends the subscription. On reconnect, repeat the snapshot procedure. If a burst outruns the shared stream's 200-row comparison window, `resync_required` signals lost overlap; this stream is not an archive.
+A shared-room status contains `room,state,members,pending`; a `delivery` event updates an existing message by ID. The stream carries every channel of the room; filter message events by `message.channel`. Status repeats roughly every ten seconds. A final `stopping` status, EOF or an error ends the subscription. On reconnect, repeat the snapshot procedure. If a burst outruns the shared stream's 200-row comparison window, `resync_required` signals lost overlap; this stream is not an archive.
 
 ## Providers and sessions
 

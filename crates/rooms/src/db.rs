@@ -15,8 +15,21 @@ fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
+/// A refusal with a stable, user-facing error code (lowercase and `_`).
+#[derive(Debug)]
+pub(crate) struct Refused(pub &'static str);
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for Refused {}
+fn refuse<T>(code: &'static str) -> Fallible<T> {
+    Err(Box::new(Refused(code)))
+}
 fn wire_value(s: &Signed, id: &str, delivered: bool) -> Fallible<Value> {
     let mut msg = serde_json::to_value(&s.message)?;
+    msg["channel"] = json!(s.message.channel_id());
     msg["mine"] = json!(s.message.author == id);
     msg["delivered"] = json!(delivered);
     Ok(msg)
@@ -70,6 +83,10 @@ impl State {
         CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id),UNIQUE(room,reply_to));
         CREATE TABLE IF NOT EXISTS private_receipts(seq INTEGER PRIMARY KEY,recipient TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS by_room ON events(room,seq);
+        CREATE TABLE IF NOT EXISTS channel_lists(room TEXT PRIMARY KEY,version INTEGER NOT NULL,packet TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS by_channel ON events(
+            room,COALESCE(json_extract(packet,'$.message.channel'),room),seq
+        );
         CREATE INDEX IF NOT EXISTS by_ask_target ON events(
             room,json_extract(packet,'$.message.target'),json_extract(packet,'$.message.at'),seq
         ) WHERE delivered=1 AND reply_to IS NULL
@@ -124,6 +141,7 @@ impl State {
         // acknowledges them. The next empty poll publishes the new label.
         let post: Option<Signed> = raw.map(|raw| serde_json::from_str(&raw)).transpose()?;
         let name = post.as_ref().map_or(&self.name, |p| &p.message.name);
+        let channels = Self::stored_channels(&self.db, room)?.map_or(0, |c| c.channels.version);
         Ok(Request {
             room: room.into(),
             name: name.clone(),
@@ -131,6 +149,7 @@ impl State {
             nonce,
             after,
             post,
+            channels: Some(channels),
         })
     }
     pub fn sync_apply(&mut self, host: &str, req: &Request, reply: Response) -> Fallible<()> {
@@ -168,7 +187,16 @@ impl State {
                 members,
                 events,
                 accepted,
+                channels,
             } => {
+                // Verified above as signed by the pinned host. Never go back
+                // to an older version.
+                if let Some(list) = channels {
+                    let held = Self::stored_channels(&tx, room)?.map_or(0, |c| c.channels.version);
+                    if list.channels.version > held {
+                        Self::store_channels(&tx, &list)?;
+                    }
+                }
                 tx.execute(
                     "UPDATE rooms SET state='open',name=?,nonce=NULL WHERE id=?",
                     params![name, room],
@@ -277,6 +305,17 @@ impl State {
                 params![room, t],
                 |_| Ok(()),
             )?;
+        }
+        let list = Self::channel_list(tx, room)?;
+        match list.channels.iter().find(|c| c.id == m.channel_id()) {
+            None => return refuse("unknown_channel"),
+            Some(c) if c.archived => return refuse("channel_archived"),
+            Some(_) => {}
+        }
+        if let Some(parent) = &m.reply_to
+            && Self::parent_channel(tx, room, parent)?.as_deref() != Some(m.channel_id())
+        {
+            return refuse("invalid_channel");
         }
         if m.reply_to.is_some() {
             let recipient = Self::recipient(tx, m)?;
@@ -403,6 +442,13 @@ impl State {
             None
         };
         let members = Self::roster(&tx, room, &self.me, "open")?;
+        let channels = match r.channels {
+            Some(held) => {
+                let list = Self::host_channels(&tx, &self.key, room)?;
+                (list.channels.version != held).then_some(list)
+            }
+            None => None,
+        };
         let events = {
             let mut stmt = tx.prepare(
                 "SELECT seq,packet FROM events WHERE room=? AND seq>?
@@ -425,7 +471,216 @@ impl State {
             members,
             events,
             accepted,
+            channels,
         })
+    }
+    fn stored_channels(db: &Connection, room: &str) -> Fallible<Option<SignedChannels>> {
+        let raw: Option<String> = db
+            .query_row(
+                "SELECT packet FROM channel_lists WHERE room=?",
+                [room],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(raw.map(|raw| serde_json::from_str(&raw)).transpose()?)
+    }
+    fn store_channels(db: &Connection, list: &SignedChannels) -> Fallible<()> {
+        db.execute(
+            "INSERT OR REPLACE INTO channel_lists(room,version,packet) VALUES(?,?,?)",
+            params![
+                list.channels.room,
+                list.channels.version,
+                serde_json::to_string(list)?
+            ],
+        )?;
+        Ok(())
+    }
+    /// The newest list this device holds, or the `#general`-only list every
+    /// room starts with (rooms created before channels, or not yet synced).
+    fn channel_list(db: &Connection, room: &str) -> Fallible<Channels> {
+        Ok(
+            Self::stored_channels(db, room)?
+                .map_or_else(|| Channels::initial(room), |c| c.channels),
+        )
+    }
+    /// Host only: sign the next version of the list and keep it.
+    fn publish(db: &Connection, key: &SigningKey, mut list: Channels) -> Fallible<SignedChannels> {
+        list.version += 1;
+        let signed = list.sign(key).ok_or("invalid channel list")?;
+        Self::store_channels(db, &signed)?;
+        Ok(signed)
+    }
+    fn host_channels(db: &Connection, key: &SigningKey, room: &str) -> Fallible<SignedChannels> {
+        match Self::stored_channels(db, room)? {
+            Some(list) => Ok(list),
+            None => Self::publish(db, key, Channels::initial(room)),
+        }
+    }
+    fn parent_channel(db: &Connection, room: &str, id: &str) -> Fallible<Option<String>> {
+        let raw: Option<String> = db
+            .query_row(
+                "SELECT packet FROM events WHERE room=? AND id=?",
+                params![room, id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(raw
+            .map(|raw| serde_json::from_str::<Signed>(&raw))
+            .transpose()?
+            .map(|p| p.message.channel_id().to_owned()))
+    }
+    fn channel_rows(list: &Channels) -> Vec<Value> {
+        list.channels
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                json!({"id":c.id,"name":c.name,"category":c.category,"archived":c.archived,
+                    "general":c.id==list.room,"position":i+1})
+            })
+            .collect()
+    }
+    fn channel_key(req: &Value) -> Fallible<Option<&str>> {
+        match req.get("channel") {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if !s.is_empty() && s.len() <= 128 => Ok(Some(s)),
+            _ => refuse("invalid_channel"),
+        }
+    }
+    /// Host-only channel edit. The closure changes the list and returns the
+    /// ID of the channel it touched; the result is signed as a new version.
+    fn edit_channels(
+        &mut self,
+        room: &str,
+        edit: impl FnOnce(&mut Channels) -> Fallible<String>,
+    ) -> Fallible<Value> {
+        let tx = self.db.transaction()?;
+        let host: Option<String> = tx
+            .query_row(
+                "SELECT host FROM rooms WHERE id=? AND state='open'",
+                [room],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match host {
+            None => return refuse("room_unavailable"),
+            Some(h) if h != self.me => return refuse("not_owner"),
+            Some(_) => {}
+        }
+        let mut list = Self::channel_list(&tx, room)?;
+        let id = edit(&mut list)?;
+        let signed = Self::publish(&tx, &self.key, list)?;
+        tx.commit()?;
+        let rows = Self::channel_rows(&signed.channels);
+        let mut row = rows
+            .into_iter()
+            .find(|c| c["id"] == id.as_str())
+            .ok_or("missing channel")?;
+        row["room"] = json!(room);
+        row["version"] = json!(signed.channels.version);
+        Ok(row)
+    }
+    fn channel_op(&mut self, op: &str, room: &str, req: &Value) -> Fallible<Value> {
+        let text = |k: &str| match req.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.clone())),
+            _ => Err(Box::new(Refused("invalid")) as Box<dyn std::error::Error + Send + Sync>),
+        };
+        let category = match text("category")? {
+            Some(c) if c.is_empty() => Some(None),
+            Some(c) if valid_name(&c) => Some(Some(c)),
+            Some(_) => return refuse("invalid_category"),
+            None => None,
+        };
+        let name = text("name")?;
+        let key = Self::channel_key(req)?.map(str::to_owned);
+        let find = |list: &Channels| -> Fallible<usize> {
+            let id = list
+                .find(key.as_deref().ok_or(Refused("invalid_channel"))?)
+                .ok_or(Refused("unknown_channel"))?
+                .id
+                .clone();
+            Ok(list.channels.iter().position(|c| c.id == id).unwrap_or(0))
+        };
+        let check_name = |list: &Channels, name: Option<String>, skip: Option<usize>| {
+            let name = name
+                .filter(|n| valid_channel_name(n))
+                .ok_or(Refused("invalid_name"))?;
+            if list
+                .channels
+                .iter()
+                .enumerate()
+                .any(|(i, c)| Some(i) != skip && same_name(&c.name, &name))
+            {
+                return refuse("channel_exists");
+            }
+            Ok(name)
+        };
+        match op {
+            "channel_create" => {
+                let id = hex(&random::<16>()?);
+                self.edit_channels(room, |list| {
+                    let name = check_name(list, name, None)?;
+                    if list.channels.len() >= MAX_CHANNELS {
+                        return refuse("channel_limit");
+                    }
+                    list.channels.push(Channel {
+                        id: id.clone(),
+                        name,
+                        category: category.flatten(),
+                        archived: false,
+                    });
+                    Ok(id)
+                })
+            }
+            "channel_rename" => self.edit_channels(room, |list| {
+                let i = find(list)?;
+                list.channels[i].name = check_name(list, name, Some(i))?;
+                Ok(list.channels[i].id.clone())
+            }),
+            "channel_archive" => {
+                let archived = match req.get("archived") {
+                    None => true,
+                    Some(Value::Bool(b)) => *b,
+                    Some(_) => return refuse("invalid"),
+                };
+                self.edit_channels(room, |list| {
+                    let i = find(list)?;
+                    if list.channels[i].id == room {
+                        return refuse("general_channel");
+                    }
+                    list.channels[i].archived = archived;
+                    Ok(list.channels[i].id.clone())
+                })
+            }
+            "channel_move" => {
+                let position = match req.get("position") {
+                    None => None,
+                    Some(p) => Some(
+                        p.as_u64()
+                            .filter(|p| (1..=MAX_CHANNELS as u64).contains(p))
+                            .ok_or(Refused("invalid_position"))? as usize,
+                    ),
+                };
+                if position.is_none() && category.is_none() {
+                    return refuse("invalid");
+                }
+                self.edit_channels(room, |list| {
+                    let i = find(list)?;
+                    if let Some(category) = category {
+                        list.channels[i].category = category;
+                    }
+                    let channel = list.channels.remove(i);
+                    let id = channel.id.clone();
+                    let to = position.map_or(i, |p| p - 1);
+                    if to > list.channels.len() {
+                        return refuse("invalid_position");
+                    }
+                    list.channels.insert(to, channel);
+                    Ok(id)
+                })
+            }
+            _ => refuse("invalid"),
+        }
     }
     fn summary(&self, room: &str) -> Fallible<Value> {
         let (name, host, mut state, seen): (String, String, String, u64) = self.db.query_row(
@@ -491,6 +746,7 @@ impl State {
                         "INSERT INTO members VALUES(?,?,?,0,?,'open',0)",
                         params![id, self.me, self.name, now()],
                     )?;
+                    Self::host_channels(&tx, &self.key, &id)?;
                     id
                 } else {
                     tx.query_row(
@@ -542,6 +798,19 @@ impl State {
                 }
                 Ok(json!({"room":room,"member":peer,"state":state}))
             }
+            "channels" => {
+                let host: String =
+                    self.db
+                        .query_row("SELECT host FROM rooms WHERE id=?", [room], |r| r.get(0))?;
+                let list = Self::channel_list(&self.db, room)?;
+                Ok(
+                    json!({"room":room,"owner":host==self.me,"version":list.version,
+                    "channels":Self::channel_rows(&list)}),
+                )
+            }
+            "channel_create" | "channel_rename" | "channel_archive" | "channel_move" => {
+                self.channel_op(op, room, req)
+            }
             "send" => {
                 let tx = self.db.transaction()?;
                 let host: String = tx.query_row(
@@ -550,6 +819,17 @@ impl State {
                     |r| r.get(0),
                 )?;
                 let delivered = host == self.me;
+                // A reply stays in its question's channel; otherwise resolve
+                // the requested channel (ID or name) against the known list.
+                let channel = if let Some(parent) = req["reply_to"].as_str() {
+                    Self::parent_channel(&tx, room, parent)?
+                } else if let Some(key) = Self::channel_key(req)? {
+                    let list = Self::channel_list(&tx, room)?;
+                    Some(list.find(key).ok_or(Refused("unknown_channel"))?.id.clone())
+                } else {
+                    None
+                }
+                .filter(|c| c != room);
                 let msg = Message {
                     room: room.into(),
                     id: hex(&random::<16>()?),
@@ -560,6 +840,7 @@ impl State {
                     kind: req["kind"].as_str().unwrap_or("human").to_owned(),
                     target: req["target"].as_str().map(str::to_owned),
                     reply_to: req["reply_to"].as_str().map(str::to_owned),
+                    channel,
                 };
                 let signed = msg.sign(&self.key).ok_or("invalid message")?;
                 Self::validate_post(&tx, &signed, room, &self.me)?;
@@ -615,13 +896,28 @@ impl State {
             }
             "tail" => {
                 let limit = req["limit"].as_u64().unwrap_or(50).clamp(1, 200);
-                let mut stmt = self.db.prepare(
-                    "SELECT packet,delivered FROM events WHERE room=?
-                     AND NOT EXISTS(SELECT 1 FROM private_receipts WHERE seq=events.seq AND recipient!=?)
-                     ORDER BY seq DESC LIMIT ?",
-                )?;
+                let channel = match Self::channel_key(req)? {
+                    Some(key) => Self::channel_list(&self.db, room)?
+                        .find(key)
+                        .ok_or(Refused("unknown_channel"))?
+                        .id
+                        .clone(),
+                    None => String::new(),
+                };
+                // An empty channel means every channel of the room. The
+                // filter repeats the by_channel index expression verbatim.
+                let filter = if channel.is_empty() {
+                    "?4=''"
+                } else {
+                    "COALESCE(json_extract(packet,'$.message.channel'),room)=?4"
+                };
+                let mut stmt = self.db.prepare(&format!(
+                    "SELECT packet,delivered FROM events WHERE room=?1 AND {filter}
+                     AND NOT EXISTS(SELECT 1 FROM private_receipts WHERE seq=events.seq AND recipient!=?2)
+                     ORDER BY seq DESC LIMIT ?3"
+                ))?;
                 let mut values = Vec::new();
-                for row in stmt.query_map(params![room, self.me, limit], |r| {
+                for row in stmt.query_map(params![room, self.me, limit, channel], |r| {
                     Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
                 })? {
                     let (raw, delivered) = row?;

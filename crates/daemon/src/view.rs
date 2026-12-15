@@ -4,8 +4,13 @@ pub fn allowed(req: &serde_json::Value) -> bool {
     let keys: &[&str] = match req["op"].as_str() {
         Some("status" | "providers" | "rooms" | "ask_inbox") => &[],
         Some("profile") => &["name"],
-        Some("send") => &["text", "room", "target"],
-        Some("tail") => &["room", "limit"],
+        Some("send") => &["text", "room", "target", "channel"],
+        Some("tail") => &["room", "limit", "channel"],
+        Some("channels") => &["room"],
+        Some("channel_create") => &["room", "name", "category"],
+        Some("channel_rename") => &["room", "channel", "name"],
+        Some("channel_archive") => &["room", "channel", "archived"],
+        Some("channel_move") => &["room", "channel", "position", "category"],
         Some("ask") => &["provider", "project", "question", "request_id"],
         Some("query") => &[
             "provider",
@@ -31,7 +36,8 @@ pub fn allowed(req: &serde_json::Value) -> bool {
             (k == "op" || keys.contains(&k.as_str()))
                 && match k.as_str() {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
-                    "enabled" | "paused" => v.is_boolean(),
+                    "enabled" | "paused" | "archived" => v.is_boolean(),
+                    "position" => v.as_u64().is_some_and(|n| (1..=32).contains(&n)),
                     _ => v
                         .as_str()
                         .is_some_and(|s| s.len() <= 8192 && !s.contains('\0')),
@@ -56,9 +62,18 @@ mod tests {
             json!({"op":"profile","name":{"nested":true}}),
             json!({"op":"invite","relay":"https://example.org"}),
             json!({"op":"ask_trust","enabled":"true"}),
+            json!({"op":"channel_archive","room":"r","channel":"c","archived":"yes"}),
+            json!({"op":"channel_move","room":"r","channel":"c","position":"1"}),
+            json!({"op":"channel_create","room":"r","name":"n","id":"chosen"}),
         ] {
             assert!(!allowed(&request));
         }
         assert!(allowed(&json!({"op":"send","text":"Hello","room":"local"})));
+        assert!(allowed(
+            &json!({"op":"channel_move","room":"r","channel":"c","position":2})
+        ));
+        assert!(allowed(
+            &json!({"op":"send","text":"Hi","room":"r","channel":"frontend"})
+        ));
     }
 }

@@ -14,6 +14,9 @@ pub const PAGE: usize = 16;
 pub const MAX_MEMBERS: usize = 10;
 pub const MAX_REQUEST: usize = 16 * 1024;
 pub const MAX_RESPONSE: usize = 200 * 1024;
+/// Upper bound on channels per room, archived ones included. Keeps the
+/// host-signed channel list small enough to ride along with a sync page.
+pub const MAX_CHANNELS: usize = 32;
 pub const RELAYS: [&str; 4] = [
     "https://use1-1.relay.n0.iroh.link./",
     "https://usw1-1.relay.n0.iroh.link./",
@@ -59,6 +62,20 @@ pub fn valid_name(s: &str) -> bool {
         && s.chars().all(safe)
 }
 
+/// A channel name: a visible label without spaces or a leading `#`, at most
+/// 32 characters. A name may not look like a channel ID, so a lookup by ID or
+/// name is never ambiguous. Uniqueness is case-insensitive (see `same_name`).
+pub fn valid_channel_name(s: &str) -> bool {
+    valid_name(s)
+        && s.chars().count() <= 32
+        && !s.starts_with('#')
+        && !s.chars().any(char::is_whitespace)
+        && !valid_id(&s.to_ascii_lowercase(), 32)
+}
+pub fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Invite {
@@ -101,11 +118,24 @@ pub struct Message {
     pub kind: String,
     pub target: Option<String>,
     pub reply_to: Option<String>,
+    /// Absent means the room's `#general` channel, whose ID is the room ID.
+    /// General is always encoded as absent, so messages from peers that
+    /// predate channels keep their exact signing bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
 }
 impl Message {
+    /// The channel this message belongs to. `#general` shares the room ID.
+    pub fn channel_id(&self) -> &str {
+        self.channel.as_deref().unwrap_or(&self.room)
+    }
     fn valid(&self) -> bool {
         valid_id(&self.room, 32)
             && valid_id(&self.id, 32)
+            && self
+                .channel
+                .as_ref()
+                .is_none_or(|c| valid_id(c, 32) && c != &self.room)
             && valid_name(&self.name)
             && self.at > 0
             && self.at < i64::MAX as u64
@@ -193,6 +223,10 @@ pub struct Request {
     pub nonce: Option<String>,
     pub after: u64,
     pub post: Option<Signed>,
+    /// Version of the host-signed channel list this member already holds.
+    /// Absent for peers that predate channels; the host then sends no list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channels: Option<u64>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -208,6 +242,9 @@ pub enum Response {
         members: Vec<Member>,
         events: Vec<(u64, Signed)>,
         accepted: Option<String>,
+        /// Sent only when the member's list version differs from the host's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channels: Option<SignedChannels>,
     },
 }
 impl Response {
@@ -216,6 +253,7 @@ impl Response {
             name,
             members,
             events,
+            channels,
             ..
         } = self
         else {
@@ -226,6 +264,7 @@ impl Response {
             || events.len() > PAGE
             || !members.iter().any(|m| m.id == host && !m.guest)
             || !members.iter().any(|m| m.id == me)
+            || channels.as_ref().is_some_and(|c| !c.verify(room, host))
         {
             return false;
         }
@@ -245,5 +284,220 @@ impl Response {
             cursor = *seq;
         }
         true
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Eq, PartialEq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Channel {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
+}
+
+/// The whole channel list of a room, in display order. Only the host signs
+/// it, and every change increases `version`. A full signed snapshot, rather
+/// than a log of changes, lets a member admitted later (who never receives
+/// events from before admission) learn every channel and verify it against
+/// the host key pinned in the invite.
+#[derive(Clone, Serialize, Deserialize, Eq, PartialEq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Channels {
+    pub room: String,
+    pub version: u64,
+    pub channels: Vec<Channel>,
+}
+impl Channels {
+    /// The list a room starts with: `#general`, which uses the room ID.
+    pub fn initial(room: &str) -> Self {
+        Self {
+            room: room.into(),
+            version: 0,
+            channels: vec![Channel {
+                id: room.into(),
+                name: "general".into(),
+                category: None,
+                archived: false,
+            }],
+        }
+    }
+    /// Look up a channel by exact ID, or by name ignoring case and a leading `#`.
+    pub fn find(&self, key: &str) -> Option<&Channel> {
+        let name = key.strip_prefix('#').unwrap_or(key);
+        self.channels
+            .iter()
+            .find(|c| c.id == key)
+            .or_else(|| self.channels.iter().find(|c| same_name(&c.name, name)))
+    }
+    pub fn valid(&self) -> bool {
+        valid_id(&self.room, 32)
+            && self.version < i64::MAX as u64
+            && !self.channels.is_empty()
+            && self.channels.len() <= MAX_CHANNELS
+            && self
+                .channels
+                .iter()
+                .any(|c| c.id == self.room && !c.archived)
+            && self.channels.iter().enumerate().all(|(i, c)| {
+                valid_id(&c.id, 32)
+                    && valid_channel_name(&c.name)
+                    && c.category.as_deref().is_none_or(valid_name)
+                    && self.channels[..i]
+                        .iter()
+                        .all(|p| p.id != c.id && !same_name(&p.name, &c.name))
+            })
+    }
+    fn signing_bytes(&self) -> Vec<u8> {
+        let mut b = b"PIGEON-TEAM-CHANNELS-V1\0".to_vec();
+        serde_json::to_writer(&mut b, self).expect("typed channel list");
+        b
+    }
+    pub fn sign(self, k: &SigningKey) -> Option<SignedChannels> {
+        if self.version == 0 || !self.valid() {
+            return None;
+        }
+        let signature = B64.encode(k.sign(&self.signing_bytes()).to_bytes());
+        Some(SignedChannels {
+            channels: self,
+            signature,
+        })
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Eq, PartialEq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct SignedChannels {
+    pub channels: Channels,
+    pub signature: String,
+}
+impl SignedChannels {
+    /// True only for a valid list for this room signed by the pinned host.
+    pub fn verify(&self, room: &str, host: &str) -> bool {
+        let c = &self.channels;
+        if c.room != room || c.version == 0 || !c.valid() || self.signature.len() != 86 {
+            return false;
+        }
+        let Some(k) = key(host).and_then(|k| VerifyingKey::from_bytes(&k).ok()) else {
+            return false;
+        };
+        let Some(sig) = B64
+            .decode(&self.signature)
+            .ok()
+            .and_then(|b| Signature::from_slice(&b).ok())
+        else {
+            return false;
+        };
+        k.verify_strict(&c.signing_bytes(), &sig).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const ROOM: &str = "0123456789abcdef0123456789abcdef";
+    fn signer(n: u8) -> (SigningKey, String) {
+        let k = SigningKey::from_bytes(&[n; 32]);
+        let id = hex(&k.verifying_key().to_bytes());
+        (k, id)
+    }
+    fn message(author: &str) -> Message {
+        Message {
+            room: ROOM.into(),
+            id: "ab".repeat(16),
+            author: author.into(),
+            name: "Ada".into(),
+            text: "hello".into(),
+            at: 1_800_000_000,
+            kind: "human".into(),
+            target: None,
+            reply_to: None,
+            channel: None,
+        }
+    }
+
+    #[test]
+    fn general_messages_keep_their_pre_channel_encoding() {
+        let (k, id) = signer(7);
+        let signed = message(&id).sign(&k).unwrap();
+        let json = serde_json::to_string(&signed).unwrap();
+        assert!(!json.contains("channel"));
+        // A packet written before channels existed still parses and verifies.
+        let old: Signed = serde_json::from_str(&json).unwrap();
+        assert!(old.verify(ROOM));
+        assert_eq!(old.message.channel_id(), ROOM);
+        // General has one encoding only: naming the room ID is refused.
+        let mut m = message(&id);
+        m.channel = Some(ROOM.into());
+        assert!(m.clone().sign(&k).is_none());
+        m.channel = Some("not-an-id".into());
+        assert!(m.clone().sign(&k).is_none());
+        m.channel = Some("cd".repeat(16));
+        let other = m.sign(&k).unwrap();
+        assert!(other.verify(ROOM));
+        let mut moved = other.clone();
+        moved.message.channel = None;
+        assert!(!moved.verify(ROOM));
+    }
+
+    #[test]
+    fn channel_lists_are_host_signed_and_unique_ignoring_case() {
+        let (host, host_id) = signer(1);
+        let (other, _) = signer(2);
+        let mut list = Channels::initial(ROOM);
+        list.version = 1;
+        list.channels.push(Channel {
+            id: "cd".repeat(16),
+            name: "Frontend".into(),
+            category: Some("Build".into()),
+            archived: false,
+        });
+        assert_eq!(list.find("#frontend").unwrap().id, "cd".repeat(16));
+        assert_eq!(list.find(ROOM).unwrap().name, "general");
+        let signed = list.clone().sign(&host).unwrap();
+        assert!(signed.verify(ROOM, &host_id));
+        assert!(!signed.verify(&"ef".repeat(16), &host_id));
+        assert!(!list.clone().sign(&other).unwrap().verify(ROOM, &host_id));
+        let mut tampered = signed.clone();
+        tampered.channels.channels[1].name = "backend".into();
+        assert!(!tampered.verify(ROOM, &host_id));
+        let wire = serde_json::to_string(&signed).unwrap();
+        assert_eq!(
+            serde_json::from_str::<SignedChannels>(&wire).unwrap(),
+            signed
+        );
+
+        let mut dup = list.clone();
+        dup.channels[1].name = "GENERAL".into();
+        assert!(dup.sign(&host).is_none());
+        let mut archived = list.clone();
+        archived.channels[0].archived = true;
+        assert!(archived.sign(&host).is_none());
+        let mut unversioned = list.clone();
+        unversioned.version = 0;
+        assert!(unversioned.sign(&host).is_none());
+        let mut full = list;
+        for i in 0..MAX_CHANNELS {
+            full.channels.push(Channel {
+                id: format!("{i:032x}"),
+                name: format!("c{i}"),
+                category: None,
+                archived: false,
+            });
+        }
+        assert!(full.sign(&host).is_none());
+        for bad in [
+            "",
+            "two words",
+            "#lead",
+            "x\u{202e}",
+            &"a".repeat(33),
+            &"AB".repeat(16),
+        ] {
+            assert!(!valid_channel_name(bad), "{bad:?}");
+        }
+        assert!(valid_channel_name("front-end_2"));
     }
 }

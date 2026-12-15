@@ -65,6 +65,7 @@ fn scratch_room_persists_but_cannot_impersonate_a_reply() {
         "local_name",
         "delivered",
         "target",
+        "channel",
     ] {
         let mut forged = json!({"op":"send","text":"ignored"});
         forged[key] = json!("x");
@@ -87,6 +88,12 @@ fn scratch_room_persists_but_cannot_impersonate_a_reply() {
     for limit in [json!(0), json!(101), json!(-1), json!("1")] {
         assert!(s.dispatch(&json!({"op":"tail","limit":limit})).is_err());
     }
+    // The private notebook has no channels.
+    assert_eq!(
+        s.dispatch(&json!({"op":"tail","channel":"general"}))
+            .unwrap_err(),
+        "invalid"
+    );
 }
 
 #[test]

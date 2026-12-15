@@ -49,7 +49,12 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
     }
     let mut trusted = req.clone();
     trusted["local_name"] = json!(&*name);
-    pigeon_rooms::request(home, &trusted).map_err(|_| {
+    pigeon_rooms::request(home, &trusted).map_err(|e| {
+        // Channel refusals already carry a stable code such as not_owner.
+        if !e.is_empty() && e.len() <= 32 && e.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        {
+            return e;
+        }
         match req["op"].as_str() {
             Some("join") => "invalid_invite",
             Some("send") => "send_refused",
@@ -125,7 +130,10 @@ impl Server {
                 self.status()
             }
             "send" if room(req)? == "local" => {
-                if req.get("kind").is_some() || req.get("target").is_some() {
+                if req.get("kind").is_some()
+                    || req.get("target").is_some()
+                    || req.get("channel").is_some()
+                {
                     return Err("invalid".into());
                 }
                 let text = req["text"].as_str().ok_or("invalid")?;
@@ -135,6 +143,9 @@ impl Server {
                 ))
             }
             "tail" if room(req)? == "local" => {
+                if req.get("channel").is_some() {
+                    return Err("invalid".into());
+                }
                 let limit = match req.get("limit") {
                     None => 50,
                     Some(n) => n
@@ -155,7 +166,8 @@ impl Server {
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
             | "ask_settings" => crate::asks::owner_request(&self.home, req),
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
-            | "tail" => rooms(&self.home, req),
+            | "tail" | "channels" | "channel_create" | "channel_rename" | "channel_archive"
+            | "channel_move" => rooms(&self.home, req),
             _ => Err("unsupported".into()),
         }
     }

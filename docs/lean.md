@@ -87,6 +87,23 @@ pigeon send --room "$ROOM" "Ready to test"
 pigeon --json tail --room "$ROOM" --limit 20 --follow
 ```
 
+Channels (the host edits; everyone reads and posts):
+
+```sh
+pigeon channels --room "$ROOM"
+pigeon --json channel create --room "$ROOM" --category Build frontend   # host
+pigeon channel rename --room "$ROOM" frontend web                       # host, same ID
+pigeon channel move --room "$ROOM" web 1                                # host, 1 = top
+pigeon channel category --room "$ROOM" web                              # host, clear label
+pigeon channel archive --room "$ROOM" web                               # host, read-only
+pigeon send --room "$ROOM" --channel web "Login page is up"
+pigeon --json tail --room "$ROOM" --channel "#web" --follow
+```
+
+`--channel` takes a channel ID or name. Without it, send and tail use
+`#general` and every channel respectively. A member sees the host's latest
+channel list after its next sync.
+
 ```sh
 pigeon --json providers
 pigeon bind --room "$ROOM" --provider codex --project "$PWD"
