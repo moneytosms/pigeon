@@ -190,6 +190,8 @@ fn execute() -> Result<(), String> {
 #[cfg(unix)]
 mod commands;
 #[cfg(unix)]
+mod help;
+#[cfg(unix)]
 mod terminal;
 
 fn main() -> ExitCode {
