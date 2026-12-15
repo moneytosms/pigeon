@@ -11,6 +11,7 @@ import {
   Bird,
   Check,
   ChevronRight,
+  CircleHelp,
   CirclePlus,
   Copy,
   EllipsisVertical,
@@ -49,6 +50,8 @@ import { InviteDetails, inviteFrom, type Invite } from "./invite-details.tsx";
 import { inviteFacts } from "./fingerprint.ts";
 import { END_PRESETS, endLine, endPreset, type EndPreset } from "./lifetime.ts";
 import type { ReplyChip } from "./reply.ts";
+import { Help } from "./help.tsx";
+import { focusComposer, stepRoom, useShortcuts } from "./shortcuts.ts";
 import {
   initials,
   type API,
@@ -74,7 +77,8 @@ type Panel =
   | "Room settings"
   | "Channels"
   | "Pinned messages"
-  | "Channel topic";
+  | "Channel topic"
+  | "Help";
 type WorkspaceState = {
   name: string;
   release?: string;
@@ -125,6 +129,13 @@ function systemPermission(): NotificationPermission | "unsupported" {
     ? "unsupported"
     : Notification.permission;
 }
+
+const sheets = {
+  requests: "Requests",
+  "new-room": "New room",
+  "join-room": "Join a room",
+  help: "Help",
+} as const satisfies Record<string, Panel>;
 
 function note({ state, compat, direct }: Pick<Room, "state" | "compat" | "direct">) {
   if (compat === "host_outdated")
@@ -371,6 +382,14 @@ export function Workspace({ api }: { api: API }) {
     [api, room?.id],
   );
   const channel = room && currentChannel(data?.channels, channelId, room.id);
+  useShortcuts((action) => {
+    if (!data?.name || !room) return;
+    if (action === "previous-room" || action === "next-room") {
+      const ids = data.rooms.map((r) => r.id);
+      go(stepRoom(ids, room.id, action === "next-room" ? 1 : -1));
+    } else if (action === "focus-composer") focusComposer();
+    else show(sheets[action]);
+  });
   async function run(
     action: () => Promise<void>,
     reason: string | ((code: string) => string),
@@ -617,6 +636,10 @@ export function Workspace({ api }: { api: API }) {
           in a terminal.
         </p>
       )}
+      <button className="help-link" onClick={() => show("Help")}>
+        <CircleHelp />
+        Help
+      </button>
       <button className="identity" onClick={() => show("Your profile")}>
         <span className="badge">{initials(data.name)}</span>
         <strong>{data.name}</strong>
@@ -840,6 +863,14 @@ export function Workspace({ api }: { api: API }) {
                 read={markRead}
                 above={extras.above}
                 tools={extras.tools}
+                emptyHint={
+                  !local &&
+                  room.owner &&
+                  room.state === "open" &&
+                  room.members.length <= 1
+                    ? "Invite someone with the Invite button above."
+                    : undefined
+                }
               />
             )}
             {readable && !offline && channels && channel?.archived && (
@@ -983,6 +1014,7 @@ export function Workspace({ api }: { api: API }) {
               }}
             />
           )}
+          {panel === "Help" && <Help />}
           {panel === "Requests" &&
             (asks.length ? asks.map(review) : <p>No pending requests.</p>)}
           {(panel === "Join a room" || panel === "New room") && (
@@ -1016,6 +1048,11 @@ export function Workspace({ api }: { api: API }) {
                   </select>
                 </label>
               )}
+              <p>
+                {panel === "Join a room"
+                  ? "Paste the full invite link someone sent you. The host approves you next, so keep this window open."
+                  : "You’ll get a one-use invite to share privately. Approve whoever opens it."}
+              </p>
               <button className="primary" disabled={busy || !input.trim()}>
                 {panel === "Join a room"
                   ? "Request to join"

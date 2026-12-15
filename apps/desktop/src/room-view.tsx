@@ -37,6 +37,7 @@ export function ChatHistory({
   read,
   above,
   tools,
+  emptyHint = "Write the first one below.",
 }: {
   rows: Message[];
   firstUnread?: string | null;
@@ -46,6 +47,7 @@ export function ChatHistory({
   // message, and per-message buttons such as Reply or Pin.
   above?: (m: Message) => ReactNode;
   tools?: (m: Message) => ReactNode;
+  emptyHint?: string;
 }) {
   const end = useRef(true);
   const [jump, showJump] = useState(false);
@@ -153,7 +155,7 @@ export function ChatHistory({
         {!visible.length && (
           <div className="start">
             <strong>No messages yet</strong>
-            <span>Write the first one below.</span>
+            <span>{emptyHint}</span>
           </div>
         )}
         {visible.map((m, i) => {
@@ -435,6 +437,10 @@ export function WriteMessage({
           <Send />
         </button>
       </div>
+      <small className="hint" aria-hidden="true">
+        Enter to send · Shift+Enter for a new line
+        {candidates.length > 0 && " · @ to ask a teammate’s pigeon"}
+      </small>
     </div>
   );
 }
