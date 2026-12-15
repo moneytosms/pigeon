@@ -109,6 +109,9 @@ pigeon board                                         # progress; or kanban, lane
 pigeon board add list Today
 pigeon board item Today "Write the release notes"
 pigeon board check Today 1 done
+pigeon board metrics                                 # per-lane metrics with an estimated finish range
+pigeon board metrics Today percent,finish,blocked    # pick what a lane shows
+pigeon board guess Today "before the March demo"     # your own guess, shown apart from the estimate
 pigeon --json board
 ```
 

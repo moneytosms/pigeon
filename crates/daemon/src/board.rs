@@ -2,8 +2,8 @@
 //! the private daemon home. GitHub is read with the owner's own `gh` login,
 //! read only, from a fixed argv; nothing here is sent to a room.
 use pigeon_board::{
-    Board, Goal, Lane, ListItem, MAX_GOALS, MAX_LIST_ITEMS, MAX_NAME, MAX_TEXT, Source, State,
-    activity, check_goal, clean, file, github, kanban, list_lane, progress,
+    Board, Goal, Guess, Lane, ListItem, MAX_GOALS, MAX_LIST_ITEMS, MAX_NAME, MAX_TEXT, Source,
+    State, activity, check_goal, clean, file, github, kanban, list_lane, metrics, progress,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -31,6 +31,7 @@ const MAX_GH_OUTPUT: u64 = 8 * 1024 * 1024;
 const MAX_STATE: u64 = 4 * 1024 * 1024;
 const KANBAN_CAP: usize = 50;
 const ACTIVITY: usize = 30;
+const MAX_GUESS: usize = 80;
 
 static REFRESH: Mutex<()> = Mutex::new(());
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -197,6 +198,7 @@ fn file_lanes(goal: &Goal, path: &str) -> Vec<Lane> {
             name: goal.name.clone(),
             items: vec![],
             error: Some(e.into()),
+            prs_open: None,
         }]
     };
     let Ok(f) = fs::OpenOptions::new()
@@ -242,6 +244,7 @@ fn refresh(home: &Path) -> Out<Cache> {
                     name: goal.name.clone(),
                     items: vec![],
                     error: Some("github_cli_missing".into()),
+                    prs_open: None,
                 }),
             },
         }
@@ -276,6 +279,28 @@ fn summary(goal: &Goal) -> Value {
     v
 }
 
+/// What each lane shows, with every metric worked out so a view can switch
+/// without another request.
+fn lane_metrics(board: &Board, lanes: &[Lane]) -> Vec<Value> {
+    let at = now();
+    lanes
+        .iter()
+        .map(|lane| {
+            let goal = board.goals.iter().find(|g| g.id == lane.goal);
+            let show: Vec<&str> = match goal.map(|g| g.metrics.as_slice()) {
+                Some(m) if !m.is_empty() => m.iter().map(|m| m.name()).collect(),
+                _ => metrics::DEFAULT.iter().map(|m| m.name()).collect(),
+            };
+            let mut v = metrics::lane(lane, at);
+            v["goal"] = json!(lane.goal);
+            v["name"] = json!(lane.name);
+            v["show"] = json!(show);
+            v["guess"] = json!(goal.and_then(|g| g.guess.as_ref()));
+            v
+        })
+        .collect()
+}
+
 /// Every view at once: the panel switches views without another request.
 fn view(board: &Board, cache: &Cache) -> Value {
     let mut lanes = Vec::new();
@@ -291,6 +316,7 @@ fn view(board: &Board, cache: &Cache) -> Value {
                 name: goal.name.clone(),
                 items: vec![],
                 error: Some("not_checked_yet".into()),
+                prs_open: None,
             });
         } else {
             lanes.extend(fetched.into_iter().map(|l| Lane {
@@ -309,6 +335,7 @@ fn view(board: &Board, cache: &Cache) -> Value {
         "progress": progress(&lanes),
         "kanban": kanban(&lanes, KANBAN_CAP),
         "activity": activity(&lanes, ACTIVITY),
+        "metrics": lane_metrics(board, &lanes),
         "fetched_at": cache.fetched_at,
         "refreshing": RUNNING.load(Ordering::SeqCst),
         "stale_after": STALE_SECS,
@@ -379,6 +406,8 @@ fn goal_from(req: &Value) -> Out<Goal> {
         id: new_id()?,
         name,
         source,
+        metrics: vec![],
+        guess: None,
     };
     check_goal(&goal)?;
     Ok(goal)
@@ -456,6 +485,45 @@ pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
             let mut v = view(&board, &cache);
             v["added"] = json!(id);
             Ok(v)
+        }
+        Some("board_metrics") => {
+            let goal = text(req, "goal", 64)?;
+            let chosen = metrics::parse(&text(req, "metrics", 120)?)?;
+            edit(home, |b| {
+                let g = b
+                    .goals
+                    .iter_mut()
+                    .find(|g| g.id == goal)
+                    .ok_or("goal_not_found")?;
+                g.metrics = chosen;
+                Ok(())
+            })?;
+            let (board, cache) = read(home);
+            Ok(view(&board, &cache))
+        }
+        Some("board_guess") => {
+            let goal = text(req, "goal", 64)?;
+            // An empty text clears the guess.
+            let raw = req["text"].as_str().ok_or("invalid_request")?;
+            let guess = if raw.trim().is_empty() {
+                None
+            } else {
+                Some(Guess {
+                    text: clean(raw, MAX_GUESS),
+                    at: now(),
+                })
+            };
+            edit(home, |b| {
+                let g = b
+                    .goals
+                    .iter_mut()
+                    .find(|g| g.id == goal)
+                    .ok_or("goal_not_found")?;
+                g.guess = guess;
+                Ok(())
+            })?;
+            let (board, cache) = read(home);
+            Ok(view(&board, &cache))
         }
         Some("board_remove") => {
             let goal = text(req, "goal", 64)?;
@@ -572,6 +640,31 @@ mod tests {
         )
         .unwrap();
         assert_eq!(v["progress"]["overall"]["total"], 1);
+        assert_eq!(
+            v["metrics"][0]["show"],
+            json!(["percent", "finish", "blocked"])
+        );
+        let v = request(
+            h,
+            &json!({"op":"board_metrics","goal":goal,"metrics":"finish,quiet"}),
+        )
+        .unwrap();
+        assert_eq!(v["metrics"][0]["show"], json!(["finish", "quiet"]));
+        assert!(
+            request(
+                h,
+                &json!({"op":"board_metrics","goal":goal,"metrics":"speed"})
+            )
+            .is_err()
+        );
+        let v = request(
+            h,
+            &json!({"op":"board_guess","goal":goal,"text":"Late January"}),
+        )
+        .unwrap();
+        assert_eq!(v["metrics"][0]["guess"]["text"], "Late January");
+        let v = request(h, &json!({"op":"board_guess","goal":goal,"text":""})).unwrap();
+        assert_eq!(v["metrics"][0]["guess"], Value::Null);
         let v = request(h, &json!({"op":"board_remove","goal":goal})).unwrap();
         assert_eq!(v["goals"], json!([]));
     }

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 pub mod file;
 pub mod github;
+pub mod metrics;
 #[cfg(test)]
 mod tests;
 
@@ -49,6 +50,19 @@ pub struct Goal {
     pub name: String,
     #[serde(flatten)]
     pub source: Source,
+    /// What the lane shows; empty means `metrics::DEFAULT`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metrics: Vec<metrics::Metric>,
+    /// A finish date someone typed, shown apart from the estimate and
+    /// labelled as a guess.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guess: Option<Guess>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guess {
+    pub text: String,
+    pub at: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +85,9 @@ pub struct Item {
     pub updated_at: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub closed_at: Option<u64>,
+    /// GitHub label names, for blocked and size metrics.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub labels: Vec<String>,
 }
 
 /// One lane on the board. A roadmap file can give one goal several lanes.
@@ -81,6 +98,9 @@ pub struct Lane {
     pub items: Vec<Item>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub error: Option<String>,
+    /// Open pull requests in the same milestone, label or repo.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub prs_open: Option<u64>,
 }
 
 /// Display text from any source: no control or direction-override
@@ -204,9 +224,11 @@ pub fn list_lane(goal: &Goal) -> Option<Lane> {
                 assignees: vec![],
                 updated_at: Some(i.updated_at),
                 closed_at: (i.state == State::Done).then_some(i.updated_at),
+                labels: vec![],
             })
             .collect(),
         error: None,
+        prs_open: None,
     })
 }
 

@@ -67,7 +67,7 @@ pub fn parse(args: &[String]) -> Result<Usage, &'static str> {
 }
 
 /// Seconds east of UTC from `date +%z`, or 0 when unknown.
-fn local_offset() -> i64 {
+pub fn local_offset() -> i64 {
     ["/bin/date", "/usr/bin/date"]
         .iter()
         .find_map(|exe| Command::new(exe).arg("+%z").output().ok())

@@ -4,7 +4,7 @@ use pigeon_daemon::ipc;
 use serde_json::{Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const HELP: &str = r#"pigeon board [progress|kanban|lanes|activity]
+pub const HELP: &str = r#"pigeon board [progress|kanban|lanes|activity|metrics]
 pigeon board refresh                     Check GitHub and the roadmap file now
 pigeon board add milestone OWNER/REPO TITLE [--name NAME]
 pigeon board add label OWNER/REPO LABEL [--name NAME]
@@ -15,9 +15,14 @@ pigeon board add list NAME                            A list kept in Pigeon
 pigeon board item GOAL TEXT              Add to a Pigeon list
 pigeon board check GOAL ITEM open|doing|done|delete
 pigeon board remove GOAL
+pigeon board metrics GOAL LIST           What a lane shows: percent, closed, finish,
+                                         prs, blocked, quiet (comma list) or default
+pigeon board guess GOAL TEXT             Your own finish guess, shown apart; "" clears
 
 GOAL is a goal's number, id or name. ITEM is an item's number or id.
-GitHub goals use your signed-in gh CLI, read only."#;
+GitHub goals use your signed-in gh CLI, read only. An estimated finish is a
+range from what closed in the last 3 weeks, and needs 10 closed items. Size
+labels (size: S to XL, points: N) count bigger issues for more."#;
 
 #[derive(Debug, PartialEq)]
 pub enum Board {
@@ -37,6 +42,14 @@ pub enum Board {
         state: &'static str,
     },
     Remove(String),
+    Metrics {
+        goal: String,
+        list: String,
+    },
+    Guess {
+        goal: String,
+        text: String,
+    },
 }
 
 pub fn parse(args: &[String]) -> Result<Board, &'static str> {
@@ -72,11 +85,12 @@ pub fn parse(args: &[String]) -> Result<Board, &'static str> {
             view: "progress",
             refresh: false,
         },
-        [v @ ("progress" | "kanban" | "lanes" | "activity")] => Board::Show {
+        [v @ ("progress" | "kanban" | "lanes" | "activity" | "metrics")] => Board::Show {
             view: match *v {
                 "progress" => "progress",
                 "kanban" => "kanban",
                 "lanes" => "lanes",
+                "metrics" => "metrics",
                 _ => "activity",
             },
             refresh: false,
@@ -120,6 +134,14 @@ pub fn parse(args: &[String]) -> Result<Board, &'static str> {
             },
         },
         ["remove", goal] => Board::Remove(goal.to_string()),
+        ["metrics", goal, list] => Board::Metrics {
+            goal: goal.to_string(),
+            list: list.to_string(),
+        },
+        ["guess", goal, text] => Board::Guess {
+            goal: goal.to_string(),
+            text: text.to_string(),
+        },
         _ => return Err("invalid board command; see pigeon board --help"),
     };
     if name.is_some() && !matches!(action, Board::Add(_)) {
@@ -191,6 +213,106 @@ fn error_text(code: &str) -> &str {
     }
 }
 
+/// `Jan 8` for a unix time, shifted by `offset` seconds.
+pub fn short_date(at: u64, offset: i64) -> String {
+    let days = (at as i64 + offset).div_euclid(86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's method).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    const NAMES: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    format!("{} {day}", NAMES[(month - 1) as usize])
+}
+
+fn metric_line(view: &Value, m: &Value, metric: &str, offset: i64) -> Option<String> {
+    let n = |v: &Value| v.as_u64().unwrap_or(0);
+    match metric {
+        "percent" => {
+            let p = view["progress"]["lanes"]
+                .as_array()?
+                .iter()
+                .find(|l| l["goal"] == m["goal"] && l["name"] == m["name"])?;
+            Some(format!(
+                "{}% done, {} of {}",
+                n(&p["percent"]),
+                n(&p["done"]),
+                n(&p["total"])
+            ))
+        }
+        "closed" => {
+            let weeks: Vec<String> = m["closed"]
+                .as_array()?
+                .iter()
+                .map(|w| n(&w["count"]).to_string())
+                .collect();
+            Some(format!(
+                "Closed per week, oldest first: {}",
+                weeks.join(" ")
+            ))
+        }
+        "finish" => {
+            let f = &m["finish"];
+            Some(match f["status"].as_str()? {
+                "range" | "beyond_horizon" => format!(
+                    "Estimated finish: {} to {}{} (about {:.1} a week from {} closed in {} days{})",
+                    short_date(n(&f["earliest"]), offset),
+                    short_date(n(&f["latest"]), offset),
+                    if f["status"] == "beyond_horizon" {
+                        " or later"
+                    } else {
+                        ""
+                    },
+                    f["per_week"].as_f64().unwrap_or(0.0),
+                    n(&f["closed_recent"]),
+                    n(&f["window_days"]),
+                    if f["sized"] == true { ", by size" } else { "" }
+                ),
+                "not_enough_history" => format!(
+                    "Estimated finish: not enough history ({} closed in {} days, needs {})",
+                    n(&f["closed_recent"]),
+                    n(&f["window_days"]),
+                    n(&f["min_closed"])
+                ),
+                "done" => "Every item is closed".into(),
+                _ => return None,
+            })
+        }
+        "prs" => m["prs"]
+            .as_u64()
+            .map(|p| format!("{p} open pull request{}", if p == 1 { "" } else { "s" })),
+        "blocked" | "quiet" => {
+            let b = &m[metric];
+            let count = n(&b["count"]);
+            let mut text = if metric == "blocked" {
+                format!("{count} blocked")
+            } else {
+                format!("{count} quiet for {}+ days", n(&b["days"]))
+            };
+            let names: Vec<String> = b["items"]
+                .as_array()?
+                .iter()
+                .take(3)
+                .map(|i| match i["number"].as_u64() {
+                    Some(num) => format!("#{num}"),
+                    None => clean(i["title"].as_str().unwrap_or("")),
+                })
+                .collect();
+            if !names.is_empty() {
+                text.push_str(&format!(": {}", names.join(", ")));
+            }
+            Some(text)
+        }
+        _ => None,
+    }
+}
+
 fn bar(percent: u64) -> String {
     let filled = (percent.min(100) as usize).div_ceil(5);
     format!("{}{}", "#".repeat(filled), ".".repeat(20 - filled))
@@ -245,6 +367,21 @@ pub fn render(view: &Value, which: &str) -> String {
                         ii + 1,
                         s(&item["title"])
                     ));
+                }
+            }
+        }
+        "metrics" => {
+            let offset = super::usage::local_offset();
+            for m in view["metrics"].as_array().into_iter().flatten() {
+                line(s(&m["name"]));
+                for metric in m["show"].as_array().into_iter().flatten() {
+                    if let Some(text) = metric_line(view, m, metric.as_str().unwrap_or(""), offset)
+                    {
+                        line(format!("  {text}"));
+                    }
+                }
+                if let Some(g) = m["guess"]["text"].as_str() {
+                    line(format!("  Your guess (not an estimate): {}", clean(g)));
                 }
             }
         }
@@ -358,6 +495,14 @@ pub fn run(action: Board) -> Result<Value, String> {
             let goal = find_goal(&get()?, &goal)?;
             ipc::request(&json!({"op":"board_remove","goal":goal}))?
         }
+        Board::Metrics { goal, list } => {
+            let goal = find_goal(&get()?, &goal)?;
+            ipc::request(&json!({"op":"board_metrics","goal":goal,"metrics":list}))?
+        }
+        Board::Guess { goal, text } => {
+            let goal = find_goal(&get()?, &goal)?;
+            ipc::request(&json!({"op":"board_guess","goal":goal,"text":text}))?
+        }
     };
     Ok(view)
 }
@@ -408,6 +553,22 @@ mod tests {
         assert!(p(&["kanban", "--name", "x"]).is_err());
         assert!(p(&["check", "1", "2", "maybe"]).is_err());
         assert_eq!(
+            p(&["metrics", "1", "finish,prs"]),
+            Ok(Board::Metrics {
+                goal: "1".into(),
+                list: "finish,prs".into()
+            })
+        );
+        assert_eq!(
+            p(&["metrics"]),
+            Ok(Board::Show {
+                view: "metrics",
+                refresh: false
+            })
+        );
+        assert_eq!(short_date(1_766_102_400, 0), "Dec 19");
+        assert_eq!(short_date(1_766_102_400, -3600), "Dec 18");
+        assert_eq!(
             p(&["check", "1", "2", "doing"]),
             Ok(Board::Check {
                 goal: "1".into(),
@@ -455,5 +616,25 @@ mod tests {
         assert!(render(&view, "progress").contains("##########..........  50%"));
         assert!(render(&view, "kanban").contains("#4 Fix  [M1]"));
         assert!(render(&json!({"goals":[]}), "progress").contains("No goals yet"));
+    }
+
+    #[test]
+    fn renders_metrics() {
+        let view = json!({
+            "goals":[{"id":"g","name":"M1"}],
+            "progress":{"lanes":[{"goal":"g","name":"M1","percent":40,"done":4,"total":10}]},
+            "metrics":[{"goal":"g","name":"M1",
+                "show":["percent","finish","prs","blocked"],
+                "finish":{"status":"not_enough_history","closed_recent":4,"window_days":21,"min_closed":10},
+                "prs":2,
+                "blocked":{"count":1,"items":[{"number":7,"title":"x"}]},
+                "guess":{"text":"Mid January","at":1}}]
+        });
+        let text = render(&view, "metrics");
+        assert!(text.contains("40% done, 4 of 10"));
+        assert!(text.contains("not enough history (4 closed in 21 days, needs 10)"));
+        assert!(text.contains("2 open pull requests"));
+        assert!(text.contains("1 blocked: #7"));
+        assert!(text.contains("Your guess (not an estimate): Mid January"));
     }
 }

@@ -738,3 +738,49 @@ body {
   display: block;
   margin: 6px 0;
 }
+.board-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.board-metrics section {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.board-metrics section > div {
+  display: grid;
+  gap: 2px;
+}
+.board-metrics h3 {
+  margin: 0;
+}
+.board-metrics ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.board-metrics details label {
+  display: block;
+  margin: 4px 0;
+}
+.board-weeks {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 40px;
+}
+.board-weeks div {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.board-weeks span {
+  display: block;
+  width: 100%;
+  min-height: 1px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}

@@ -93,3 +93,38 @@ test("display helpers", () => {
     false,
   );
 });
+
+test("lane metrics: finish text and metric toggles", async () => {
+  const { finishText, finishBasis, toggleMetric, heightsOf } = await import(
+    "../src/board-model.ts"
+  );
+  const base = {
+    closed_recent: 4,
+    window_days: 21,
+    min_closed: 10,
+    remaining: 6,
+    sized: false,
+  };
+  assert.equal(
+    finishText({ ...base, status: "not_enough_history" }),
+    "Not enough history yet",
+  );
+  assert.equal(
+    finishBasis({ ...base, status: "not_enough_history" }),
+    "4 closed in the last 21 days; an estimate needs 10.",
+  );
+  const range = {
+    ...base,
+    status: "range",
+    closed_recent: 21,
+    per_week: 7,
+    earliest: Date.UTC(2027, 0, 8, 12) / 1000,
+    latest: Date.UTC(2027, 0, 20, 12) / 1000,
+  };
+  assert.match(finishText(range), /^Jan \d+ to Jan \d+$/);
+  assert.match(finishBasis(range), /An estimate, not a promise\.$/);
+  assert.equal(toggleMetric(["percent", "finish"], "prs"), "percent,finish,prs");
+  assert.equal(toggleMetric(["finish"], "percent"), "percent,finish");
+  assert.equal(toggleMetric(["finish"], "finish"), "default");
+  assert.deepEqual(heightsOf([1, 2, 4]), [25, 50, 100]);
+});

@@ -153,7 +153,9 @@ impl Server {
             }
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
             "board" | "board_refresh" | "board_add" | "board_remove" | "board_item"
-            | "board_check" => crate::board::request(&self.home, req),
+            | "board_check" | "board_metrics" | "board_guess" => {
+                crate::board::request(&self.home, req)
+            }
             "usage" | "usage_set" | "usage_otel" => crate::usage::request(&self.home, req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
             | "ask_settings" | "ask_stats" => crate::asks::owner_request(&self.home, req),

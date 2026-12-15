@@ -108,6 +108,10 @@ A private, owner-only board of goals and their progress. Nothing here is sent to
 - `board_refresh`: checks GitHub and roadmap files now, then returns the same view.
 - `board_add`: `source` is `milestone` (`repo`,`milestone` title), `label` (`repo`,`label`), `repo` (`repo`, every issue), `project` (`owner`,`number` as a string; needs `gh auth refresh -s read:project`), `file` (`path` to a Markdown checklist; owner socket and CLI only) or `list` (kept in Pigeon). Optional `name`. Up to 20 goals.
 - `board_remove`: `goal`. `board_item`: `goal`,`text` adds to a list. `board_check`: `goal`,`item`,`state` (`open`, `in_progress`, `done` or `delete`) for list items.
+- `board_metrics`: `goal`, `metrics` (comma list of `percent`, `closed`, `finish`, `prs`, `blocked`, `quiet`, or `default`) picks what a lane shows. The `board` view's `metrics` holds, per lane: `show`, `closed` (6 weekly counts), `finish`, `prs` (open pull requests, GitHub milestone, label and repo goals only), `blocked` (items labeled blocked) and `quiet` (open items unchanged for 14 days), each `blocked` and `quiet` with up to 5 items.
+- `board_guess`: `goal`, `text` (up to 80 characters, empty clears) stores a person's own date guess beside the estimate. It is shown as a guess, never as an estimate.
+
+The estimated finish is a range, never one date. It uses the items closed in the last 21 days and needs at least 10 of them, otherwise its `status` is `not_enough_history`. The weekly rate is spread by ±1.5/√n, and items with a `size:` or `points:` label count by size. A range past two years reads `beyond_horizon`. Nothing here calls a model.
 
 A roadmap file uses headings as lanes and checklist lines as items: `- [ ]` open, `- [/]` or `- [~]` in progress, `- [x]` done. An open GitHub issue counts as in progress when it has an assignee or a label such as `in progress`, `wip` or `in review`. The board is stored in `board.json` and `board-cache.json` in the Pigeon home, readable only by the owner.
 

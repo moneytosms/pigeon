@@ -31,7 +31,7 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   review REQUEST_ID prepare|decline | review REQUEST_ID approve [EDITED_TEXT]
   trust --room ID MEMBER_ID on|off
   pause on|off                       Pause or resume trusted auto-replies
-  board [progress|kanban|lanes|activity]  Roadmap board; pigeon board --help
+  board [progress|kanban|lanes|activity|metrics]  Roadmap board; pigeon board --help
   usage [on|off|otel on|off]         Tokens, cost estimate, limits; pigeon usage --help
 
 Use -- before text starting with '-'. --request-id ID names an ask/query.

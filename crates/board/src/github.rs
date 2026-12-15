@@ -50,12 +50,15 @@ pub fn issue(v: &Value) -> Option<Item> {
         .take(5)
         .map(str::to_owned)
         .collect();
-    let labelled = v["labels"]
+    let labels: Vec<String> = v["labels"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|l| l["name"].as_str())
-        .any(in_progress_label);
+        .take(MAX_LABELS)
+        .map(|l| clean(l, 50))
+        .collect();
+    let labelled = labels.iter().any(|l| in_progress_label(l));
     let state = match v["state"].as_str()? {
         "closed" => State::Done,
         _ if labelled || !assignees.is_empty() => State::InProgress,
@@ -70,21 +73,30 @@ pub fn issue(v: &Value) -> Option<Item> {
         assignees,
         updated_at: v["updated_at"].as_str().and_then(unix),
         closed_at: v["closed_at"].as_str().and_then(unix),
+        labels,
     })
 }
 
-fn issues(gh: &mut dyn Gh, repo: &str, query: &str) -> Result<Vec<Item>, String> {
+const MAX_LABELS: usize = 10;
+
+/// Issues, plus how many pull requests in the same listing are still open.
+fn issues(gh: &mut dyn Gh, repo: &str, query: &str) -> Result<(Vec<Item>, u64), String> {
     let mut out = Vec::new();
+    let mut prs = 0;
     for page in 1..=MAX_PAGES {
         let path = format!("repos/{repo}/issues?state=all&per_page={PAGE}&page={page}{query}");
         let v = gh.api(&[path])?;
         let rows = v.as_array().ok_or("github_failed")?;
+        prs += rows
+            .iter()
+            .filter(|r| !r["pull_request"].is_null() && r["state"] == "open")
+            .count() as u64;
         out.extend(rows.iter().filter_map(issue));
         if rows.len() < PAGE {
             break;
         }
     }
-    Ok(out)
+    Ok((out, prs))
 }
 
 fn milestone_number(gh: &mut dyn Gh, repo: &str, title: &str) -> Result<u64, String> {
@@ -166,6 +178,7 @@ pub fn project_item(v: &Value) -> Option<Item> {
             .or(v["updatedAt"].as_str())
             .and_then(unix),
         closed_at: c["closedAt"].as_str().and_then(unix),
+        labels: vec![],
     })
 }
 
@@ -215,20 +228,26 @@ fn project(gh: &mut dyn Gh, owner: &str, number: u32) -> Result<(String, Vec<Ite
 pub fn fetch(gh: &mut dyn Gh, goal: &Goal) -> Option<Lane> {
     let result = match &goal.source {
         Source::Milestone { repo, milestone } => milestone_number(gh, repo, milestone)
-            .and_then(|n| issues(gh, repo, &format!("&milestone={n}"))),
-        Source::Label { repo, label } => issues(gh, repo, &format!("&labels={}", enc(label))),
-        Source::Repo { repo } => issues(gh, repo, ""),
-        Source::Project { owner, number } => project(gh, owner, *number).map(|(_, items)| items),
+            .and_then(|n| issues(gh, repo, &format!("&milestone={n}")))
+            .map(|(i, p)| (i, Some(p))),
+        Source::Label { repo, label } => {
+            issues(gh, repo, &format!("&labels={}", enc(label))).map(|(i, p)| (i, Some(p)))
+        }
+        Source::Repo { repo } => issues(gh, repo, "").map(|(i, p)| (i, Some(p))),
+        Source::Project { owner, number } => {
+            project(gh, owner, *number).map(|(_, items)| (items, None))
+        }
         _ => return None,
     };
     Some(match result {
-        Ok(mut items) => {
+        Ok((mut items, prs_open)) => {
             items.truncate(MAX_ITEMS);
             Lane {
                 goal: goal.id.clone(),
                 name: goal.name.clone(),
                 items,
                 error: None,
+                prs_open,
             }
         }
         Err(e) => Lane {
@@ -236,6 +255,7 @@ pub fn fetch(gh: &mut dyn Gh, goal: &Goal) -> Option<Lane> {
             name: goal.name.clone(),
             items: vec![],
             error: Some(e),
+            prs_open: None,
         },
     })
 }
