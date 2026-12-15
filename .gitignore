@@ -24,3 +24,7 @@
 .pigeon-checks-v1
 
 /site/guest/pkg/
+
+# Python bytecode from running the scripts
+__pycache__/
+*.pyc
