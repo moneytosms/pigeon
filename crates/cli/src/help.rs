@@ -2,7 +2,7 @@
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub const OVERVIEW: &str = r#"Pigeon. Chat with teammates and ask their pigeon.
+pub const OVERVIEW: &str = r#"Pigeon. Watch your agents, keep your board, and ask your team's pigeons.
 
 Usage: pigeon [--json] COMMAND [OPTIONS]
 

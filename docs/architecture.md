@@ -1,4 +1,8 @@
-# How a message crosses a room
+# How Pigeon fits together
+
+Pigeon is one daemon on each person's computer. On its own it watches your coding agents, keeps your board and usage view, and holds your rules (sections 4 to 6). Rooms connect daemons so teammates can talk and ask each other's pigeons (sections 1 to 3). Everything private stays in your daemon's home folder unless you choose to share it.
+
+## Rooms: how a message crosses a room
 
 Pick a route before exchanging invites. The browser relay, local browser rooms and native pairs have different handshakes and lifetimes. An invitation is not a request to change your network settings.
 
@@ -32,7 +36,29 @@ See [desktop pairing](../apps/desktop/src-tauri/README.md#opt-in-to-live-local-p
 
 ## 3. Where the agent stops
 
-A chat message does not launch an installed CLI. [Provider diagnostics](providers.md) run separately at the owner’s request. The [private review](consultation-preview.md) evaluates check totals locally after approval. Neither operation grants a peer access to a workspace, worker session or model.
+A chat message by itself does not launch an installed CLI. At a room's default `ask` level, a teammate's question waits until the owner chooses **Prepare draft**. At `draft` or `auto` (section 5), the owner's own daemon runs the owner's provider on the owner's computer. [Provider diagnostics](providers.md) run separately at the owner’s request. The [private review](consultation-preview.md) evaluates check totals locally after approval. None of these grants a peer access to a workspace, worker session or model.
+
+## On your own computer
+
+These parts work with no room at all.
+
+## 4. What the watch keeps
+
+![Coding agents on your computer send hook events to your own daemon. Prompts are dropped inside the hook. The daemon keeps state, tool, file and the last 40 steps in an owner-only file. Nothing in the watch goes to a room.](art/watch.svg)
+
+Each agent reports through its own hook setting, which runs `pigeon watch hook PROVIDER`. The hook drops prompts, shell commands, tool input and output, edits and answers before anything reaches the daemon. It never starts the daemon and always exits 0, so a stopped Pigeon never slows an agent. The registry is `watch.json`, mode 0600, and only the owner socket can report to it. See [the agent watch](watch.md).
+
+## 5. When your pigeon answers alone
+
+![A teammate's question reaches your pigeon. Only if your rules and every fixed check pass does a labeled reply go back without you.](art/rules.svg)
+
+Two switches must both be on before anything runs unattended: the room's level (`ask`, `draft` or `auto`) and a cleared provider, whose clearance lapses when the provider updates or signs out. Rules go `deny`, then `ask`, then `allow`. Fixed checks then hold action requests, drafts with credential-like text, links or paths, anything past 12 automatic replies an hour, and anything while paused. After three held automatic drafts in a row, the room steps down to `draft`. See [letting your pigeon answer on its own](pigeon-permissions.md#letting-your-pigeon-answer-on-its-own).
+
+## 6. What a team board shares
+
+![Your board is private by default. You choose the goals a room sees as counts, and teammates who share send their counts back. Your notes stay home.](art/team-board.svg)
+
+Your board, usage and agent-built board stay in your daemon. Sharing with a room is per room and starts with nothing: you pick goals and the room gets counts. Item titles are a second opt-in, and agent-written notes wait for your approval. Team boards travel only between peers on room protocol 3 or later ([daemon API](daemon-api.md#team-board)).
 
 ## Test the boundaries
 

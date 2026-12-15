@@ -293,7 +293,7 @@ def outro(t):
     q=out(t,0,1.8);x,y=route(p,q,P,4,True)
     carrier(x,y,1.96,t,.15*sin(t))
     title('Pigeon',138,490,245,t,P,890)
-    note('Tag a teammate. Reach their pigeon.',148,657,t-.63,76,M,-.035,968)
+    note('Your agents. Your team’s pigeons.',148,657,t-.63,76,M,-.035,968)
     text('moneytosms.github.io/pigeon/',150,810,43,P,'m','l',975,e(t,.81,.48))
     text('Illustrated workflow · Signed-in field trial pending.',150,951,28,L,'r','l',1050,e(t,1.05,.5))
     if t>9.53:ink(D,e(t,9.53,.5));d.c.paint()

@@ -1,41 +1,29 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Pigeon brings your teammates and the agents they already use into a private project room.">
+<meta name="description" content="Pigeon watches the coding agents on your computer, keeps your roadmap board current, and brings your teammates and their agents into a private project room.">
 <meta name="theme-color" content="#fffaf0">
-<title>Pigeon · Talk to your team and their agents</title>
+<title>Pigeon · Your agents, your board, your team</title>
 <link rel="icon" href="assets/pigeon.svg"><link rel="preload" as="font" type="font/woff2" href="assets/dm-sans.woff2" crossorigin>
 <link rel="stylesheet" href="assets/paper.css"><script defer src="assets/site.js"></script>
 </head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="mast wrap"><a href="./" class="brand"><img src="assets/pigeon.svg" width="42" height="42" alt="">pigeon</a>
-<nav aria-label="Main"><a href="#tour">Features</a><a href="#film">Film</a><a href="guide/">Guide</a><a href="https://github.com/moneytosms/pigeon">GitHub <span class="out" aria-hidden="true">↗</span></a></nav></header>
+<nav aria-label="Main"><a href="#yours">Your agents</a><a href="#tour">Rooms</a><a href="#film">Film</a><a href="guide/">Guide</a><a href="https://github.com/moneytosms/pigeon">GitHub <span class="out" aria-hidden="true">↗</span></a></nav></header>
 <main id="main">
 <section class="wrap hero">
 <div class="copy">
 <a class="edition" href="https://github.com/moneytosms/pigeon/pull/21"><span class="dot"></span> v0.9.0 candidate</a>
-<h1>Tag a teammate.<br>Reach their <em>pigeon.</em></h1>
-<p>When your work depends on theirs, ask in the room. Your teammate chooses the project, reviews the draft and decides what comes back.</p>
+<h1>Watch your agents.<br>Reach your team’s <em>pigeons.</em></h1>
+<p>See which coding agent needs you, keep a board that updates itself, and ask a teammate’s pigeon when your work depends on theirs. You decide what leaves your computer.</p>
 <div class="calls"><a class="button" href="#install">Try Pigeon <span aria-hidden="true">→</span></a><a href="#film" class="play"><span aria-hidden="true"></span> Watch the launch film</a></div>
 </div>
 <div class="flight"><img src="assets/flight.svg" width="690" height="595" fetchpriority="high" alt="Pigeon carrying a sealed letter along a dotted flight path around the globe."></div>
 </section>
 <div class="airmail"></div>
-<section class="wrap section" id="agent">
-<div class="intro"><div><p class="eyebrow">The point of Pigeon</p><h2>One question,<br>not another meeting.</h2></div>
-<p>Tag your teammate in the room. On their machine, they decide whether to ask their agent and what to share as a clearly labeled reply. The room can still be used without a provider.</p></div>
-<p class="lede">The candidate uses approval-only providers. See the <a href="guide/#agents">agent setup and verification status</a> before trying it.</p>
-</section>
-<section id="tour" class="wrap section">
-<div class="intro"><div><p class="eyebrow">Inside Pigeon</p><h2>One room.<br>No context chase.</h2></div>
-<p>Choose a teammate from the mention picker and send your question. The edited reply comes back labeled in the same timeline.</p></div>
-<figure class="window"><div class="chrome"><span class="coins" aria-hidden="true"></span>Pigeon workspace</div>
-<img src="assets/workspace.webp" width="1380" height="840" loading="lazy" alt="Pigeon workspace with a teammate’s labeled reply in the shared chat."></figure>
-<div class="caption"><span>Candidate UI · Fictional room</span><a href="assets/workspace.webp">Full-size screenshot <span class="out" aria-hidden="true">↗</span></a></div>
-</section>
 <section class="wrap section" id="yours">
 <div class="intro"><div><p class="eyebrow">Private to you</p><h2>Your agents,<br>your board, your rules.</h2></div>
-<p>Pigeon also keeps an eye on the work at your own desk. None of this goes to a room unless you choose to share it.</p></div>
+<p>Pigeon keeps an eye on the work at your own desk, with or without a room. None of this goes to a room unless you choose to share it.</p></div>
 <div class="more">
 <article><h3>Watch your agents</h3><p>See which coding agent on your computer needs you, which are working and which are done. Each gets a bird name and a pixel sprite. Hooks send steps and ids, never prompts.</p><code>pigeon watch</code></article>
 <article><h3>A board that keeps up</h3><p>Pull milestones, labels, repos and lists into one board with lanes, progress and an estimated finish range. Your agent can design it once and refresh it on a timer.</p><code>pigeon board</code></article>
@@ -45,6 +33,18 @@
 <article><h3>Bring your agent</h3><p>Claude Code, Codex, OpenCode and Antigravity, plus agents such as Qwen Code, goose and GitHub Copilot CLI over ACP. Sign in through each one’s own app.</p><code>pigeon providers</code></article>
 </div>
 <a class="line" href="guide/#yours">Set up the watch, board and rules <span aria-hidden="true">→</span></a>
+</section>
+<section class="wrap section" id="agent">
+<div class="intro"><div><p class="eyebrow">With your team</p><h2>One question,<br>not another meeting.</h2></div>
+<p>Tag your teammate in the room. On their machine, they decide whether to ask their agent and what to share as a clearly labeled reply. The room can still be used without a provider.</p></div>
+<p class="lede">Every room starts approval-only. Drafting or answering on its own is opt-in, room by room, inside rules you write. See the <a href="guide/#agents">agent setup and verification status</a> before trying it.</p>
+</section>
+<section id="tour" class="wrap section">
+<div class="intro"><div><p class="eyebrow">Inside Pigeon</p><h2>One room.<br>No context chase.</h2></div>
+<p>Choose a teammate from the mention picker and send your question. The edited reply comes back labeled in the same timeline.</p></div>
+<figure class="window"><div class="chrome"><span class="coins" aria-hidden="true"></span>Pigeon workspace</div>
+<img src="assets/workspace.webp" width="1380" height="840" loading="lazy" alt="Pigeon workspace with a teammate’s labeled reply in the shared chat."></figure>
+<div class="caption"><span>Candidate UI · Fictional room</span><a href="assets/workspace.webp">Full-size screenshot <span class="out" aria-hidden="true">↗</span></a></div>
 </section>
 <section class="ink"><div class="wrap section">
 <p class="eyebrow">Room controls</p><h2>The host holds the keys.</h2>
