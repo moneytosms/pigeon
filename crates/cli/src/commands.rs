@@ -3,8 +3,10 @@ use pigeon_daemon::ipc;
 use serde_json::{Value, json};
 use std::{
     env,
-    io::{self, Write},
+    io::{self, BufRead, IsTerminal, Write},
     process::ExitCode,
+    thread,
+    time::Duration,
 };
 
 use super::help;
@@ -81,6 +83,7 @@ const VALUED: &[&str] = &[
     "--room",
     "--name",
     "--target",
+    "--as",
 ];
 
 /// The first word that is neither an option nor an option's value.
@@ -105,10 +108,10 @@ fn missing_words(command: &str) -> String {
         "name" | "profile" => "name needs your display name, like pigeon name Mira.".into(),
         "send" => "send needs the message text. Quote it if it has spaces.".into(),
         "ask" | "query" => format!("{command} needs a question."),
-        "join" => "join needs the invite link.".into(),
+        "join" => "join needs the invite link, or run it in a terminal to paste it.".into(),
         "cancel" => "cancel needs the request ID you passed with --request-id.".into(),
         "approve" | "decline" | "remove" => {
-            format!("{command} needs a member ID. Run pigeon members --room ROOM to see them.")
+            format!("{command} takes one name or member ID. Quote names with spaces.")
         }
         "review" => "review needs a request ID and prepare, approve or decline.".into(),
         "trust" => "trust needs a member ID and on or off.".into(),
@@ -153,6 +156,7 @@ fn parse(args: &[String]) -> Result<Action, String> {
     let mut words = Vec::new();
     let mut opts = serde_json::Map::new();
     let mut follow = false;
+    let mut no_wait = false;
     let mut iter = args.iter().map(String::as_str);
     while let Some(arg) = iter.next() {
         match arg {
@@ -161,8 +165,9 @@ fn parse(args: &[String]) -> Result<Action, String> {
                 break;
             }
             "--follow" | "-f" if !follow => follow = true,
+            "--no-wait" if !no_wait => no_wait = true,
             "--limit" | "--provider" | "--project" | "--request-id" | "--session-id" | "--room"
-            | "--name" | "--target" => {
+            | "--name" | "--target" | "--as" => {
                 let key = arg[2..].replace('-', "_");
                 let value = iter
                     .next()
@@ -197,6 +202,9 @@ fn parse(args: &[String]) -> Result<Action, String> {
     if follow && words.first() != Some(&"tail") {
         return Err(help::usage("tail", "--follow only works with tail."));
     }
+    if no_wait && words.first() != Some(&"join") {
+        return Err(help::usage(command, "--no-wait only works with join."));
+    }
     let mut req = match words.as_slice() {
         [] if opts.is_empty() => return Ok(Action::Help),
         ["tui"] if opts.keys().all(|k| k == "room") => {
@@ -220,7 +228,9 @@ fn parse(args: &[String]) -> Result<Action, String> {
         [op @ ("ask" | "query"), question] => json!({"op":op,"question":question}),
         ["cancel", id] => json!({"op":"cancel","request_id":id}),
         ["join", link] => json!({"op":"join","link":link}),
+        ["join"] => json!({"op":"join"}),
         [op @ ("approve" | "decline" | "remove"), member] => json!({"op":op,"member":member}),
+        [op @ ("approve" | "decline")] => json!({"op":op}),
         ["bind"] => json!({"op":"ask_binding"}),
         ["settings"] => json!({"op":"ask_settings"}),
         ["inbox"] => json!({"op":"ask_inbox"}),
@@ -243,10 +253,10 @@ fn parse(args: &[String]) -> Result<Action, String> {
     let (required, allowed): (&[&str], &[&str]) = match op.as_str() {
         "send" => (&[], &["room", "target"]),
         "tail" => (&[], &["room", "limit"]),
-        "invite" => (&[], &["room", "name"]),
-        "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" => {
-            (&["room"], &[])
-        }
+        "invite" => (&[], &["room", "name", "as"]),
+        "join" => (&[], &["as"]),
+        "approve" | "decline" | "remove" => (&[], &["room"]),
+        "members" | "ask_trust" | "ask_settings" => (&["room"], &[]),
         "ask_inbox" | "ask_log" => (&[], &["room"]),
         "ask_binding" => (&["room", "provider", "project"], &[]),
         "ask" => (&["provider", "project"], &["request_id"]),
@@ -301,6 +311,9 @@ fn parse(args: &[String]) -> Result<Action, String> {
     req.as_object_mut().unwrap().extend(opts);
     if matches!(op.as_str(), "send" | "tail") && req["room"].is_null() {
         req["room"] = json!("local");
+    }
+    if no_wait {
+        req["no_wait"] = json!(true);
     }
     Ok(Action::Request(req, follow))
 }
@@ -392,11 +405,151 @@ fn pick_room(rooms: &Value, wanted: &str) -> Result<String, Fail> {
     }
 }
 
+/// Find who `approve`, `decline` or `remove` means: a name or a member ID
+/// prefix, among people waiting for (or, to remove, in) rooms you host. With
+/// no name, the one person waiting anywhere is meant. Returns room, member, name.
+fn pick_member(
+    rooms: &Value,
+    op: &str,
+    room: Option<&str>,
+    who: Option<&str>,
+) -> Result<(String, String, String), Fail> {
+    let list = if op == "remove" { "members" } else { "pending" };
+    let mut found = Vec::new();
+    for r in rooms.as_array().into_iter().flatten() {
+        let id = r["id"].as_str().unwrap_or("");
+        if r["owner"] != true || room.is_some_and(|want| want != id) {
+            continue;
+        }
+        for m in r[list].as_array().into_iter().flatten() {
+            if m["mine"] == true {
+                continue;
+            }
+            let name = m["name"].as_str().unwrap_or("?");
+            let member = m["id"].as_str().unwrap_or("");
+            let fits = who.is_none_or(|w| {
+                name.eq_ignore_ascii_case(w)
+                    || (w.len() >= 4 && member.starts_with(&w.to_ascii_lowercase()))
+            });
+            if fits {
+                let room_name = r["name"].as_str().unwrap_or("?").to_owned();
+                found.push((id.to_owned(), member.to_owned(), name.to_owned(), room_name));
+            }
+        }
+    }
+    match found.as_slice() {
+        [(room, member, name, _)] => Ok((room.clone(), member.clone(), name.clone())),
+        [] if who.is_none() => Err(ours(
+            1,
+            "nobody is waiting to join your rooms right now.".to_string(),
+        )),
+        [] => Err(ours(
+            2,
+            format!(
+                "no one called '{}' is {} a room you host. Run pigeon rooms to check.",
+                clean(who.unwrap_or("")),
+                if op == "remove" {
+                    "in"
+                } else {
+                    "waiting to join"
+                }
+            ),
+        )),
+        many => Err(ours(
+            2,
+            format!(
+                "{} people match: {}. Name one, like pigeon {op} \"{}\".",
+                many.len(),
+                many.iter()
+                    .map(|(_, m, n, r)| format!("{} in {} ({})", clean(n), clean(r), clip_id(m)))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                clean(&many[0].2)
+            ),
+        )),
+    }
+}
+
+/// Ask one question on an interactive terminal; `None` when not interactive.
+fn ask_line(question: &str) -> Option<String> {
+    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+        return None;
+    }
+    eprint!("{question}");
+    io::stderr().flush().ok()?;
+    let mut line = String::new();
+    io::stdin().lock().read_line(&mut line).ok()?;
+    Some(line.trim().to_owned()).filter(|l| !l.is_empty())
+}
+
+/// Sharing and joining need a display name. Take `--as`, or ask once on a
+/// terminal, so nobody has to run a separate command first.
+fn settle_name(req: &mut Value, machine: bool) -> Result<(), Fail> {
+    let given = req
+        .as_object_mut()
+        .and_then(|o| o.remove("as"))
+        .and_then(|v| v.as_str().map(str::to_owned));
+    if let Some(name) = given {
+        ipc::request(&json!({"op":"profile","name":name}))?;
+        return Ok(());
+    }
+    let status = ipc::request(&json!({"op":"status"}))?;
+    if status["name"].as_str().is_some_and(|n| !n.is_empty()) {
+        return Ok(());
+    }
+    let name = (!machine)
+        .then(|| ask_line("What should people in the room call you? "))
+        .flatten()
+        .ok_or_else(|| {
+            ours(
+                1,
+                "pick a display name first: add --as NAME, or run pigeon name NAME".to_string(),
+            )
+        })?;
+    ipc::request(&json!({"op":"profile","name":name}))?;
+    Ok(())
+}
+
+/// After asking to join on a terminal, wait for the host's answer.
+fn wait_for_host(room: &str) -> Result<Value, Fail> {
+    eprintln!("Waiting for the host to let you in. Ctrl+C stops waiting; your request stays open.");
+    loop {
+        thread::sleep(Duration::from_secs(1));
+        let rooms = ipc::request(&json!({"op":"rooms"}))?;
+        let current = rooms
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| r["id"] == room)
+            .cloned();
+        match current {
+            Some(r) if r["state"] == "pending" => continue,
+            Some(r) => return Ok(r),
+            None => return Err("room_unavailable".into()),
+        }
+    }
+}
+
 fn resolve_room(value: &str) -> Result<String, Fail> {
     if is_room_id(value) {
         return Ok(value.to_owned());
     }
     pick_room(&ipc::request(&json!({"op":"rooms"}))?, value)
+}
+
+/// Where a join stands once the host has answered.
+fn joined_line(room: &Value) -> String {
+    let name = clean(room["name"].as_str().unwrap_or(""));
+    match room["state"].as_str() {
+        Some("open") if name.is_empty() || name == "Joining…" => {
+            "You're in this room. Chat with: pigeon tui".into()
+        }
+        Some("open") => format!("You're in {name}. Chat with: pigeon tui --room \"{name}\""),
+        Some("pending") => "Still waiting for the host to let you in.".into(),
+        Some("declined") => "The host turned down this request. Ask them for a new invite.".into(),
+        Some("removed") => "The host removed you from this room.".into(),
+        _ => "The room isn't available any more. Ask the host for a new invite.".into(),
+    }
 }
 
 fn clip_id(id: &str) -> String {
@@ -418,7 +571,7 @@ fn room_line(r: &Value) -> String {
         line.push_str("  · you host");
     }
     if pending > 0 {
-        line.push_str(&format!("  · {pending} waiting to join"));
+        line.push_str(&format!("  · {pending} waiting to join (pigeon approve)"));
     }
     line
 }
@@ -442,7 +595,7 @@ fn human(req: &Value, data: &Value) -> Option<String> {
             clean(data["name"].as_str().unwrap_or(""))
         ),
         "rooms" if list().is_empty() => "No shared rooms yet. Your Local room is always there.\n\
-             Create one: pigeon invite --name NAME\nOr join one: pigeon join LINK"
+             Create one: pigeon invite\nOr join one: pigeon join"
             .into(),
         "rooms" => list().iter().map(room_line).collect::<Vec<_>>().join("\n"),
         "members" => {
@@ -480,21 +633,33 @@ fn human(req: &Value, data: &Value) -> Option<String> {
                         clean(p["id"].as_str().unwrap_or(""))
                     ));
                 }
-                out.push("Approve with: pigeon approve --room ROOM MEMBER_ID".into());
+                out.push("Let them in with: pigeon approve NAME".into());
             }
             out.join("\n")
         }
         "invite" => format!(
-            "One-use invite for room {}. Share it privately; you approve whoever opens it:\n{}\n\
-             See requests with: pigeon members --room {}",
-            clip_id(data["room"].as_str().or(data["id"].as_str()).unwrap_or("")),
-            clean(data["link"].as_str()?),
-            clip_id(data["room"].as_str().or(data["id"].as_str()).unwrap_or(""))
+            "Invite for {} (works once). Send it privately to the person you want:\n\n  {}\n\n\
+             They can open it in a browser, or run: pigeon join\n\
+             When they ask to join, let them in with: pigeon approve",
+            clean(data["room_name"].as_str().unwrap_or("your room")),
+            clean(data["link"].as_str()?)
         ),
-        "join" => "Asked to join. The host needs to approve you; check with pigeon rooms.".into(),
-        "approve" => "Approved. They can read and write in the room now.".into(),
-        "decline" => "Declined.".into(),
-        "remove" => "Removed. They lose future access; copies they have stay with them.".into(),
+        "join" => match data["state"].as_str() {
+            Some("pending") => "Asked to join. The host needs to let you in.".into(),
+            _ => joined_line(data),
+        },
+        "approve" => format!(
+            "{} is in. They can read and write in the room now.",
+            clean(data["name"].as_str().unwrap_or("They"))
+        ),
+        "decline" => format!(
+            "Declined {}.",
+            clean(data["name"].as_str().unwrap_or("the request"))
+        ),
+        "remove" => format!(
+            "Removed {}. They lose future access; copies they have stay with them.",
+            clean(data["name"].as_str().unwrap_or("them"))
+        ),
         "ask_binding" => format!(
             "Your pigeon will draft answers from {} using {}.",
             clean(req["project"].as_str().unwrap_or("?")),
@@ -637,10 +802,56 @@ fn run(action: Action, machine: bool) -> Result<(), Fail> {
             if req["op"] != "stop" && req["op"] != "status" {
                 ensure()?;
             }
-            if req["op"] != "join"
+            let op = req["op"].as_str().unwrap_or("").to_owned();
+            let no_wait = req
+                .as_object_mut()
+                .and_then(|o| o.remove("no_wait"))
+                .is_some();
+            if op == "join" && req["link"].is_null() {
+                let link = (!machine)
+                    .then(|| ask_line("Paste the invite link: "))
+                    .flatten()
+                    .ok_or_else(|| help::usage("join", &missing_words("join")))
+                    .map_err(|e| ours(2, e))?;
+                req["link"] = json!(link);
+            }
+            if op == "invite" || op == "join" {
+                settle_name(&mut req, machine)?;
+            }
+            if op != "join"
                 && let Some(room) = req["room"].as_str()
             {
                 req["room"] = json!(resolve_room(room)?);
+            }
+            if matches!(op.as_str(), "approve" | "decline" | "remove") {
+                let rooms = ipc::request(&json!({"op":"rooms"}))?;
+                let (room, member, name) =
+                    pick_member(&rooms, &op, req["room"].as_str(), req["member"].as_str())?;
+                req["room"] = json!(room);
+                req["member"] = json!(member);
+                let mut data = ipc::request(&req)?;
+                data["name"] = json!(name);
+                return show(&req, &data, machine);
+            }
+            if op == "invite" {
+                let mut data = ipc::request(&req)?;
+                if let Some(room) = data["room"].as_str()
+                    && let Ok(info) = ipc::request(&json!({"op":"members","room":room}))
+                {
+                    data["room_name"] = info["name"].clone();
+                }
+                return show(&req, &data, machine);
+            }
+            if op == "join" {
+                let data = ipc::request(&req)?;
+                show(&req, &data, machine)?;
+                if !machine && !no_wait && data["state"] == "pending" && io::stdout().is_terminal()
+                {
+                    let room = data["room"].as_str().unwrap_or("").to_owned();
+                    let outcome = wait_for_host(&room)?;
+                    println!("{}", joined_line(&outcome));
+                }
+                return Ok(());
             }
             if follow {
                 let mut events = ipc::subscribe(req["room"].as_str().unwrap())?;
@@ -800,6 +1011,67 @@ mod tests {
         );
     }
     #[test]
+    fn sharing_and_joining_take_few_words() {
+        let ok = |a: &[&str], v: Value| assert_eq!(req(a), Ok(Action::Request(v, false)));
+        ok(&["join"], json!({"op":"join"}));
+        ok(
+            &["join", "LINK", "--as", "Jo", "--no-wait"],
+            json!({"op":"join","link":"LINK","as":"Jo","no_wait":true}),
+        );
+        ok(
+            &["invite", "--as", "Mira"],
+            json!({"op":"invite","as":"Mira"}),
+        );
+        ok(&["approve"], json!({"op":"approve"}));
+        ok(&["approve", "Jo"], json!({"op":"approve","member":"Jo"}));
+        ok(
+            &["decline", "--room", "Sprint", "Jo"],
+            json!({"op":"decline","room":"Sprint","member":"Jo"}),
+        );
+        assert!(req(&["remove"]).is_err());
+        assert!(req(&["send", "--no-wait", "hi"]).is_err());
+        assert!(req(&["send", "--as", "Jo", "hi"]).is_err());
+    }
+    #[test]
+    fn approve_finds_the_person_by_name_or_alone() {
+        let jo = "ab".repeat(32);
+        let rooms = json!([
+            {"id":"r1","name":"Sprint","owner":true,"members":[{"id":"me","mine":true,"name":"Mira"}],
+             "pending":[{"id":jo,"name":"Jo"}]},
+            {"id":"r2","name":"Not mine","owner":false,"members":[],"pending":[{"id":"cd".repeat(32),"name":"Jo"}]},
+        ]);
+        let picked = pick_member(&rooms, "approve", None, None).unwrap();
+        assert_eq!(picked, ("r1".into(), jo.clone(), "Jo".into()));
+        assert_eq!(
+            pick_member(&rooms, "approve", None, Some("jo")).unwrap().1,
+            jo
+        );
+        assert_eq!(
+            pick_member(&rooms, "decline", None, Some("abab"))
+                .unwrap()
+                .1,
+            jo
+        );
+        assert!(pick_member(&rooms, "approve", Some("r2"), None).is_err());
+        assert!(pick_member(&rooms, "remove", None, Some("Mira")).is_err());
+        assert!(pick_member(&rooms, "approve", None, Some("Ivy")).is_err());
+        let two = json!([
+            {"id":"r1","name":"A","owner":true,"members":[],"pending":[{"id":"1".repeat(64),"name":"Jo"}]},
+            {"id":"r2","name":"B","owner":true,"members":[],"pending":[{"id":"2".repeat(64),"name":"Jo"}]},
+        ]);
+        let err = pick_member(&two, "approve", None, None).unwrap_err().text;
+        assert!(
+            err.contains("2 people match: Jo in A (11111111), Jo in B (22222222)"),
+            "{err}"
+        );
+        assert_eq!(
+            pick_member(&two, "approve", Some("r2"), Some("Jo"))
+                .unwrap()
+                .0,
+            "r2"
+        );
+    }
+    #[test]
     fn rooms_resolve_by_name_or_unique_prefix() {
         let rooms = json!([
             {"id":"aaaa1111aaaa1111aaaa1111aaaa1111","name":"Sprint"},
@@ -833,7 +1105,7 @@ mod tests {
     #[test]
     fn human_output_has_empty_states() {
         let rooms = human(&json!({"op":"rooms"}), &json!([])).unwrap();
-        assert!(rooms.contains("pigeon invite --name NAME"));
+        assert!(rooms.contains("Create one: pigeon invite\nOr join one: pigeon join"));
         let p = human(
             &json!({"op":"providers"}),
             &json!([{"id":"claude","installed":true,"signed_in":false,"sign_in":"claude auth login\u{1b}[2J"}]),

@@ -14,11 +14,11 @@ Get started
 
 Rooms
   rooms                          List your rooms
-  invite [--name NAME]           Create a room and a one-use invite
+  invite [--name NAME]           Create a room and an invite link to send
   invite --room ROOM             Another invite for a room you host
-  join LINK                      Ask to join; the host approves you
+  join [LINK]                    Ask to join (paste the link when asked)
   members --room ROOM            Members and join requests
-  approve | decline | remove --room ROOM MEMBER_ID
+  approve [NAME] | decline [NAME] | remove NAME
 
 Messages
   send [--room ROOM] TEXT        Without --room, writes to your Local room
@@ -117,33 +117,33 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "invite",
-        "pigeon invite [--name NAME] | pigeon invite --room ROOM",
-        "Create a room and a one-use invite, or another invite for a room you host. Share it privately; you approve whoever opens it.",
+        "pigeon invite [--name NAME] [--as YOUR_NAME] | pigeon invite --room ROOM",
+        "Create a room and a one-use invite, or another invite for a room you host. New rooms are called \"<your name>'s room\" unless you name them. Send the link privately; you let in whoever asks with it. On a terminal you're asked for your display name if you haven't set one.",
         "pigeon invite --name Sprint",
     ),
     cmd(
         "join",
-        "pigeon join LINK",
-        "Ask to join a room with an invite. The host approves you, so keep their daemon online. Prefer F3 in the TUI: command arguments can end up in shell history.",
-        "pigeon join \"$LINK\"",
+        "pigeon join [LINK] [--as YOUR_NAME] [--no-wait]",
+        "Ask to join a room with an invite. Run it with no link to paste the link when asked, which keeps it out of your shell history. It's fine if the link was wrapped or has quotes around it. On a terminal it waits until the host lets you in; --no-wait returns at once.",
+        "pigeon join",
     ),
     cmd(
         "approve",
-        "pigeon approve --room ROOM MEMBER_ID",
-        "Let a pending person into a room you host. Confirm who they are separately first.",
-        "pigeon approve --room Sprint MEMBER_ID",
+        "pigeon approve [NAME] [--room ROOM]",
+        "Let a waiting person into a room you host. With no name, it's the one person waiting. NAME can also be the start of their member ID. Confirm who they are separately first.",
+        "pigeon approve Jo",
     ),
     cmd(
         "decline",
-        "pigeon decline --room ROOM MEMBER_ID",
-        "Turn down a pending join request.",
-        "pigeon decline --room Sprint MEMBER_ID",
+        "pigeon decline [NAME] [--room ROOM]",
+        "Turn down a request to join a room you host.",
+        "pigeon decline Jo",
     ),
     cmd(
         "remove",
-        "pigeon remove --room ROOM MEMBER_ID",
+        "pigeon remove NAME [--room ROOM]",
         "Remove a member from a room you host. It stops future access; it can't erase copies they already have.",
-        "pigeon remove --room Sprint MEMBER_ID",
+        "pigeon remove Jo --room Sprint",
     ),
     cmd(
         "providers",
@@ -324,7 +324,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "provider_unavailable" => {
             "That provider isn't available. Run pigeon providers to check it's installed and signed in."
         }
-        "name_required" => "Set your display name first: pigeon name NAME",
+        "name_required" => "Set your display name first: pigeon name NAME, or add --as NAME",
         "invalid_invite" => {
             "That invite isn't valid. Copy the whole link, or ask the host for a fresh one; each invite works once."
         }
