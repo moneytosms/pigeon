@@ -55,7 +55,7 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
         .local(req, service.relay.load(Ordering::Relaxed))
         .map_err(|_| match req["op"].as_str() {
             Some("join") => {
-                "Invalid invite or already joined. Check your rooms or ask for a new link."
+                "That isn't a working Pigeon invite. Copy the whole link, or ask for a new one."
             }
             Some("send") => "Message refused. Check room membership, text, and recipient.",
             _ => "Room unavailable or action not permitted.",

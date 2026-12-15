@@ -479,7 +479,12 @@ impl State {
                 let tx = self.db.transaction()?;
                 let id = if room == "local" {
                     let id = hex(&random::<16>()?);
-                    let name = req["name"].as_str().unwrap_or("Team");
+                    let mine = format!("{}'s room", self.name);
+                    let name = req["name"].as_str().unwrap_or(if valid_name(&mine) {
+                        &mine
+                    } else {
+                        "Team"
+                    });
                     if !valid_name(name) {
                         return Err("invalid room name".into());
                     }
@@ -517,11 +522,30 @@ impl State {
             }
             "join" => {
                 let invite =
-                    Invite::parse(req["link"].as_str().unwrap_or("")).ok_or("invalid invite")?;
+                    Invite::find(req["link"].as_str().unwrap_or("")).ok_or("invalid invite")?;
                 if invite.host == self.me {
                     return Err("self join".into());
                 }
                 let id = &invite.room;
+                // Opening the same link twice, or a fresh link for a room you
+                // already asked to join, answers with where you stand.
+                let known = self
+                    .db
+                    .query_row(
+                        "SELECT state FROM rooms WHERE id=? AND host=?",
+                        params![id, invite.host],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()?;
+                if let Some(state) = known {
+                    if state == "pending" {
+                        self.db.execute(
+                            "UPDATE rooms SET relay=?,nonce=? WHERE id=? AND state='pending'",
+                            params![invite.relay, invite.nonce, id],
+                        )?;
+                    }
+                    return Ok(json!({"room":id,"id":id,"state":state}));
+                }
                 self.db.execute("INSERT INTO rooms(id,name,host,relay,state,nonce,seen) VALUES(?,'Joining…',?,?,'pending',?,?)",params![id,invite.host,invite.relay,invite.nonce,now()])?;
                 Ok(json!({"room":id,"id":id,"state":"pending"}))
             }

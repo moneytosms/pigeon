@@ -87,6 +87,26 @@ impl Invite {
             && i.link() == link)
             .then_some(i)
     }
+    /// Find an invite in text as people actually paste it: wrapped by a chat
+    /// app, quoted, in angle brackets, followed by punctuation, or as the
+    /// code after `#` alone. A link to any other page is still refused, and
+    /// the result passes [`Invite::parse`].
+    pub fn find(text: &str) -> Option<Self> {
+        let token = match text.find(LINK) {
+            Some(at) => &text[at + LINK.len()..],
+            None if text.contains("://") => return None,
+            None => text.trim().trim_start_matches('#'),
+        };
+        let code: String = token
+            .trim_start()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+            .collect();
+        (!code.is_empty())
+            .then(|| Self::parse(&format!("{LINK}{code}")))
+            .flatten()
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, Eq, PartialEq)]
@@ -245,5 +265,52 @@ impl Response {
             cursor = *seq;
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod find_tests {
+    use super::*;
+    fn sample() -> Invite {
+        Invite {
+            room: "ab".repeat(16),
+            host: hex(&SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes()),
+            nonce: "cd".repeat(32),
+            relay: 1,
+        }
+    }
+    #[test]
+    fn find_accepts_links_as_people_paste_them() {
+        let link = sample().link();
+        let code = link.strip_prefix(LINK).unwrap();
+        let (head, tail) = code.split_at(40);
+        for text in [
+            link.clone(),
+            format!("  {link}\n"),
+            format!("<{link}>"),
+            format!("Join here: {link}."),
+            format!("\"{link}\""),
+            format!("{LINK}{head}\n{tail}"),
+            format!("{LINK}{head} {tail}"),
+            code.to_owned(),
+            format!("#{code}"),
+        ] {
+            let found = Invite::find(&text).unwrap_or_else(|| panic!("{text:?}"));
+            assert_eq!(found.link(), link);
+        }
+    }
+    #[test]
+    fn find_refuses_other_pages_and_damaged_codes() {
+        let link = sample().link();
+        let code = link.strip_prefix(LINK).unwrap();
+        for text in [
+            link.replace("moneytosms", "untrusted"),
+            format!("https://example.org/#{code}"),
+            code[..code.len() - 3].to_owned(),
+            String::new(),
+            "hello".into(),
+        ] {
+            assert!(Invite::find(&text).is_none(), "{text:?}");
+        }
     }
 }
