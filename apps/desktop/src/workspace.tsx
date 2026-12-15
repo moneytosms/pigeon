@@ -3,6 +3,7 @@ import {
   Bird,
   Check,
   ChevronRight,
+  CircleHelp,
   CirclePlus,
   Copy,
   Hash,
@@ -16,6 +17,8 @@ import {
 import { Carrier } from "./carrier.tsx";
 import { ChatHistory, WriteMessage } from "./room-view.tsx";
 import { Agents, MyPigeon, RequestReview } from "./agent-view.tsx";
+import { Help } from "./help.tsx";
+import { focusComposer, stepRoom, useShortcuts } from "./shortcuts.ts";
 import {
   initials,
   type API,
@@ -33,7 +36,8 @@ type Panel =
   | "Room members"
   | "Your pigeon"
   | "Rooms"
-  | "Requests";
+  | "Requests"
+  | "Help";
 type WorkspaceState = {
   name: string;
   rooms: Room[];
@@ -68,6 +72,13 @@ function Sheet({
     </dialog>
   );
 }
+
+const sheets = {
+  requests: "Requests",
+  "new-room": "New room",
+  "join-room": "Join a room",
+  help: "Help",
+} as const satisfies Record<string, Panel>;
 
 function note(state: Room["state"]) {
   switch (state) {
@@ -150,6 +161,14 @@ export function Workspace({ api }: { api: API }) {
     show();
   }
   const room = data?.rooms.find((r) => r.id === data.room);
+  useShortcuts((action) => {
+    if (!data?.name || !room) return;
+    if (action === "previous-room" || action === "next-room") {
+      const ids = data.rooms.map((r) => r.id);
+      go(stepRoom(ids, room.id, action === "next-room" ? 1 : -1));
+    } else if (action === "focus-composer") focusComposer();
+    else show(sheets[action]);
+  });
   async function run(action: () => Promise<void>, reason: string) {
     if (busy) return;
     pending(true);
@@ -304,6 +323,10 @@ export function Workspace({ api }: { api: API }) {
       <button onClick={() => show("Join a room")}>
         <Link />
         Join a room
+      </button>
+      <button className="help-link" onClick={() => show("Help")}>
+        <CircleHelp />
+        Help
       </button>
       <button className="identity" onClick={() => show("Your profile")}>
         <span className="badge">{initials(data.name)}</span>
@@ -461,7 +484,18 @@ export function Workspace({ api }: { api: API }) {
             )}
             {here.length > 0 && <div className="queue">{here.map(review)}</div>}
             {(room.state === "open" || room.state === "offline") && (
-              <ChatHistory key={"messages" + room.id} rows={data.rows} />
+              <ChatHistory
+                key={"messages" + room.id}
+                rows={data.rows}
+                emptyHint={
+                  !local &&
+                  room.owner &&
+                  room.state === "open" &&
+                  room.members.length <= 1
+                    ? "Invite someone with the Invite button above."
+                    : undefined
+                }
+              />
             )}
             {(room.state === "open" || room.state === "offline") &&
               !offline && (
@@ -487,6 +521,7 @@ export function Workspace({ api }: { api: API }) {
           {panel === "Your pigeon" && (
             <MyPigeon key={room.id} api={api} room={room} />
           )}
+          {panel === "Help" && <Help />}
           {panel === "Requests" &&
             (asks.length ? asks.map(review) : <p>No pending requests.</p>)}
           {(panel === "Join a room" || panel === "New room") && (
@@ -508,6 +543,11 @@ export function Workspace({ api }: { api: API }) {
                   maxLength={panel === "Join a room" ? 4096 : 64}
                 />
               </label>
+              <p>
+                {panel === "Join a room"
+                  ? "Paste the full invite link someone sent you. The host approves you next, so keep this window open."
+                  : "You’ll get a one-use invite to share privately. Approve whoever opens it."}
+              </p>
               <button className="primary" disabled={busy || !input.trim()}>
                 {panel === "Join a room"
                   ? "Request to join"

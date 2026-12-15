@@ -20,7 +20,13 @@ import {
   type Person,
 } from "./view-api.ts";
 
-export function ChatHistory({ rows }: { rows: Message[] }) {
+export function ChatHistory({
+  rows,
+  emptyHint = "Write the first one below.",
+}: {
+  rows: Message[];
+  emptyHint?: string;
+}) {
   const end = useRef(true);
   const [jump, showJump] = useState(false);
   const pane = useRef<HTMLDivElement>(null);
@@ -61,7 +67,7 @@ export function ChatHistory({ rows }: { rows: Message[] }) {
         {!visible.length && (
           <div className="start">
             <strong>No messages yet</strong>
-            <span>Write the first one below.</span>
+            <span>{emptyHint}</span>
           </div>
         )}
         {visible.map((m, i) => {
@@ -297,6 +303,10 @@ export function WriteMessage({
           <Send />
         </button>
       </div>
+      <small className="hint" aria-hidden="true">
+        Enter to send · Shift+Enter for a new line
+        {candidates.length > 0 && " · @ to ask a teammate’s pigeon"}
+      </small>
     </div>
   );
 }
