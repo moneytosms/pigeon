@@ -117,6 +117,14 @@ pigeon autonomy provider claude on
 pigeon autonomy
 ```
 
+The agent-built board's timed refresh uses the same provider clearance. It
+also has its own switch, so clearing a provider for teammate asks never makes
+the board call it on a timer by itself:
+
+```sh
+pigeon board agent unattended on    # shows the most runs a day first; add --yes
+```
+
 Some things always wait for you, whatever the rules say:
 
 - a question that asks for an action or a change (run, delete, push, deploy,

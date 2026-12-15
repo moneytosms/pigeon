@@ -64,7 +64,8 @@ assert params["sessionId"] == sid
 prompt = params["prompt"][0]["text"]
 assert "NEVER_DISCLOSE" not in prompt and str(root) not in prompt
 assert "old-session" not in prompt
-data = json.loads(prompt.split("\n", 1)[1])
+# The rules and context come first; the data is the last line, one JSON value.
+data = json.loads(prompt.rsplit("\n", 1)[1])
 if "state" in data:
     answer = data["state"]
 elif "tool" in data["question"]:

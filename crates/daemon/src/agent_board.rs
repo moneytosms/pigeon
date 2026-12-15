@@ -70,6 +70,10 @@ struct Saved {
     paused: Option<String>,
     #[serde(default)]
     runs: Vec<Run>,
+    /// The owner's own switch for timed runs without them (#95). Only counts
+    /// while the provider is also cleared for unattended use.
+    #[serde(default)]
+    unattended: bool,
 }
 
 impl Saved {
@@ -158,12 +162,17 @@ fn outcome(trigger: &str, outcome: &str, provider: Option<&str>) -> Run {
 
 /// One refresh. `owner` runs come from the owner pressing Run now; `timer`
 /// runs come from the schedule and never wait on an approval-only provider.
-/// Whether a timed run may ask `provider` with nobody there. Today only
-/// providers cleared for unattended use qualify. This is the one place an
-/// owner opt-in (an autonomy setting) should widen it.
+/// Whether a timed run may ask `provider` with nobody there. Both owner
+/// switches must be on: the board's own unattended refresh, and the autonomy
+/// clearance for this provider at its installed version (`pigeon autonomy
+/// provider`). Either one off leaves timed runs waiting for the owner.
 pub(crate) fn may_run_unattended(home: &Path, provider: &str) -> bool {
-    let _ = home;
-    crate::provider::automatic_provider_ready(provider)
+    let saved: Saved = read_private(&path(home));
+    saved.unattended && provider_cleared(home, provider)
+}
+
+fn provider_cleared(home: &Path, provider: &str) -> bool {
+    crate::provider::automatic_provider_ready(provider, &crate::asks::cleared(home))
 }
 
 fn run_once(home: &Path, trigger: &str, force: bool) -> Out<Value> {
@@ -268,7 +277,12 @@ fn view(home: &Path) -> Out<Value> {
         "unattended": saved
             .provider
             .as_deref()
-            .map(|p| may_run_unattended(home, p)),
+            .map(|p| saved.unattended && provider_cleared(home, p)),
+        "unattended_on": saved.unattended,
+        "provider_cleared": saved
+            .provider
+            .as_deref()
+            .map(|p| provider_cleared(home, p)),
         "sends": SENDS,
         "pending": saved.pending,
         "paused": saved.paused,
@@ -320,9 +334,17 @@ fn set(home: &Path, req: &Value) -> Out<Value> {
         None => None,
         Some(v) => Some(v.as_bool().ok_or("invalid")?),
     };
+    let unattended = match req.get("unattended") {
+        None => None,
+        Some(v) => Some(v.as_bool().ok_or("invalid")?),
+    };
     let accept = req.get("accept").map(|v| v.as_u64().unwrap_or(0));
     edit(home, |s| {
         if let Some(p) = provider {
+            // A different provider needs the owner to opt in again.
+            if s.provider.as_deref() != Some(p.as_str()) {
+                s.unattended = false;
+            }
             s.provider = Some(p);
         }
         if let Some(i) = instruction {
@@ -357,6 +379,21 @@ fn set(home: &Path, req: &Value) -> Out<Value> {
                     return Err("confirm_quota".into());
                 }
                 s.next_at = Some(now() + s.every() * 60);
+            }
+            None => {}
+        }
+        match unattended {
+            Some(false) => s.unattended = false,
+            Some(true) => {
+                if s.provider.is_none() {
+                    return Err("no_provider".into());
+                }
+                // Same confirmation as the schedule: the owner sees the most
+                // runs a day it can make without them.
+                if accept != Some(runs_per_day(s.every())) {
+                    return Err("confirm_quota".into());
+                }
+                s.unattended = true;
             }
             None => {}
         }
@@ -483,6 +520,32 @@ mod tests {
         assert_eq!(v["pending"], false);
         assert_eq!(v["changed"], false);
         assert_eq!(v["board"]["lanes"][0]["name"], "All");
+    }
+
+    #[test]
+    fn unattended_refresh_needs_both_owner_switches() {
+        let h = home();
+        assert_eq!(
+            set(h.path(), &json!({"unattended":true,"accept":24})).unwrap_err(),
+            "no_provider"
+        );
+        set(h.path(), &json!({"provider":"claude","every":30})).unwrap();
+        // The board's own switch shows the run count first.
+        assert_eq!(
+            set(h.path(), &json!({"unattended":true})).unwrap_err(),
+            "confirm_quota"
+        );
+        let v = set(h.path(), &json!({"unattended":true,"accept":48})).unwrap();
+        assert_eq!(v["unattended_on"], true);
+        // Claude is not cleared in autonomy here, so nothing runs without the owner.
+        assert_eq!(v["provider_cleared"], false);
+        assert_eq!(v["unattended"], false);
+        assert!(!may_run_unattended(h.path(), "claude"));
+        // Another provider needs a fresh opt-in.
+        let v = set(h.path(), &json!({"provider":"codex"})).unwrap();
+        assert_eq!(v["unattended_on"], false);
+        let v = set(h.path(), &json!({"unattended":false})).unwrap();
+        assert_eq!(v["unattended_on"], false);
     }
 
     #[test]

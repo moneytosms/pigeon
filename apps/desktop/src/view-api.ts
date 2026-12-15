@@ -74,6 +74,8 @@ export type Inbox = {
   at: number;
   automatic: boolean;
   held?: string | null;
+  /** The pigeon marked its draft for the owner to see first. */
+  needs_owner?: boolean;
   status:
     | "checking"
     | "running"

@@ -130,7 +130,7 @@ test("lane metrics: finish text and metric toggles", async () => {
 });
 
 test("agent board: quota and run wording", async () => {
-  const { quotaText, runText, scheduleText, agentError } = await import(
+  const { quotaText, runText, scheduleText, unattendedText, agentError } = await import(
     "../src/agent-board-model.ts"
   );
   const v = {
@@ -145,8 +145,17 @@ test("agent board: quota and run wording", async () => {
   assert.match(scheduleText(v), /^Schedule off/);
   assert.match(
     scheduleText({ ...v, enabled: true }),
-    /needs your approval each time/,
+    /wait for you to press Run now/,
   );
+  assert.match(
+    scheduleText({ ...v, enabled: true, unattended_on: true }),
+    /until you clear claude/,
+  );
+  assert.match(
+    scheduleText({ ...v, enabled: true, unattended: true, unattended_on: true }),
+    /go without you/,
+  );
+  assert.match(unattendedText(v), /up to 72 times a day without waiting for you/);
   assert.equal(
     scheduleText({ ...v, paused: "failed_3_times" }),
     "Turned off after 3 failed runs in a row.",

@@ -315,7 +315,13 @@ export function RequestReview({
         <small>{time(row.at)}</small>
       </div>
       <p dir="auto">{row.question}</p>
-      {row.held && <small>Not sent on its own: {row.held}.</small>}
+      {row.held ? (
+        <small>Not sent on its own: {row.held}.</small>
+      ) : (
+        row.needs_owner && (
+          <small>Your pigeon handed this back for you to check first.</small>
+        )
+      )}
       {row.status === "checking" ? (
         <>
           <small>

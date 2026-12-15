@@ -25,6 +25,9 @@ pigeon board agent on PROVIDER [--every MINUTES] [--yes]
 pigeon board agent off                   Stop the schedule
 pigeon board agent describe TEXT         What you want the board to show
 pigeon board agent run [--force]         Redesign now; --force even if nothing changed
+pigeon board agent unattended on|off [--yes]
+                                         Let timed runs go without you. Also needs
+                                         pigeon autonomy provider PROVIDER on
 pigeon board team ROOM                   What you share with a room, and what it shares
 pigeon board team ROOM share off|counts|items [--goals LIST] [--summary never|ask|allow]
                                          Nothing is shared until you pick goals
@@ -147,6 +150,10 @@ pub enum Agent {
     Run {
         force: bool,
     },
+    Unattended {
+        on: bool,
+        yes: bool,
+    },
 }
 
 fn parse_agent(args: &[String]) -> Result<Board, &'static str> {
@@ -185,11 +192,14 @@ fn parse_agent(args: &[String]) -> Result<Board, &'static str> {
         ["off"] => Agent::Off,
         ["describe", text] => Agent::Describe(text.to_string()),
         ["run"] => Agent::Run { force },
+        ["unattended", "on"] => Agent::Unattended { on: true, yes },
+        ["unattended", "off"] => Agent::Unattended { on: false, yes },
         _ => return Err("invalid board agent command; see pigeon board --help"),
     };
     let flags_fit = match &agent {
         Agent::On { .. } => !force,
         Agent::Run { .. } => every.is_none() && !yes,
+        Agent::Unattended { on, .. } => every.is_none() && !force && (*on || !yes),
         _ => every.is_none() && !yes && !force,
     };
     if !flags_fit {
@@ -618,6 +628,24 @@ fn run_agent(agent: Agent) -> Result<Value, String> {
         Agent::Off => ipc::request(&json!({"op":"agent_board_set","enabled":false})),
         Agent::Describe(text) => ipc::request(&json!({"op":"agent_board_set","instruction":text})),
         Agent::Run { force } => ipc::request(&json!({"op":"agent_board_run","force":force})),
+        Agent::Unattended { on: false, .. } => {
+            ipc::request(&json!({"op":"agent_board_set","unattended":false}))
+        }
+        Agent::Unattended { on: true, yes } => {
+            let view = ipc::request(&json!({"op":"agent_board"}))?;
+            let runs = view["runs_per_day"].as_u64().unwrap_or(0);
+            if !yes {
+                let mut v = view;
+                let who = clean(v["provider"].as_str().unwrap_or("your agent"));
+                v["confirm"] = json!(format!(
+                    "Timed redesigns would ask {who} up to {runs} times a day without waiting for you, \
+                     skipped when the board has not changed and stopped by pause. They also need \
+                     `pigeon autonomy provider {who} on`.\nTo turn it on, run again with --yes."
+                ));
+                return Ok(v);
+            }
+            ipc::request(&json!({"op":"agent_board_set","unattended":true,"accept":runs}))
+        }
         Agent::On {
             provider,
             every,
@@ -675,9 +703,17 @@ fn render_agent(view: &Value) -> String {
             provider.as_deref().unwrap_or("?"),
             view["runs_per_day"]
         ));
-        if view["unattended"] == false {
+        if view["unattended"] == true {
+            line("Timed runs go without you.".into());
+        } else if view["unattended_on"] == true {
+            line(format!(
+                "Timed runs wait for you until you clear {} with `pigeon autonomy provider {} on`.",
+                provider.as_deref().unwrap_or("?"),
+                provider.as_deref().unwrap_or("PROVIDER")
+            ));
+        } else if view["unattended"] == false {
             line(
-                "This provider needs your approval each time, so timed runs wait for `pigeon board agent run`."
+                "Timed runs wait for `pigeon board agent run`. To let them go without you: `pigeon board agent unattended on`."
                     .into(),
             );
         }
@@ -1019,6 +1055,22 @@ mod tests {
         assert!(p(&["agent", "on", "claude", "--every", "5"]).is_err());
         assert!(p(&["agent", "off", "--yes"]).is_err());
         assert!(p(&["agent", "run", "--every", "20"]).is_err());
+        assert_eq!(
+            p(&["agent", "unattended", "on", "--yes"]),
+            Ok(Board::Agent(Agent::Unattended {
+                on: true,
+                yes: true
+            }))
+        );
+        assert_eq!(
+            p(&["agent", "unattended", "off"]),
+            Ok(Board::Agent(Agent::Unattended {
+                on: false,
+                yes: false
+            }))
+        );
+        assert!(p(&["agent", "unattended", "off", "--yes"]).is_err());
+        assert!(p(&["agent", "unattended"]).is_err());
         assert_eq!(
             p(&["agent", "describe", "--", "--what is stuck"]),
             Ok(Board::Agent(Agent::Describe("--what is stuck".into())))

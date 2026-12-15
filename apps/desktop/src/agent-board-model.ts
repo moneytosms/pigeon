@@ -46,6 +46,10 @@ export type AgentBoardView = {
   runs_per_day: number;
   instruction: string;
   unattended: boolean | null;
+  /** The board's own switch for timed runs without the owner. */
+  unattended_on?: boolean;
+  /** Whether autonomy cleared this provider at its installed version. */
+  provider_cleared?: boolean | null;
   sends: string;
   pending: boolean;
   paused: string | null;
@@ -83,9 +87,18 @@ export function scheduleText(v: AgentBoardView): string {
     return "Turned off after 3 failed runs in a row.";
   if (!v.enabled) return "Schedule off. It runs only when you press Run now.";
   const base = `On, every ${v.every} minutes with ${v.provider}.`;
+  if (v.unattended === true) return `${base} Timed runs go without you.`;
+  if (v.unattended_on)
+    return `${base} Timed runs wait for you until you clear ${v.provider} under When teammates ask.`;
   if (v.unattended === false)
-    return `${base} ${v.provider} needs your approval each time, so timed runs wait for you to press Run now.`;
+    return `${base} Timed runs wait for you to press Run now.`;
   return base;
+}
+
+/** What letting timed runs go without the owner means, said before it is on. */
+export function unattendedText(v: AgentBoardView): string {
+  const who = v.provider ?? "your agent";
+  return `Timed redesigns would ask ${who} up to ${v.runs_per_day} times a day without waiting for you. They still skip when nothing changed and stop while asks are paused. ${who} must also be cleared under When teammates ask.`;
 }
 
 export function agentError(code: string): string {

@@ -781,6 +781,12 @@ pub fn publish(
     })
 }
 
+/// Providers the owner cleared for unattended use, with the version each was
+/// cleared at. Unreadable state clears none.
+pub(crate) fn cleared(home: &Path) -> crate::provider::Cleared {
+    transaction(home, |s| Ok(s.providers_cleared.clone())).unwrap_or_default()
+}
+
 /// The owner's global pause. Unreadable state counts as paused.
 pub(crate) fn paused(home: &Path) -> bool {
     transaction(home, |s| Ok(s.paused)).unwrap_or(true)

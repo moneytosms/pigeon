@@ -198,11 +198,11 @@ A private, owner-only board of goals and their progress. Nothing here is sent to
 
 Off by default. The owner's own provider designs a board from a bounded summary of the owner's board (goal and lane names, item titles, states and labels; no links, paths or assignees). It returns a declarative spec (title, up to 8 lanes with goal, state, label and text filters, grouping by state or label, metrics, up to 5 notes) that the daemon validates strictly and renders from the board's own data.
 
-- `agent_board`: settings, `runs_per_day`, `sends`, `unattended` (whether the provider may run without the owner), `pending`, `paused`, `next_at`, `board` (the rendered design), `changed` and the 10 newest `runs`.
-- `agent_board_set`: any of `provider`, `every` (20, 30, 60, 120, 240 or 480 minutes), `instruction` (up to 500 characters) and `enabled`. Turning it on, or changing `every` while on, needs `accept` equal to the current `runs_per_day`, otherwise `confirm_quota`. `enabled: false` always works.
+- `agent_board`: settings, `runs_per_day`, `sends`, `unattended` (whether timed runs go without the owner right now), `unattended_on` (the board's own switch), `provider_cleared` (the autonomy clearance for this provider), `pending`, `paused`, `next_at`, `board` (the rendered design), `changed` and the 10 newest `runs`.
+- `agent_board_set`: any of `provider`, `every` (20, 30, 60, 120, 240 or 480 minutes), `instruction` (up to 500 characters) and `enabled`. Turning it on, or changing `every` while on, needs `accept` equal to the current `runs_per_day`, otherwise `confirm_quota`. `enabled: false` always works. `unattended: true` lets timed runs go without the owner and needs the same `accept`; it resets when the provider changes. `unattended: false` always works.
 - `agent_board_run`: the owner runs it now; `force` redoes it even when nothing changed.
 
-Timed runs happen only while the daemon runs, skip when the board's fingerprint is unchanged, stop while asks are globally paused, and use only providers cleared for unattended use; an approval-only provider leaves `pending` set for the owner. Three failures in a row turn the schedule off (`paused: failed_3_times`). This is the one opt-in exception to SPEC section 9's no idle model polling.
+Timed runs happen only while the daemon runs, skip when the board's fingerprint is unchanged, stop while asks are globally paused, and go without the owner only when both owner switches are on: the board's `unattended` and the autonomy clearance for that provider at its installed version (`autonomy_provider`). Otherwise a timed run leaves `pending` set for the owner. Three failures in a row turn the schedule off (`paused: failed_3_times`). This is the one opt-in exception to SPEC section 9's no idle model polling.
 
 ### Team board
 

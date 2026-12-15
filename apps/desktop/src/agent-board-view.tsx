@@ -7,6 +7,7 @@ import {
   quotaText,
   runText,
   scheduleText,
+  unattendedText,
   type AgentBoardView,
   type AgentCard,
 } from "./agent-board-model.ts";
@@ -175,6 +176,26 @@ export function AgentBoard({ api }: { api: API }) {
             </button>
           )}
         </div>
+        {view.provider && (
+          <label className="agent-unattended">
+            <input
+              type="checkbox"
+              checked={Boolean(view.unattended_on)}
+              disabled={busy}
+              onChange={(e) =>
+                e.target.checked
+                  ? window.confirm(unattendedText(view)) &&
+                    run({
+                      op: "agent_board_set",
+                      unattended: true,
+                      accept: view.runs_per_day,
+                    })
+                  : run({ op: "agent_board_set", unattended: false })
+              }
+            />{" "}
+            Let timed runs go without me
+          </label>
+        )}
         {problem && <p role="alert">{problem}</p>}
       </section>
 
