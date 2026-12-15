@@ -176,7 +176,7 @@ try {
   // Owner channel management: add, reorder, archive.
   await button("Add a channel").click();
   await sheet.getByRole("textbox", { name: "New channel" }).fill("#design");
-  await sheet.getByRole("textbox", { name: "Category (optional)" }).fill("Build");
+  await sheet.getByRole("combobox", { name: "Category (optional)" }).fill("Build");
   await sheet.getByRole("button", { name: "Add channel" }).click();
   await called({ op: "channel_create", room: ROOM, name: "design", category: "Build" });
   assert(await sheet.getByRole("button", { name: "Move #frontend up" }).isDisabled());
