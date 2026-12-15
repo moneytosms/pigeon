@@ -52,7 +52,7 @@ Open **one connection per request**. Send a UTF-8 JSON object and one LF byte. R
 {"ok":true,"data":{"room":"local","id":"1","author":"local","name":"Mina","at":1800000000,"mine":true,"kind":"human","text":"Can we ship?","delivered":true}}
 ```
 
-An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable`, `invalid_invite`, `invite_needs_update`, `invite_expired`, `invalid_expiry`, `device_key_unavailable` (the room key is in the OS secret store but cannot be read; see [identity.md](identity.md)) and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
+An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable`, `invalid_invite`, `invite_needs_update`, `invite_expired`, `invalid_expiry`, `invalid_relay`, `device_key_unavailable` (the room key is in the OS secret store but cannot be read; see [identity.md](identity.md)) and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
 
 ## Messages and rooms
 
@@ -60,7 +60,7 @@ Every request includes `op`. A question mark after a field below marks it option
 
 | Operation | Fields | Reply data |
 |---|---|---|
-| `status` | none | `{pid,name,app,protocol,update?,release?}`. Empty name means setup is needed for shared rooms. `update` is a teammate's newer build, see [Versions and updates](#versions-and-updates). `release: {current,latest}` appears only when a release install knows of a newer published tag. |
+| `status` | none | `{pid,name,app,protocol,network,update?,release?}`. Empty name means setup is needed for shared rooms. `network` is the `relays` reply once room storage is open, otherwise null. `update` is a teammate's newer build, see [Versions and updates](#versions-and-updates). `release: {current,latest}` appears only when a release install knows of a newer published tag. |
 | `profile` | `name?` | Read or set the display name; returns status. |
 | `notify_settings` | `enabled?,preview?,room?,muted?` | `{enabled,preview,muted}`. Alerts are on and previews off by default. `room` and `muted` go together to mute or unmute one room. The desktop app reads this to decide when to alert; the daemon itself never shows notifications. |
 | `stop` | none | `{stopping:true}`. The Rust client waits for socket retirement. |
@@ -69,7 +69,7 @@ Every request includes `op`. A question mark after a field below marks it option
 | `search` | `query,room?,limit?` | Messages whose text or author name contains every word of `query`, newest first, each with `room_name`. Covers the local room and every shared room unless `room` narrows it. Up to 8 words and 200 characters; limit 1 to 50, default 20. Matching ignores case and treats `%` and `_` as plain text. Search runs on this device only. |
 | `subscribe` | `room?` | Continuous events, described below. |
 | `rooms` | none | Shared room summaries. |
-| `members` | `room` | One summary: `{id,name,state,owner,ends,mine,members,pending,unread,mentions,first_unread,compat?}`; mine is the local device ID. |
+| `members` | `room` | One summary: `{id,name,state,owner,ends,mine,members,pending,unread,mentions,first_unread,compat?,relay,path}`; mine is the local device ID. |
 | `read` | `room,through?` | `{room,unread,mentions,first_unread}` after moving this device's read cursor to `through` (a message ID) or the latest message. |
 | `invite` | `room?,name?,expires?,ends?` | `{room,link,expires_at}`. Omit room to create a room. `expires` is the link's lifetime in seconds, 300 (5 minutes) to 604800 (7 days); default 86400 (24 hours). `expires_at` is the Unix-seconds deadline, also stated in the link. `ends` is the room's lifetime: `24h`, `48h`, `7d` or `none` (default), only accepted when creating. Treat the link as private. |
 | `join` | `link` | `{room,state}`; pending until the host approves. `invite_needs_update` means the link came from a newer Pigeon. Fails with `invite_expired` when the link's stated deadline passed more than 5 minutes ago. |
@@ -87,6 +87,10 @@ Every request includes `op`. A question mark after a field below marks it option
 | `channel_topic` | `room,channel?,topic?,purpose?,repository?,workstream?,conventions?,owners?` | Host action: the channel. Absent fields stay; an empty string clears one. |
 | `pin`, `unpin` | `room,channel?,message` | Host action: the channel with its `pins`. Repeating either is harmless. |
 | `pins` | `room,channel?` | `{room,channel,pins:[{id,message}]}`, oldest pin first. |
+| `relays` | none | `{relays,custom,active,relay_only,endpoint}`, described below. Works before a name is set. |
+| `relays_set` | exactly one of `add`, `remove`, `relays`, `relay_only` | Same as `relays`. `add`/`remove` take one URL, `relays` replaces the list (empty means built-ins), `relay_only` is a boolean. Errors with `invalid_relay`. |
+
+`relays` is the owner's own relay list (empty for the built-ins) and `active` the list the endpoint uses. Each URL is `https://` with a DNS name, an optional port and nothing else, at most 64 characters, four at most; input is lowercased and given a trailing slash. `relay_only` is the setting, on by default. `endpoint` is what is running now: `{running,relay_only,home_relay,direct_addresses}`; `direct_addresses` counts the addresses this device would offer peers and stays 0 in relay-only mode. In a room summary, `relay` is the relay in use (your home relay for rooms you host, the relay dialled for rooms you joined) or null, and `path` is `relay`, `direct` or `unknown`. Invites made with custom relays carry them; see [your own relay](self-hosted-relay.md).
 
 Unread state is a private cursor on this device. It is never sent to peers and other members can't see what you've read. `unread` counts messages from others after the cursor, `mentions` the subset that target you, and `first_unread` is the oldest of them or null. Your own messages and request receipts never count. The cursor never moves backwards; a message from another room, or another member's private receipt, is refused. The local notebook always reports zero.
 

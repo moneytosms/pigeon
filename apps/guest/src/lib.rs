@@ -20,6 +20,9 @@ pub struct Guest {
     peer: EndpointId,
     ep: Option<Endpoint>,
     conn: Option<Connection>,
+    /// The host's relays in try order: its own list from the invite, or the
+    /// built-ins when the invite names none. Never anything else.
+    relays: Vec<String>,
     relay: usize,
     after: u64,
     /// Version of the host-signed channel list already received.
@@ -43,7 +46,7 @@ impl Guest {
         }
         let peer = EndpointId::from_bytes(&key(&invite.host).ok_or("Invalid host.")?)
             .map_err(|_| "Invalid host.")?;
-        let relay = usize::from(invite.relay);
+        let relays = invite.candidates();
         if !valid_name(&name) {
             return Err("Choose a name with 1 to 40 visible characters.".into());
         }
@@ -58,7 +61,8 @@ impl Guest {
             peer,
             ep: None,
             conn: None,
-            relay,
+            relays,
+            relay: 0,
             after: 0,
             channels: 0,
             open: false,
@@ -109,7 +113,7 @@ impl Guest {
             }
             _ => {
                 self.conn = None;
-                self.relay = (self.relay + 1) % RELAYS.len();
+                self.relay = (self.relay + 1) % self.relays.len();
                 return Err("Unable to reach the host.".into());
             }
         };
@@ -185,12 +189,24 @@ fn protocol_refused(e: &ConnectError) -> bool {
 impl Guest {
     async fn exchange(&mut self) -> Result<Response, Failure> {
         if self.ep.is_none() {
-            // The browser has no UDP listener. Do not rely on DNS discovery,
-            // direct addresses or a relay URL supplied by the invitation.
+            // The browser has no UDP listener. Do not rely on DNS discovery
+            // or direct addresses. A host's own relays come from the signed-off
+            // canonical invite and pass the same checks as the daemon's; with
+            // them the guest never contacts the built-in relays at all.
+            let mode = match &self.invite.relays {
+                Some(_) => RelayMode::custom(
+                    self.relays
+                        .iter()
+                        .map(|u| u.parse())
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|_| ())?,
+                ),
+                None => RelayMode::Default,
+            };
             self.ep = Some(
                 Endpoint::builder(presets::Minimal)
                     .clear_address_lookup()
-                    .relay_mode(RelayMode::Default)
+                    .relay_mode(mode)
                     .min_relay_protocol_version(iroh::RelayProtocolVersion::V3)
                     .secret_key(SecretKey::from_bytes(&self.signer.to_bytes()))
                     .alpns(vec![ALPN.to_vec()])
@@ -200,7 +216,7 @@ impl Guest {
             );
         }
         if self.conn.is_none() {
-            let relay = RELAYS[self.relay].parse().map_err(|_| ())?;
+            let relay = self.relays[self.relay].parse().map_err(|_| ())?;
             let dest = EndpointAddr::from_parts(self.peer, [TransportAddr::Relay(relay)]);
             self.conn = Some(
                 self.ep

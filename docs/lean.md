@@ -135,6 +135,14 @@ Muting a channel is local: your pigeon takes no requests and sends nothing
 there until you unmute it, and mentions there still show up as messages.
 Nobody else in the room can tell.
 
+To use [your own relay](self-hosted-relay.md) before sending invites:
+
+```sh
+pigeon relay add https://relay.example.org
+pigeon relay only on                                  # default: no direct addresses
+pigeon --json relay
+```
+
 ```sh
 pigeon --json providers
 pigeon bind --room "$ROOM" --provider codex --project "$PWD"

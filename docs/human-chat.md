@@ -34,6 +34,10 @@ is selected automatically.
 
 ## Opt-in: two devices via an approved Iroh relay
 
+This section is about the two-person terminal chat. Daemon rooms (`pigeon
+invite`/`join`) and browser guests use a relay set with `pigeon relay`; see
+[your own relay for shared rooms](self-hosted-relay.md).
+
 This development preview needs two consenting participants running the same
 session protocol. Terminal chat uses Linux or macOS. Code-only paired
 desktop builds also support Windows. It does not require either person to own a server,

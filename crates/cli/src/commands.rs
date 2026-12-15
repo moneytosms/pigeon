@@ -58,6 +58,10 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   pause [--room ID] on|off           Pause or resume auto-replies (all or one room)
   clear --room ID                    Drop a room's binding, trust, requests and log
   update [--check]                   Install the newest release (install.py installs)
+  relay [list]                       Your relays, relay-only and live endpoint
+  relay add|remove HTTPS_URL         Use your own Iroh relay (up to 4)
+  relay clear                        Return to the built-in relays
+  relay only on|off                  Hide direct addresses (default on)
 
 Use -- before text starting with '-'. --request-id ID names an ask/query.
 CH is a channel ID or name (#general, frontend). Only the host edits channels.
@@ -439,6 +443,12 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         }
         ["pause", v @ ("on" | "off")] => json!({"op":"ask_pause","paused":*v=="on"}),
         ["clear"] => json!({"op":"ask_clear"}),
+        ["relay"] | ["relay", "list"] => json!({"op":"relays"}),
+        ["relay", change @ ("add" | "remove"), url] => json!({"op":"relays_set",*change:url}),
+        ["relay", "clear"] => json!({"op":"relays_set","relays":[]}),
+        ["relay", "only", v @ ("on" | "off")] => {
+            json!({"op":"relays_set","relay_only":*v=="on"})
+        }
         _ => return Err("invalid command; see pigeon --help"),
     };
     let op = req["op"].as_str().unwrap().to_string();
@@ -1109,6 +1119,34 @@ mod tests {
             render(json!({"room":"r","channel":"w","name":"w\u{1b}eb","muted":false})),
             "#w\u{fffd}eb unmuted\n"
         );
+    }
+    #[test]
+    fn parse_relay_commands() {
+        let r = |a: &[&str]| match req(a) {
+            Ok(Action::Request(v, false)) => v,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(r(&["relay"]), json!({"op":"relays"}));
+        assert_eq!(r(&["relay", "list"]), json!({"op":"relays"}));
+        assert_eq!(
+            r(&["relay", "add", "https://relay.example.org"]),
+            json!({"op":"relays_set","add":"https://relay.example.org"})
+        );
+        assert_eq!(
+            r(&["relay", "remove", "https://relay.example.org"]),
+            json!({"op":"relays_set","remove":"https://relay.example.org"})
+        );
+        assert_eq!(
+            r(&["relay", "clear"]),
+            json!({"op":"relays_set","relays":[]})
+        );
+        assert_eq!(
+            r(&["relay", "only", "off"]),
+            json!({"op":"relays_set","relay_only":false})
+        );
+        assert!(req(&["relay", "only", "maybe"]).is_err());
+        assert!(req(&["relay", "add"]).is_err());
+        assert!(req(&["relay", "add", "--room", "x", "https://a.example"]).is_err());
     }
     #[test]
     fn render_inert() {

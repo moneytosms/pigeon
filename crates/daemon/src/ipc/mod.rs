@@ -41,7 +41,9 @@ static NAME: Mutex<String> = Mutex::new(String::new());
 /// only ever a human reply in a shared room; see `Server::dispatch`.
 pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
     let name = NAME.lock().map_err(|_| "unavailable")?;
-    if name.is_empty() {
+    // Relay settings are device configuration, usable before choosing a name.
+    let settings = matches!(req["op"].as_str(), Some("relays" | "relays_set"));
+    if name.is_empty() && !settings {
         return if req["op"] == "rooms" {
             Ok(json!([]))
         } else {
@@ -49,7 +51,9 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
         };
     }
     let mut trusted = req.clone();
-    trusted["local_name"] = json!(&*name);
+    if !name.is_empty() {
+        trusted["local_name"] = json!(&*name);
+    }
     pigeon_rooms::request(home, &trusted).map_err(|e| {
         // Channel refusals already carry a stable code such as not_owner.
         if !e.is_empty() && e.len() <= 32 && e.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
@@ -63,6 +67,7 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
             _ if e == pigeon_rooms::INVALID_EXPIRY => "invalid_expiry",
             Some("join") => "invalid_invite",
             Some("send") => "send_refused",
+            Some("relays_set") => "invalid_relay",
             _ => "room_unavailable",
         }
         .to_owned()
@@ -99,6 +104,7 @@ impl Server {
             "name":self.store()?.owner_name().map_err(storage)?,
             "app":pigeon_room_wire::APP_VERSION,
             "protocol":pigeon_room_wire::PROTOCOL,
+            "network":pigeon_rooms::network(&self.home),
         });
         if let Some(update) = pigeon_rooms::update_hint(&self.home) {
             status["update"] = update;
@@ -273,7 +279,9 @@ impl Server {
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
             | "tail" | "read" | "room_rename" | "room_extend" | "room_end" | "room_leave"
             | "channel_create" | "channel_rename" | "channel_archive" | "channel_move"
-            | "channel_topic" | "pin" | "unpin" | "pins" => rooms(&self.home, req),
+            | "channel_topic" | "pin" | "unpin" | "pins" | "relays" | "relays_set" => {
+                rooms(&self.home, req)
+            }
             _ => Err("unsupported".into()),
         }
     }

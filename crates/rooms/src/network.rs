@@ -1,8 +1,8 @@
 use super::*;
 use iroh::{
-    Endpoint, EndpointAddr, EndpointId, RelayMode, SecretKey, TransportAddr,
+    Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr,
     endpoint::{
-        ConnectError, ConnectingError, Connection, ConnectionError, PortmapperConfig,
+        Builder, ConnectError, ConnectingError, Connection, ConnectionError, PortmapperConfig,
         TransportErrorCode, presets,
     },
 };
@@ -158,22 +158,66 @@ async fn sync(service: &Service, host: &str, room: &str, conn: &Connection) -> F
     service.state()?.sync_apply(host, &req, response)
 }
 
+/// The owner's relays, or Iroh's built-in production map when none are set.
+fn relay_mode(relays: &[String]) -> Fallible<RelayMode> {
+    if relays.is_empty() {
+        return Ok(RelayMode::Default);
+    }
+    let urls = relays
+        .iter()
+        .map(|u| u.parse::<RelayUrl>())
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(RelayMode::Custom(RelayMap::from_iter(urls)))
+}
+
+/// No address lookup, no port mapping. Relay-only also removes every IP
+/// transport, so the endpoint has no direct address to publish or use.
+fn builder(secret: SecretKey, relays: RelayMode, relay_only: bool) -> Builder {
+    let b = Endpoint::builder(presets::Minimal)
+        .clear_address_lookup()
+        .portmapper_config(PortmapperConfig::Disabled)
+        .relay_mode(relays)
+        .min_relay_protocol_version(iroh::RelayProtocolVersion::V3)
+        .secret_key(secret)
+        .alpns(vec![ALPN.to_vec(), ALPN_V1.to_vec(), PEER_ALPN.to_vec()]);
+    if relay_only {
+        b.clear_ip_transports()
+    } else {
+        b
+    }
+}
+
+fn path_kind(conn: &Connection) -> &'static str {
+    match conn.paths().iter().find(|p| p.is_selected()) {
+        Some(p) if p.is_ip() => "direct",
+        Some(p) if p.is_relay() => "relay",
+        _ => "unknown",
+    }
+}
+
 async fn follow(
     service: Arc<Service>,
     ep: Endpoint,
     host: String,
     room: String,
-    relay: u8,
+    relays: Vec<String>,
 ) -> Fallible<()> {
     let id = EndpointId::from_bytes(&key(&host).ok_or("invalid host")?)?;
-    let mut idx = usize::from(relay);
+    if relays.is_empty() {
+        return Err("no relays".into());
+    }
+    let mut idx = 0usize;
     let mut wait = 1;
     loop {
-        let url = RELAYS[idx % RELAYS.len()].parse()?;
-        let dest = EndpointAddr::from_parts(id, [TransportAddr::Relay(url)]);
+        let relay = &relays[idx % relays.len()];
+        let dest = EndpointAddr::from_parts(id, [TransportAddr::Relay(relay.parse()?)]);
         match timeout(IO, ep.connect(dest.clone(), ALPN)).await {
             Ok(Ok(conn)) => {
                 while let Ok(Ok(())) = timeout(IO, sync(&service, &host, &room, &conn)).await {
+                    service
+                        .live()
+                        .links
+                        .insert(room.clone(), (relay.clone(), path_kind(&conn)));
                     wait = 1;
                     sleep(Duration::from_millis(800)).await;
                 }
@@ -181,6 +225,7 @@ async fn follow(
             Ok(Err(e)) if protocol_refused(&e) => probe(&service, &ep, dest, &host, &room).await?,
             _ => {}
         }
+        service.live().links.remove(&room);
         if service.state()?.sync_request(&room).is_err() {
             return Ok(());
         }
@@ -210,40 +255,73 @@ async fn probe(
 }
 
 pub(super) async fn serve(service: Arc<Service>) {
-    let secret = match service.state() {
-        Ok(s) => SecretKey::from_bytes(&s.key.to_bytes()),
-        Err(_) => return,
-    };
-    // Same transport constraints as the original Iroh experiment. Invitations
-    // only select a relay index from the built-in production relay map.
-    let Ok(ep) = Endpoint::builder(presets::Minimal)
-        .clear_address_lookup()
-        .clear_ip_transports()
-        .portmapper_config(PortmapperConfig::Disabled)
-        .relay_mode(RelayMode::Default)
-        .min_relay_protocol_version(iroh::RelayProtocolVersion::V3)
-        .secret_key(secret)
-        .alpns(vec![ALPN.to_vec(), ALPN_V1.to_vec(), PEER_ALPN.to_vec()])
-        .bind()
-        .await
-    else {
-        return;
-    };
+    loop {
+        let generation = service.generation.load(Ordering::Acquire);
+        let (secret, relays, relay_only) = match service.state().and_then(|s| {
+            Ok((
+                SecretKey::from_bytes(&s.key.to_bytes()),
+                s.relays()?,
+                s.relay_only()?,
+            ))
+        }) {
+            Ok(config) => config,
+            Err(_) => return,
+        };
+        let Ok(mode) = relay_mode(&relays) else {
+            return;
+        };
+        let Ok(ep) = builder(secret, mode, relay_only).bind().await else {
+            return;
+        };
+        let active: Vec<RelayUrl> = if relays.is_empty() {
+            RELAYS.iter().filter_map(|s| s.parse().ok()).collect()
+        } else {
+            relays.iter().filter_map(|s| s.parse().ok()).collect()
+        };
+        {
+            let mut live = service.live();
+            *live = Live {
+                running: true,
+                relay_only,
+                ..Live::default()
+            };
+        }
+        let more = run(&service, &ep, &active, generation).await;
+        ep.close().await;
+        *service.live() = Live::default();
+        if !more {
+            return;
+        }
+    }
+}
+
+/// Serve until the endpoint closes (false) or relay settings change (true).
+async fn run(service: &Arc<Service>, ep: &Endpoint, active: &[RelayUrl], generation: u64) -> bool {
     let mut tick = interval(Duration::from_secs(1));
     let mut jobs: BTreeMap<String, tokio::task::JoinHandle<Fallible<()>>> = BTreeMap::new();
     let limit = Arc::new(tokio::sync::Semaphore::new(32));
-    loop {
+    let more = loop {
         tokio::select! {
             _=tick.tick()=>{
-                if let Some(url)=ep.addr().relay_urls().next()
-                && let Some(n)=RELAYS.iter().position(|s|s.parse::<iroh::RelayUrl>().ok().as_ref()==Some(url)){
+                if service.generation.load(Ordering::Acquire)!=generation{
+                    break true;
+                }
+                let addr=ep.addr();
+                let home=addr.relay_urls().next().cloned();
+                if let Some(url)=&home
+                && let Some(n)=active.iter().position(|a|a==url){
                     service.relay.store(n as u8,Ordering::Relaxed);
                     if let Ok(mut s)=service.state(){ s.relay=n as u8; }
                 }
+                {
+                    let mut live=service.live();
+                    live.home=home.map(|u|u.to_string());
+                    live.direct=addr.ip_addrs().count();
+                }
                 jobs.retain(|_,j|!j.is_finished());
                 if let Ok(rooms)=service.state().and_then(|mut s|{s.expire()?;s.remote_rooms()}){
-                    for (room,host,relay) in rooms{
-                        jobs.entry(room.clone()).or_insert_with(||tokio::spawn(follow(service.clone(),ep.clone(),host,room,relay)));
+                    for (room,host,relays) in rooms{
+                        jobs.entry(room.clone()).or_insert_with(||tokio::spawn(follow(service.clone(),ep.clone(),host,room,relays)));
                     }
                 }
                 if let Ok(plan)=service.state().and_then(|s|s.peer_plan()){
@@ -253,7 +331,7 @@ pub(super) async fn serve(service: Arc<Service>) {
                 }
             }
             incoming=ep.accept()=>{
-                let Some(incoming)=incoming else{break};
+                let Some(incoming)=incoming else{break false};
                 let Ok(permit)=limit.clone().try_acquire_owned() else{continue};
                 let service=service.clone();
                 tokio::spawn(async move{
@@ -269,7 +347,11 @@ pub(super) async fn serve(service: Arc<Service>) {
                 });
             }
         }
+    };
+    for job in jobs.values() {
+        job.abort();
     }
+    more
 }
 
 #[cfg(test)]
@@ -294,15 +376,7 @@ mod tests {
             .bind()
             .await
             .unwrap();
-        (
-            Service {
-                home: PathBuf::new(),
-                state: Mutex::new(state),
-                network: false.into(),
-                relay: 0.into(),
-            },
-            ep,
-        )
+        (Service::new(PathBuf::new(), state), ep)
     }
     struct Pair {
         host: Connection,
@@ -350,6 +424,44 @@ mod tests {
     }
     fn call(s: &Service, v: Value) -> Value {
         s.state().unwrap().local(&v, 0).unwrap()
+    }
+    #[test]
+    fn relay_mode_follows_owner_setting() {
+        assert_eq!(relay_mode(&[]).unwrap(), RelayMode::Default);
+        let own = vec![
+            "https://relay.example.org/".to_string(),
+            "https://backup.example.net:8443/".to_string(),
+        ];
+        let RelayMode::Custom(map) = relay_mode(&own).unwrap() else {
+            panic!("custom relays must not use the built-in map");
+        };
+        assert_eq!(map.len(), 2);
+        for url in &own {
+            assert!(map.contains(&url.parse().unwrap()));
+        }
+        // No built-in relay sneaks into a custom map.
+        for builtin in RELAYS {
+            assert!(!map.contains(&builtin.parse().unwrap()));
+        }
+    }
+    // The only relay is a closed loopback port so nothing leaves the
+    // machine; the point is the IP transport switch relay-only controls.
+    #[tokio::test]
+    async fn relay_only_binds_no_direct_address() {
+        let closed = RelayMode::custom(["https://127.0.0.1:1".parse().unwrap()]);
+        let ep = builder(SecretKey::from_bytes(&[7; 32]), closed, true)
+            .bind()
+            .await
+            .unwrap();
+        assert!(ep.bound_sockets().is_empty());
+        assert_eq!(ep.addr().ip_addrs().count(), 0);
+        ep.close().await;
+        let ep = builder(SecretKey::from_bytes(&[8; 32]), RelayMode::Disabled, false)
+            .bind()
+            .await
+            .unwrap();
+        assert!(!ep.bound_sockets().is_empty());
+        ep.close().await;
     }
     #[tokio::test]
     async fn authenticated_iroh_three_device_roundtrip() {
