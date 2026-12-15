@@ -22,7 +22,14 @@ async function start() {
   const seed = stored
     ? Uint8Array.from(atob(stored), c => c.charCodeAt(0))
     : crypto.getRandomValues(new Uint8Array(32));
-  const check = new Guest(link, "Browser guest", seed);
+  let check;
+  try {
+    check = new Guest(link, "Browser guest", seed);
+  } catch (e) {
+    // An invitation from a newer Pigeon says so instead of looking broken.
+    if (typeof e === "string" && e.startsWith("This invitation needs a newer Pigeon")) return status(e);
+    throw e;
+  }
   check.free();
 
   $("join").hidden = false;
@@ -53,11 +60,13 @@ function chat(guest, slot) {
   let active = true, busy = false, timer, retry = 1000, outbox = null, acceptedByClient = false;
   let previousRoster = "";
 
-  function stop(message) {
+  // Keep the browser identity when only a version update stands in the way,
+  // so opening the same link again resumes the same membership.
+  function stop(message, keep = false) {
     active = false;
     clearTimeout(timer);
     if (!busy) guest.free();
-    sessionStorage.removeItem(slot);
+    if (!keep) sessionStorage.removeItem(slot);
     $("conversation").hidden = true;
     $("leave").hidden = true;
     list.replaceChildren();
@@ -134,6 +143,10 @@ function chat(guest, slot) {
         case "declined": return stop("This link was used, replaced or declined. Ask the host for a new invitation.");
         case "removed": return stop("The host removed you from this room.");
         case "pending": status("Waiting for the host to approve you…"); break;
+        case "update_required":
+          return stop("This room needs a newer Pigeon. Open your invitation link again to load the latest version.", true);
+        case "protocol_mismatch":
+          return stop("The host’s Pigeon is a different version. Ask them to update Pigeon, then open your invitation link again.", true);
         case "rejected":
           enableInput();
           status("The host could not accept this message. Check the recipient.");
