@@ -39,7 +39,8 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   inbox | log [--room ID]            Private requests or sent log
   review REQUEST_ID prepare|decline | review REQUEST_ID approve [EDITED_TEXT]
   trust --room ID MEMBER_ID on|off
-  pause on|off                       Pause or resume trusted auto-replies
+  pause [--room ID] on|off           Pause or resume auto-replies (all or one room)
+  clear --room ID                    Drop a room's binding, trust, requests and log
   update [--check]                   Install the newest release (install.py installs)
 
 Use -- before text starting with '-'. --request-id ID names an ask/query.
@@ -308,6 +309,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
             json!({"op":"ask_trust","member":member,"enabled":*v=="on"})
         }
         ["pause", v @ ("on" | "off")] => json!({"op":"ask_pause","paused":*v=="on"}),
+        ["clear"] => json!({"op":"ask_clear"}),
         _ => return Err("invalid command; see pigeon --help"),
     };
     let op = req["op"].as_str().unwrap().to_string();
@@ -315,10 +317,9 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         "send" => (&[], &["room", "target"]),
         "tail" | "search" => (&[], &["room", "limit"]),
         "invite" => (&[], &["room", "name", "expires"]),
-        "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" | "read" => {
-            (&["room"], &[])
-        }
-        "ask_inbox" | "ask_log" => (&[], &["room"]),
+        "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" | "read"
+        | "ask_clear" => (&["room"], &[]),
+        "ask_inbox" | "ask_log" | "ask_pause" => (&[], &["room"]),
         "notify_settings" if req.get("muted").is_some() => (&["room"], &[]),
         "ask_binding" => (&["room", "provider", "project"], &[]),
         "ask" => (&["provider", "project"], &["request_id"]),
@@ -711,6 +712,35 @@ mod tests {
         }
         assert!(req(&["invite", "--expires", "30d"]).is_err());
         assert!(req(&["send", "--expires", "2h", "hi"]).is_err());
+    }
+    #[test]
+    fn parse_room_pause_and_clear() {
+        assert_eq!(
+            req(&["pause", "on"]),
+            Ok(Action::Request(
+                json!({"op":"ask_pause","paused":true}),
+                false
+            ))
+        );
+        assert_eq!(
+            req(&["pause", "--room", "abc", "off"]),
+            Ok(Action::Request(
+                json!({"op":"ask_pause","paused":false,"room":"abc"}),
+                false
+            ))
+        );
+        assert_eq!(
+            req(&["clear", "--room", "abc"]),
+            Ok(Action::Request(
+                json!({"op":"ask_clear","room":"abc"}),
+                false
+            ))
+        );
+        assert!(req(&["clear"]).is_err());
+        assert!(req(&["clear", "--room", "abc", "now"]).is_err());
+        assert!(req(&["pause", "--room", "abc"]).is_err());
+        assert!(req(&["pause", "--limit", "5", "on"]).is_err());
+        assert!(req(&["clear", "--room", "abc", "--name", "x"]).is_err());
     }
     #[test]
     fn render_inert() {

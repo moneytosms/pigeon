@@ -237,7 +237,7 @@ impl Server {
             "search" => self.search(req),
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
-            | "ask_settings" => crate::asks::owner_request(&self.home, req),
+            | "ask_settings" | "ask_clear" => crate::asks::owner_request(&self.home, req),
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
             | "tail" | "read" => rooms(&self.home, req),
             _ => Err("unsupported".into()),
