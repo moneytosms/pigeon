@@ -24,6 +24,20 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("ask_trust") => &["room", "member", "enabled"],
         Some("ask_pause") => &["paused"],
         Some("ask_review") => &["request_id", "decision", "text"],
+        Some("board" | "board_refresh") => &[],
+        // File goals read local paths, so they stay CLI-only.
+        Some("board_add") if req["source"].as_str() != Some("file") => &[
+            "source",
+            "name",
+            "repo",
+            "milestone",
+            "label",
+            "owner",
+            "number",
+        ],
+        Some("board_remove") => &["goal"],
+        Some("board_item") => &["goal", "text"],
+        Some("board_check") => &["goal", "item", "state"],
         _ => return false,
     };
     req.as_object().is_some_and(|map| {
@@ -56,9 +70,19 @@ mod tests {
             json!({"op":"profile","name":{"nested":true}}),
             json!({"op":"invite","relay":"https://example.org"}),
             json!({"op":"ask_trust","enabled":"true"}),
+            json!({"op":"board_add","source":"file","path":"/etc/passwd"}),
+            json!({"op":"board_add","source":"file"}),
+            json!({"op":"board_add","source":"list","items":[]}),
         ] {
             assert!(!allowed(&request));
         }
         assert!(allowed(&json!({"op":"send","text":"Hello","room":"local"})));
+        assert!(allowed(&json!({"op":"board"})));
+        assert!(allowed(
+            &json!({"op":"board_add","source":"milestone","repo":"a/b","milestone":"M1"})
+        ));
+        assert!(allowed(
+            &json!({"op":"board_check","goal":"g","item":"i","state":"done"})
+        ));
     }
 }

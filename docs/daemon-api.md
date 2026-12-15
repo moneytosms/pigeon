@@ -99,3 +99,14 @@ A client resolves an explicit mention to a roster member and sends a human messa
 - `ask_trust`: `room,member,enabled` (boolean). Trust never overrides an approval-only adapter. `ask_pause`: `paused` (boolean) controls automatic replies. `ask_log` with optional `room` lists sent automatic replies.
 
 For a sent question, show a pending check until a matching reply arrives. Match on room, `reply_to == question.id`, and `author == question.target`. An approved answer has `kind:"pigeon"`. A signed `kind:"ask_status"` receipt contains only `text:"declined"` or `text:"failed"` and is routed to the original asker rather than broadcast. The routing host processes and stores this metadata; it is not hidden from the host. Never treat a receipt as a message to an agent. If there is no result after the 15-minute review window, show that the request expired rather than presuming approval or a provider failure.
+
+## Roadmap board
+
+A private, owner-only board of goals and their progress. Nothing here is sent to a room. GitHub goals are read with the owner's signed-in `gh` CLI (`gh api`, read only, no prompts). The daemon rechecks them at most every 5 minutes, and only while a client asks for the board; it never calls a model.
+
+- `board`: returns `goals`, `lanes` (items per goal, with `error` when a goal could not be read), `progress` (per lane and `overall`), `kanban` (open, in progress and done, done capped at the 50 newest), `activity` (30 newest changes), `fetched_at`, `refreshing` and `stale_after`. A stale board starts one background check.
+- `board_refresh`: checks GitHub and roadmap files now, then returns the same view.
+- `board_add`: `source` is `milestone` (`repo`,`milestone` title), `label` (`repo`,`label`), `repo` (`repo`, every issue), `project` (`owner`,`number` as a string; needs `gh auth refresh -s read:project`), `file` (`path` to a Markdown checklist; owner socket and CLI only) or `list` (kept in Pigeon). Optional `name`. Up to 20 goals.
+- `board_remove`: `goal`. `board_item`: `goal`,`text` adds to a list. `board_check`: `goal`,`item`,`state` (`open`, `in_progress`, `done` or `delete`) for list items.
+
+A roadmap file uses headings as lanes and checklist lines as items: `- [ ]` open, `- [/]` or `- [~]` in progress, `- [x]` done. An open GitHub issue counts as in progress when it has an assignee or a label such as `in progress`, `wip` or `in review`. The board is stored in `board.json` and `board-cache.json` in the Pigeon home, readable only by the owner.

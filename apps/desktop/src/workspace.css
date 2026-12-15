@@ -583,3 +583,107 @@ body {
   margin-block-start: 0.25rem;
   font-size: 0.75rem;
 }
+.workspace dialog[aria-label="Roadmap board"] {
+  width: min(760px, calc(100% - 24px));
+}
+.board {
+  display: grid;
+  gap: 14px;
+}
+.board .row {
+  gap: 8px;
+}
+.board-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.board-tabs [aria-selected="true"] {
+  background: var(--selected);
+}
+.board-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--raised);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.board-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.board-lane-row.overall {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.board-error {
+  color: var(--warning);
+  margin: 4px 0 0;
+}
+.board .hint,
+.board small {
+  color: var(--muted);
+}
+.board-kanban {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+.board-kanban section,
+.board-lanes section {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  min-width: 0;
+}
+.board-kanban h3,
+.board-lanes h3 {
+  margin: 0 0 8px;
+}
+.board-card {
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--sidebar);
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.board-lanes {
+  display: grid;
+  gap: 10px;
+}
+.board-lanes ul,
+.board-activity {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.board-lanes li,
+.board-activity li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.board-lanes li > :nth-child(2) {
+  flex: 1;
+}
+.board-lanes li svg,
+.board-activity li svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.board-add {
+  display: grid;
+  gap: 8px;
+}
+.board-add label {
+  display: grid;
+  gap: 4px;
+}

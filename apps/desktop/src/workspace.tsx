@@ -6,6 +6,7 @@ import {
   CirclePlus,
   Copy,
   Hash,
+  LayoutDashboard,
   Link,
   LockKeyhole,
   Menu,
@@ -16,6 +17,7 @@ import {
 import { Carrier } from "./carrier.tsx";
 import { ChatHistory, WriteMessage } from "./room-view.tsx";
 import { Agents, MyPigeon, RequestReview } from "./agent-view.tsx";
+import { RoadmapBoard } from "./board-view.tsx";
 import {
   initials,
   type API,
@@ -33,7 +35,8 @@ type Panel =
   | "Room members"
   | "Your pigeon"
   | "Rooms"
-  | "Requests";
+  | "Requests"
+  | "Roadmap board";
 type WorkspaceState = {
   name: string;
   rooms: Room[];
@@ -278,6 +281,10 @@ export function Workspace({ api }: { api: API }) {
         <LockKeyhole />
         Requests{asks.length > 0 && <b>{asks.length}</b>}
       </button>
+      <button onClick={() => show("Roadmap board")}>
+        <LayoutDashboard />
+        Roadmap board
+      </button>
       <div className="row spread">
         <h3>Rooms</h3>
         <button
@@ -482,6 +489,7 @@ export function Workspace({ api }: { api: API }) {
       {panel && (
         <Sheet title={panel} close={() => show()}>
           {panel === "Rooms" && <div className="nav">{nav}</div>}
+          {panel === "Roadmap board" && <RoadmapBoard api={api} />}
           {panel === "Room members" && people}
           {panel === "Your profile" && nameForm}
           {panel === "Your pigeon" && (

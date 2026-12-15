@@ -31,6 +31,7 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   review REQUEST_ID prepare|decline | review REQUEST_ID approve [EDITED_TEXT]
   trust --room ID MEMBER_ID on|off
   pause on|off                       Pause or resume trusted auto-replies
+  board [progress|kanban|lanes|activity]  Roadmap board; pigeon board --help
 
 Use -- before text starting with '-'. --request-id ID names an ask/query.
 See docs/lean.md for JSON and exit codes. Legacy offline sample: pigeon demo."#;
@@ -106,9 +107,18 @@ enum Action {
     Web,
     Tui(String),
     Request(Value, bool),
+    Board(super::board::Board, &'static str),
 }
 
 fn parse(args: &[String]) -> Result<Action, &'static str> {
+    if args.first().is_some_and(|a| a == "board") {
+        let action = super::board::parse(&args[1..])?;
+        let view = match &action {
+            super::board::Board::Show { view, .. } => view,
+            _ => "lanes",
+        };
+        return Ok(Action::Board(action, view));
+    }
     let mut words = Vec::new();
     let mut opts = serde_json::Map::new();
     let mut follow = false;
@@ -256,6 +266,19 @@ fn run(action: Action, machine: bool) -> Result<(), String> {
             pigeon_daemon::web::serve()
         }
         Action::Serve => ipc::serve(),
+        Action::Board(super::board::Board::Help, _) if !machine => {
+            println!("{}", super::board::HELP);
+            Ok(())
+        }
+        Action::Board(action, view) => {
+            let data = super::board::run(action)?;
+            if machine || data.get("help").is_some() {
+                print(&data)
+            } else {
+                print!("{}", super::board::render(&data, view));
+                Ok(())
+            }
+        }
         Action::Start => {
             ensure()?;
             print(&ipc::request(&json!({"op":"status"}))?)

@@ -101,6 +101,17 @@ pigeon pause on
 pigeon --json log --room "$ROOM"                      # automatic replies
 ```
 
+Your roadmap board, private to you:
+
+```sh
+pigeon board add milestone you/app "Milestone 1"     # also: label, repo, project, file, list
+pigeon board                                         # progress; or kanban, lanes, activity
+pigeon board add list Today
+pigeon board item Today "Write the release notes"
+pigeon board check Today 1 done
+pigeon --json board
+```
+
 For your **own** provider, not a room participant:
 
 ```sh
