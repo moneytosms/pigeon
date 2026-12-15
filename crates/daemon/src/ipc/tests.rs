@@ -71,6 +71,24 @@ fn scratch_room_persists_but_cannot_impersonate_a_reply() {
         assert_eq!(s.dispatch(&forged).unwrap_err(), "invalid");
     }
     assert!(s.dispatch(&json!({"op":"exec"})).is_err());
+    // A reply names a shared-room message; it never selects a message kind.
+    let parent = "a".repeat(32);
+    let shared = "b".repeat(32);
+    for forged in [
+        json!({"op":"send","room":"local","text":"x","reply_to":parent}),
+        json!({"op":"send","room":shared,"text":"x","reply_to":"../a"}),
+        json!({"op":"send","room":shared,"text":"x","reply_to":parent.to_uppercase()}),
+        json!({"op":"send","room":shared,"text":"x","reply_to":{"id":parent}}),
+        json!({"op":"tail","room":shared,"reply_to":parent}),
+        json!({"op":"send","room":shared,"text":"x","reply_to":parent,"kind":"pigeon"}),
+    ] {
+        assert_eq!(s.dispatch(&forged).unwrap_err(), "invalid");
+    }
+    assert_ne!(
+        s.dispatch(&json!({"op":"send","room":shared,"text":"x","reply_to":parent}))
+            .unwrap_err(),
+        "invalid"
+    );
     assert!(s.dispatch(&json!({"op":"profile","name":"\n"})).is_err());
     s.store().unwrap().set_owner_name("Mina").unwrap();
     let sent = s.dispatch(&json!({"op":"send","text":"one\ntwo"})).unwrap();

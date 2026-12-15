@@ -54,7 +54,7 @@ Every request includes `op`. A question mark after a field below marks it option
 | `status` | none | `{pid,name}`. Empty name means setup is needed for shared rooms. |
 | `profile` | `name?` | Read or set the display name; returns status. |
 | `stop` | none | `{stopping:true}`. The Rust client waits for socket retirement. |
-| `send` | `room?,text,target?` | Stored message. Only shared rooms allow a target member ID. |
+| `send` | `room?,text,target?,reply_to?` | Stored message. Only shared rooms allow a target member ID or a `reply_to` message ID. |
 | `tail` | `room?,limit?` | Messages oldest first, default last 50. Use 1 to 100. |
 | `subscribe` | `room?` | Continuous events, described below. |
 | `rooms` | none | Shared room summaries. |
@@ -63,7 +63,9 @@ Every request includes `op`. A question mark after a field below marks it option
 | `join` | `link` | `{room,state}`; pending until the host approves. |
 | `approve`, `decline`, `remove` | `room,member` | Host action: `{room,member,state}`. Use the member ID, not the display name. |
 
-Omitting the room for a message selects `local`, a private notebook outside all peer outboxes. Notes persist in SQLite, with a 32 KiB body limit. Shared room messages have a 4096-byte limit and fewer than 16 newlines. IDs and authors are opaque strings; times are Unix seconds. Never supply `kind`, `reply_to`, `author`, `local_name`, `mine` or `delivered`. A shared message can carry `target` or `reply_to`; absent values may be null. A pigeon answer references the question ID via `reply_to`. Delivery means local persistence in the notebook or host acceptance in a shared room, **not** that someone read the message.
+Omitting the room for a message selects `local`, a private notebook outside all peer outboxes. Notes persist in SQLite, with a 32 KiB body limit. Shared room messages have a 4096-byte limit and fewer than 16 newlines. IDs and authors are opaque strings; times are Unix seconds. Never supply `kind`, `author`, `local_name`, `mine` or `delivered`. A shared message can carry `target` or `reply_to`; absent values may be null. A pigeon answer references the question ID via `reply_to`.
+
+To reply as a person, send `reply_to` with the 32-character ID of an earlier message in the same shared room. The daemon always sends a reply as `kind:"human"`; a client can never choose `pigeon` or `ask_status`. The parent must be a person's message or a pigeon answer that you have received; the host refuses a missing parent, a parent from another room, a private `ask_status` receipt or history from before you joined. Any number of people may reply to the same message, and a reply may also carry `target` to mention someone. The local notebook does not accept `reply_to`. Delivery means local persistence in the notebook or host acceptance in a shared room, **not** that someone read the message.
 
 ### Live events
 
@@ -98,4 +100,8 @@ A client resolves an explicit mention to a roster member and sends a human messa
 - `ask_inbox`: optional `room`. Use the returned `request_id` in `ask_review` with `decision:"prepare"` to permit drafting, `"decline"` to decline or `"approve"` to publish a reviewed draft. Only approve accepts an optional replacement `text`. Preparing does not approve publication.
 - `ask_trust`: `room,member,enabled` (boolean). Trust never overrides an approval-only adapter. `ask_pause`: `paused` (boolean) controls automatic replies. `ask_log` with optional `room` lists sent automatic replies.
 
-For a sent question, show a pending check until a matching reply arrives. Match on room, `reply_to == question.id`, and `author == question.target`. An approved answer has `kind:"pigeon"`. A signed `kind:"ask_status"` receipt contains only `text:"declined"` or `text:"failed"` and is routed to the original asker rather than broadcast. The routing host processes and stores this metadata; it is not hidden from the host. Never treat a receipt as a message to an agent. If there is no result after the 15-minute review window, show that the request expired rather than presuming approval or a provider failure.
+Only a root question wakes a pigeon. A human reply never enters anyone's request queue, even when it carries `target`; the target still sees the mention. Each question has at most one pigeon answer or `ask_status` receipt. People's replies do not use up that slot.
+
+When you reply to a teammate's question that is pending in your own queue (queued, drafting or waiting for review), your daemon cancels that request: the draft is discarded, nothing is published and no receipt is sent. `ask_inbox` then shows its status as `cancelled`. Only a direct reply to the question ID counts. A request that is already publishing is not cancelled, but room storage refuses a pigeon answer to a question you have already answered yourself.
+
+For a sent question, show a pending check until a matching reply arrives. Match on room, `reply_to == question.id`, `author == question.target`, and a `kind` of `pigeon` or `ask_status`; a human reply from the target is an answer in person and also settles the check. An approved answer has `kind:"pigeon"`. A signed `kind:"ask_status"` receipt contains only `text:"declined"` or `text:"failed"` and is routed to the original asker rather than broadcast. The routing host processes and stores this metadata; it is not hidden from the host. Never treat a receipt as a message to an agent. If there is no result after the 15-minute review window, show that the request expired rather than presuming approval or a provider failure.

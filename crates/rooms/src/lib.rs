@@ -30,7 +30,8 @@ static SERVICE: OnceLock<Arc<Service>> = OnceLock::new();
 static START: Mutex<()> = Mutex::new(());
 
 /// The daemon authenticates its owner and validates IPC operations *before*
-/// this call. local_name, kind=pigeon and reply_to are trusted internal data.
+/// this call. local_name and kind=pigeon are trusted internal data. A human
+/// reply_to may come from the owner and is checked against stored events.
 pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
     let _guard = START.lock().map_err(|_| "Room service unavailable")?;
     let name = req["local_name"]

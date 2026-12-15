@@ -4,7 +4,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
     let keys: &[&str] = match req["op"].as_str() {
         Some("status" | "providers" | "rooms" | "ask_inbox") => &[],
         Some("profile") => &["name"],
-        Some("send") => &["text", "room", "target"],
+        Some("send") => &["text", "room", "target", "reply_to"],
         Some("tail") => &["room", "limit"],
         Some("ask") => &["provider", "project", "question", "request_id"],
         Some("query") => &[
@@ -60,5 +60,9 @@ mod tests {
             assert!(!allowed(&request));
         }
         assert!(allowed(&json!({"op":"send","text":"Hello","room":"local"})));
+        assert!(allowed(
+            &json!({"op":"send","text":"Same","room":"r","reply_to":"q"})
+        ));
+        assert!(!allowed(&json!({"op":"tail","room":"r","reply_to":"q"})));
     }
 }

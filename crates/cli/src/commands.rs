@@ -25,6 +25,7 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   join LINK                          Request access; wait for host approval
   approve | decline | remove --room ID MEMBER_ID
   send --room ID --target MEMBER_ID QUESTION
+  send --room ID --reply-to MESSAGE_ID TEXT
   bind --room ID --provider ID --project PATH
   settings --room ID                 Show binding, trust and pause state
   inbox | log [--room ID]            Private requests or sent log
@@ -122,7 +123,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
             "--help" | "-h" => return Ok(Action::Help),
             "--follow" | "-f" if !follow => follow = true,
             "--limit" | "--provider" | "--project" | "--request-id" | "--session-id" | "--room"
-            | "--name" | "--target" => {
+            | "--name" | "--target" | "--reply-to" => {
                 let key = arg[2..].replace('-', "_");
                 let value = iter
                     .next()
@@ -191,7 +192,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
     };
     let op = req["op"].as_str().unwrap().to_string();
     let (required, allowed): (&[&str], &[&str]) = match op.as_str() {
-        "send" => (&[], &["room", "target"]),
+        "send" => (&[], &["room", "target", "reply_to"]),
         "tail" => (&[], &["room", "limit"]),
         "invite" => (&[], &["room", "name"]),
         "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" => {
@@ -219,6 +220,9 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
     }
     if opts.contains_key("target") && !opts.contains_key("room") {
         return Err("--target requires --room");
+    }
+    if opts.contains_key("reply_to") && !opts.contains_key("room") {
+        return Err("--reply-to requires --room");
     }
     if let Some(path) = opts.get_mut("project") {
         let canonical = std::fs::canonicalize(path.as_str().ok_or("invalid project")?)
@@ -348,6 +352,15 @@ mod tests {
             ))
         );
         assert!(req(&["send", "--target", "x", "hi"]).is_err());
+        assert_eq!(
+            req(&["send", "--room", "a", "--reply-to", "q", "same here"]),
+            Ok(Action::Request(
+                json!({"op":"send","room":"a","reply_to":"q","text":"same here"}),
+                false
+            ))
+        );
+        assert!(req(&["send", "--reply-to", "q", "hi"]).is_err());
+        assert!(req(&["tail", "--room", "a", "--reply-to", "q"]).is_err());
         assert!(req(&["send", "--room", "x", "--room", "y", "hi"]).is_err());
         assert!(req(&["tail", "--limit", "10000"]).is_err());
         assert!(req(&["review", "id", "decline", "message"]).is_err());
