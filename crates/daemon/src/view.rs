@@ -44,6 +44,9 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("usage") => &["offset", "days", "refresh"],
         // The OTLP receiver and its token stay CLI-only (`usage_otel`).
         Some("usage_set") => &["enabled", "claude", "codex", "limit_alert"],
+        Some("agent_board") => &[],
+        Some("agent_board_set") => &["enabled", "provider", "every", "instruction", "accept"],
+        Some("agent_board_run") => &["force"],
         _ => return false,
     };
     req.as_object().is_some_and(|map| {
@@ -51,7 +54,14 @@ pub fn allowed(req: &serde_json::Value) -> bool {
             (k == "op" || keys.contains(&k.as_str()))
                 && match k.as_str() {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
-                    "enabled" | "paused" | "claude" | "codex" | "refresh" => v.is_boolean(),
+                    "enabled" | "paused" | "claude" | "codex" | "refresh" | "force" => {
+                        v.is_boolean()
+                    }
+                    "every" => v.as_u64().is_some_and(|n| (20..=480).contains(&n)),
+                    "accept" => v.as_u64().is_some_and(|n| n <= 1440),
+                    "instruction" => v
+                        .as_str()
+                        .is_some_and(|s| s.chars().count() <= 500 && !s.contains('\0')),
                     "offset" => v.as_i64().is_some_and(|n| n.abs() <= 14 * 3600),
                     "days" => v.as_u64().is_some_and(|n| (1..=30).contains(&n)),
                     "limit_alert" => v.as_u64().is_some_and(|n| (50..=100).contains(&n)),
@@ -87,6 +97,11 @@ mod tests {
             json!({"op":"usage_set","limit_alert":10}),
             json!({"op":"usage","offset":999_999}),
             json!({"op":"usage","days":"7"}),
+            json!({"op":"agent_board_set","every":5}),
+            json!({"op":"agent_board_set","enabled":"yes"}),
+            json!({"op":"agent_board_set","executable":"/bin/sh"}),
+            json!({"op":"agent_board_set","instruction":"x".repeat(501)}),
+            json!({"op":"agent_board_run","force":1}),
         ] {
             assert!(!allowed(&request));
         }
@@ -103,5 +118,10 @@ mod tests {
             &json!({"op":"usage_set","enabled":true,"limit_alert":90})
         ));
         assert!(allowed(&json!({"op":"ask_stats"})));
+        assert!(allowed(&json!({"op":"agent_board"})));
+        assert!(allowed(
+            &json!({"op":"agent_board_set","provider":"claude","every":20,"enabled":true,"accept":72})
+        ));
+        assert!(allowed(&json!({"op":"agent_board_run","force":true})));
     }
 }

@@ -18,6 +18,13 @@ pigeon board remove GOAL
 pigeon board metrics GOAL LIST           What a lane shows: percent, closed, finish,
                                          prs, blocked, quiet (comma list) or default
 pigeon board guess GOAL TEXT             Your own finish guess, shown apart; "" clears
+pigeon board agent                       The board your agent designs (off by default)
+pigeon board agent on PROVIDER [--every MINUTES] [--yes]
+                                         Redesign on a schedule: 20, 30, 60, 120, 240
+                                         or 480 minutes. Shows the run count first
+pigeon board agent off                   Stop the schedule
+pigeon board agent describe TEXT         What you want the board to show
+pigeon board agent run [--force]         Redesign now; --force even if nothing changed
 
 GOAL is a goal's number, id or name. ITEM is an item's number or id.
 GitHub goals use your signed-in gh CLI, read only. An estimated finish is a
@@ -50,9 +57,77 @@ pub enum Board {
         goal: String,
         text: String,
     },
+    Agent(Agent),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Agent {
+    Show,
+    On {
+        provider: String,
+        every: Option<u64>,
+        yes: bool,
+    },
+    Off,
+    Describe(String),
+    Run {
+        force: bool,
+    },
+}
+
+fn parse_agent(args: &[String]) -> Result<Board, &'static str> {
+    let mut words = Vec::new();
+    let mut every = None;
+    let (mut yes, mut force) = (false, false);
+    let mut iter = args.iter().map(String::as_str);
+    while let Some(arg) = iter.next() {
+        match arg {
+            "--" => {
+                words.extend(iter);
+                break;
+            }
+            "--help" | "-h" => return Ok(Board::Help),
+            "--every" if every.is_none() => {
+                every = Some(
+                    iter.next()
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .filter(|n| [20, 30, 60, 120, 240, 480].contains(n))
+                        .ok_or("--every must be 20, 30, 60, 120, 240 or 480")?,
+                );
+            }
+            "--yes" => yes = true,
+            "--force" => force = true,
+            x if x.starts_with('-') => return Err("unknown option; use -- before literal text"),
+            x => words.push(x),
+        }
+    }
+    let agent = match words.as_slice() {
+        [] => Agent::Show,
+        ["on", provider] => Agent::On {
+            provider: provider.to_string(),
+            every,
+            yes,
+        },
+        ["off"] => Agent::Off,
+        ["describe", text] => Agent::Describe(text.to_string()),
+        ["run"] => Agent::Run { force },
+        _ => return Err("invalid board agent command; see pigeon board --help"),
+    };
+    let flags_fit = match &agent {
+        Agent::On { .. } => !force,
+        Agent::Run { .. } => every.is_none() && !yes,
+        _ => every.is_none() && !yes && !force,
+    };
+    if !flags_fit {
+        return Err("that option does not go with this board agent command");
+    }
+    Ok(Board::Agent(agent))
 }
 
 pub fn parse(args: &[String]) -> Result<Board, &'static str> {
+    if args.first().is_some_and(|a| a == "agent") {
+        return parse_agent(&args[1..]);
+    }
     let mut words = Vec::new();
     let mut name = None;
     let mut iter = args.iter().map(String::as_str);
@@ -319,6 +394,9 @@ fn bar(percent: u64) -> String {
 }
 
 pub fn render(view: &Value, which: &str) -> String {
+    if which == "agent" {
+        return render_agent(view);
+    }
     let mut out = String::new();
     let mut line = |s: String| {
         out.push_str(&s);
@@ -454,6 +532,142 @@ pub fn render(view: &Value, which: &str) -> String {
     out
 }
 
+fn run_agent(agent: Agent) -> Result<Value, String> {
+    match agent {
+        Agent::Show => ipc::request(&json!({"op":"agent_board"})),
+        Agent::Off => ipc::request(&json!({"op":"agent_board_set","enabled":false})),
+        Agent::Describe(text) => ipc::request(&json!({"op":"agent_board_set","instruction":text})),
+        Agent::Run { force } => ipc::request(&json!({"op":"agent_board_run","force":force})),
+        Agent::On {
+            provider,
+            every,
+            yes,
+        } => {
+            let mut set = json!({"op":"agent_board_set","provider":provider});
+            if let Some(e) = every {
+                set["every"] = json!(e);
+            }
+            let view = ipc::request(&set)?;
+            let runs = view["runs_per_day"].as_u64().unwrap_or(0);
+            if !yes {
+                let mut v = view;
+                v["confirm"] = json!(format!(
+                    "This asks {} up to {runs} times a day (every {} minutes while Pigeon runs), \
+                     skipped when the board has not changed. Each run uses your {} quota and sends: {}\n\
+                     To turn it on, run again with --yes.",
+                    clean(&provider),
+                    v["every"],
+                    clean(&provider),
+                    v["sends"].as_str().unwrap_or("")
+                ));
+                return Ok(v);
+            }
+            ipc::request(&json!({"op":"agent_board_set","enabled":true,"accept":runs}))
+        }
+    }
+}
+
+fn render_agent(view: &Value) -> String {
+    let mut out = String::new();
+    let mut line = |s: String| {
+        out.push_str(&s);
+        out.push('\n');
+    };
+    let s = |v: &Value| clean(v.as_str().unwrap_or(""));
+    if let Some(confirm) = view["confirm"].as_str() {
+        line(confirm.to_string());
+        return out;
+    }
+    match view["outcome"].as_str() {
+        Some("updated") => line("Redesigned the board.".into()),
+        Some("unchanged") => {
+            line("Nothing changed since the last design. Use --force to redo it.".into())
+        }
+        Some("needs_owner") => line("Waiting for you to run it.".into()),
+        Some("paused") => line("Paused with all teammate asks.".into()),
+        _ => {}
+    }
+    let provider = view["provider"].as_str().map(clean);
+    if view["enabled"] == true {
+        line(format!(
+            "Schedule: on, every {} minutes with {}, up to {} runs a day.",
+            view["every"],
+            provider.as_deref().unwrap_or("?"),
+            view["runs_per_day"]
+        ));
+        if view["unattended"] == false {
+            line(
+                "This provider needs your approval each time, so timed runs wait for `pigeon board agent run`."
+                    .into(),
+            );
+        }
+    } else {
+        line("Schedule: off.".into());
+    }
+    if view["paused"] == "failed_3_times" {
+        line("Turned off after 3 failed runs in a row.".into());
+    }
+    if view["pending"] == true {
+        line("A timed redesign is due. Run `pigeon board agent run`.".into());
+    }
+    if !s(&view["instruction"]).is_empty() {
+        line(format!("You asked for: {}", s(&view["instruction"])));
+    }
+    let board = &view["board"];
+    if board.is_null() {
+        line("No design yet. Run `pigeon board agent run` to make one.".into());
+        return out;
+    }
+    line(String::new());
+    line(s(&board["title"]));
+    for lane in board["lanes"].as_array().into_iter().flatten() {
+        line(format!("\n{} ({})", s(&lane["name"]), lane["count"]));
+        let show: Vec<&str> = lane["show"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let offset = super::usage::local_offset();
+        for m in show {
+            let text = if m == "percent" {
+                Some(format!(
+                    "{}% done, {} of {}",
+                    lane["percent"], lane["done"], lane["count"]
+                ))
+            } else {
+                metric_line(&Value::Null, &lane["metrics"], m, offset)
+            };
+            if let Some(text) = text {
+                line(format!("  {text}"));
+            }
+        }
+        for group in lane["groups"].as_array().into_iter().flatten() {
+            let name = s(&group["name"]);
+            if !name.is_empty() {
+                line(format!("  {} ({})", name.replace('_', " "), group["count"]));
+            }
+            for card in group["items"].as_array().into_iter().flatten().take(10) {
+                let num = card["number"]
+                    .as_u64()
+                    .map(|n| format!("#{n} "))
+                    .unwrap_or_default();
+                line(format!("    - {num}{}", s(&card["title"])));
+            }
+        }
+        for missing in lane["missing_goals"].as_array().into_iter().flatten() {
+            line(format!("  No goal named {} any more.", s(missing)));
+        }
+    }
+    for note in board["notes"].as_array().into_iter().flatten() {
+        line(format!("Note from your agent: {}", s(note)));
+    }
+    if view["changed"] == true {
+        line("The board has changed since this design.".into());
+    }
+    out
+}
+
 pub fn run(action: Board) -> Result<Value, String> {
     if action == Board::Help {
         return Ok(json!({"help":HELP}));
@@ -503,6 +717,7 @@ pub fn run(action: Board) -> Result<Value, String> {
             let goal = find_goal(&get()?, &goal)?;
             ipc::request(&json!({"op":"board_guess","goal":goal,"text":text}))?
         }
+        Board::Agent(agent) => run_agent(agent)?,
     };
     Ok(view)
 }
@@ -513,6 +728,30 @@ mod tests {
     fn p(a: &[&str]) -> Result<Board, &'static str> {
         parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
     }
+    #[test]
+    fn parse_agent_board() {
+        assert_eq!(p(&["agent"]), Ok(Board::Agent(Agent::Show)));
+        assert_eq!(
+            p(&["agent", "on", "claude", "--every", "20", "--yes"]),
+            Ok(Board::Agent(Agent::On {
+                provider: "claude".into(),
+                every: Some(20),
+                yes: true
+            }))
+        );
+        assert_eq!(
+            p(&["agent", "run", "--force"]),
+            Ok(Board::Agent(Agent::Run { force: true }))
+        );
+        assert!(p(&["agent", "on", "claude", "--every", "5"]).is_err());
+        assert!(p(&["agent", "off", "--yes"]).is_err());
+        assert!(p(&["agent", "run", "--every", "20"]).is_err());
+        assert_eq!(
+            p(&["agent", "describe", "--", "--what is stuck"]),
+            Ok(Board::Agent(Agent::Describe("--what is stuck".into())))
+        );
+    }
+
     #[test]
     fn parse_board() {
         assert_eq!(

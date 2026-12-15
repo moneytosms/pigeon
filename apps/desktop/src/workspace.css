@@ -784,3 +784,24 @@ body {
   border-radius: 2px 2px 0 0;
   background: var(--accent);
 }
+.agent-board {
+  display: grid;
+  gap: 14px;
+}
+.agent-settings {
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+}
+.agent-settings textarea {
+  display: block;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 4px;
+}
+.agent-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}

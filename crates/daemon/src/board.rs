@@ -50,7 +50,7 @@ fn now() -> u64 {
         .unwrap_or(0)
 }
 
-fn read_private<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
+pub(crate) fn read_private<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
     let Ok(file) = fs::File::open(path) else {
         return T::default();
     };
@@ -61,7 +61,7 @@ fn read_private<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
     serde_json::from_slice(&bytes).unwrap_or_default()
 }
 
-fn write_private<T: Serialize>(path: &Path, value: &T) -> Out<()> {
+pub(crate) fn write_private<T: Serialize>(path: &Path, value: &T) -> Out<()> {
     let encoded = serde_json::to_vec(value).map_err(|_| "board_unavailable")?;
     if encoded.len() as u64 > MAX_STATE {
         return Err("board_too_large".into());
@@ -301,8 +301,8 @@ fn lane_metrics(board: &Board, lanes: &[Lane]) -> Vec<Value> {
         .collect()
 }
 
-/// Every view at once: the panel switches views without another request.
-fn view(board: &Board, cache: &Cache) -> Value {
+/// The goals' lanes as a view shows them: kept lists, then the last fetch.
+fn lanes_for(board: &Board, cache: &Cache) -> Vec<Lane> {
     let mut lanes = Vec::new();
     for goal in &board.goals {
         if let Some(lane) = list_lane(goal) {
@@ -329,6 +329,33 @@ fn view(board: &Board, cache: &Cache) -> Value {
             }));
         }
     }
+    lanes
+}
+
+/// The board and its lanes for the agent board. With `fetch`, rechecks a
+/// stale board first (no model calls, read-only `gh`).
+pub(crate) fn snapshot(home: &Path, fetch: bool) -> Out<(Board, Vec<Lane>)> {
+    let board: Board = read_private(&board_path(home));
+    let mut cache: Cache = read_private(&cache_path(home));
+    let needs_fetch = board
+        .goals
+        .iter()
+        .any(|g| !matches!(g.source, Source::List { .. }));
+    if fetch
+        && needs_fetch
+        && cache
+            .fetched_at
+            .is_none_or(|t| now().saturating_sub(t) >= STALE_SECS)
+    {
+        cache = refresh(home)?;
+    }
+    let lanes = lanes_for(&board, &cache);
+    Ok((board, lanes))
+}
+
+/// Every view at once: the panel switches views without another request.
+fn view(board: &Board, cache: &Cache) -> Value {
+    let lanes = lanes_for(board, cache);
     json!({
         "goals": board.goals.iter().map(summary).collect::<Vec<_>>(),
         "lanes": lanes,

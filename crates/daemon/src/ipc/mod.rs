@@ -157,6 +157,9 @@ impl Server {
                 crate::board::request(&self.home, req)
             }
             "usage" | "usage_set" | "usage_otel" => crate::usage::request(&self.home, req),
+            "agent_board" | "agent_board_set" | "agent_board_run" => {
+                crate::agent_board::request(&self.home, req)
+            }
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
             | "ask_settings" | "ask_stats" => crate::asks::owner_request(&self.home, req),
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
@@ -370,6 +373,7 @@ pub fn serve() -> Out<()> {
     rooms(&home, &json!({"op":"rooms"}))?;
     crate::asks::start(home.clone());
     crate::usage::start(home.clone());
+    crate::agent_board::start(home.clone());
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((socket, _)) => {

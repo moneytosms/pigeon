@@ -112,6 +112,10 @@ pigeon board check Today 1 done
 pigeon board metrics                                 # per-lane metrics with an estimated finish range
 pigeon board metrics Today percent,finish,blocked    # pick what a lane shows
 pigeon board guess Today "before the March demo"     # your own guess, shown apart from the estimate
+pigeon board agent describe "what to do next and what is stuck"
+pigeon board agent run                               # your agent designs the board once
+pigeon board agent on claude --every 60              # shows the run count; add --yes to turn on
+pigeon board agent off
 pigeon --json board
 ```
 

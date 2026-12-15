@@ -2,6 +2,8 @@
 //! in-process API remains confined to the existing snapshot consumers.
 #![forbid(unsafe_code)]
 #[cfg(unix)]
+pub(crate) mod agent_board;
+#[cfg(unix)]
 pub(crate) mod asks;
 #[cfg(unix)]
 pub(crate) mod board;

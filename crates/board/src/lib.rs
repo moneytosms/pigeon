@@ -2,6 +2,7 @@
 //! them. Pure data and parsing; the daemon owns storage, timers and `gh`.
 //! Nothing here reaches a room peer.
 #![forbid(unsafe_code)]
+pub mod agent;
 pub mod file;
 pub mod github;
 pub mod metrics;

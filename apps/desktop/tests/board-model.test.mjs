@@ -128,3 +128,36 @@ test("lane metrics: finish text and metric toggles", async () => {
   assert.equal(toggleMetric(["finish"], "finish"), "default");
   assert.deepEqual(heightsOf([1, 2, 4]), [25, 50, 100]);
 });
+
+test("agent board: quota and run wording", async () => {
+  const { quotaText, runText, scheduleText, agentError } = await import(
+    "../src/agent-board-model.ts"
+  );
+  const v = {
+    enabled: false,
+    provider: "claude",
+    every: 20,
+    runs_per_day: 72,
+    unattended: false,
+    paused: null,
+  };
+  assert.match(quotaText(v), /^Asks claude up to 72 times a day \(every 20 minutes/);
+  assert.match(scheduleText(v), /^Schedule off/);
+  assert.match(
+    scheduleText({ ...v, enabled: true }),
+    /needs your approval each time/,
+  );
+  assert.equal(
+    scheduleText({ ...v, paused: "failed_3_times" }),
+    "Turned off after 3 failed runs in a row.",
+  );
+  assert.equal(
+    runText({ at: 1, trigger: "timer", outcome: "unchanged", repeat: 2 }),
+    "Timed run: nothing changed (3 times)",
+  );
+  assert.match(
+    runText({ at: 1, trigger: "owner", outcome: "failed:invalid_spec", repeat: 0 }),
+    /not usable/,
+  );
+  assert.equal(agentError("confirm_quota"), "Check the run count, then turn it on again.");
+});

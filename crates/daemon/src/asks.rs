@@ -520,6 +520,11 @@ pub fn publish(
     })
 }
 
+/// The owner's global pause. Unreadable state counts as paused.
+pub(crate) fn paused(home: &Path) -> bool {
+    transaction(home, |s| Ok(s.paused)).unwrap_or(true)
+}
+
 pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
     let op = raw(req, "op")?;
     transaction(home, |s| match op {
