@@ -91,6 +91,7 @@ try {
             if (q.room !== ROOM) return [];
             return q.channel === id("d") ? frontend : q.channel === id("b") ? [] : general;
           case "channels": return list;
+          case "notify_settings": return { enabled: true, preview: false, muted: [] };
           case "pins": return { room: ROOM, channel: ROOM, pins: [{ id: id("1"), message: question }] };
           case "ask_settings":
             return { configured: false, provider: "", project: "", paused: false, room_paused: roomPaused, trusted: [] };
