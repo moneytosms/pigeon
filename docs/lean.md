@@ -98,11 +98,17 @@ pigeon channel category --room "$ROOM" web                              # host, 
 pigeon send --room "$ROOM" --channel web "Login page is up"
 pigeon --json tail --room "$ROOM" --channel "#web" --limit 20
 pigeon channel archive --room "$ROOM" web                               # host, read-only
+pigeon channel mute --room "$ROOM" web            # any member, your pigeon only
+pigeon channel unmute --room "$ROOM" web
 ```
 
 `--channel` takes a channel ID or name. Without it, send and tail use
 `#general` and every channel respectively. A member sees the host's latest
 channel list after its next sync.
+
+Muting a channel is local: your pigeon takes no requests and sends nothing
+there until you unmute it, and mentions there still show up as messages.
+Nobody else in the room can tell.
 
 ```sh
 pigeon --json providers

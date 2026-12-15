@@ -63,6 +63,7 @@ Every request includes `op`. A question mark after a field below marks it option
 | `join` | `link` | `{room,state}`; pending until the host approves. |
 | `approve`, `decline`, `remove` | `room,member` | Host action: `{room,member,state}`. Use the member ID, not the display name. |
 | `channels` | `room` | `{room,owner,version,channels}` in display order, described below. |
+| `channel_mute`, `channel_unmute` | `room,channel` | Your pigeon only, local: `{room,channel,name,muted}`. Any member, described below. |
 | `channel_create` | `room,name,category?` | Host action: the new channel. |
 | `channel_rename` | `room,channel,name` | Host action: the channel, same ID. |
 | `channel_archive` | `room,channel,archived?` | Host action. `archived` defaults to true; false reopens it. |
@@ -72,13 +73,13 @@ Omitting the room for a message selects `local`, a private notebook outside all 
 
 ### Channels
 
-Every shared room starts with `#general`, whose ID equals the room ID. A channel row is `{id,name,category,archived,general,position}`. Wherever a request takes `channel`, pass the stable ID or the current name, with or without `#`, ignoring case; prefer IDs, because names can change. Without `channel`, `send` posts to `#general`, and messages from older peers that carry no channel belong to `#general`. Every message reply includes its resolved `channel` ID. A pigeon reply or request receipt always stays in its question's channel.
+Every shared room starts with `#general`, whose ID equals the room ID. A channel row is `{id,name,category,archived,general,position,muted}`; `muted` is this device's local setting, described under requests below. Wherever a request takes `channel`, pass the stable ID or the current name, with or without `#`, ignoring case; prefer IDs, because names can change. Without `channel`, `send` posts to `#general`, and messages from older peers that carry no channel belong to `#general`. Every message reply includes its resolved `channel` ID. A pigeon reply or request receipt always stays in its question's channel.
 
 Only the room host changes channels. Names are 1 to 32 visible characters without spaces or a leading `#`, unique in the room ignoring case, archived channels included. A category is an optional label of up to 40 characters. A room holds at most 32 channels. `#general` can be renamed but not archived. An archived channel stays readable; the host refuses new posts to it, including posts queued before a member learned of the archive (they appear with `failed:true`).
 
 Each change produces a new version of the room's channel list, signed by the host. Members receive the whole list during their normal sync whenever their version is older, and verify it against the host key in their invite. A member admitted later therefore sees every channel, even though it receives no messages from before its admission. Until a member's first sync, it sees `#general` only. All channels have the same membership; a channel is not private.
 
-Channel errors use these codes: `not_owner`, `unknown_channel`, `channel_exists`, `channel_limit`, `channel_archived`, `general_channel`, `invalid_name`, `invalid_category`, `invalid_position` and `invalid_channel`. The `local` notebook has no channels; passing `channel` there is `invalid`.
+Channel errors use these codes: `not_owner`, `unknown_channel`, `channel_exists`, `channel_limit`, `channel_archived`, `general_channel`, `invalid_name`, `invalid_category`, `invalid_position`, `invalid_channel` and `too_many_muted_channels`. The `local` notebook has no channels; passing `channel` there is `invalid`.
 
 ### Live events
 
@@ -112,5 +113,6 @@ A client resolves an explicit mention to a roster member and sends a human messa
 - `ask_binding`: `room,provider,project`; use a canonical, absolute project directory. Rebinding clears trusted members. `ask_settings` with `room` reads the private binding, pause state and trusted IDs.
 - `ask_inbox`: optional `room`. Use the returned `request_id` in `ask_review` with `decision:"prepare"` to permit drafting, `"decline"` to decline or `"approve"` to publish a reviewed draft. Only approve accepts an optional replacement `text`. Preparing does not approve publication.
 - `ask_trust`: `room,member,enabled` (boolean). Trust never overrides an approval-only adapter. `ask_pause`: `paused` (boolean) controls automatic replies. `ask_log` with optional `room` lists sent automatic replies.
+- `channel_mute` / `channel_unmute`: `room,channel` (ID or name, as for other channel requests). A muted channel never wakes your pigeon: a mention there stays an ordinary chat message you can read, and creates no request. Requests already queued from that channel wait, even if prepared, and a draft from it is never sent, not even on approve (`channel_muted`). Unmuting lets queued requests continue while they are within the 15-minute window; mentions sent while the channel was muted never become requests afterwards. A draft that was already running when you muted finishes, but is held for your review rather than sent automatically. Mute is not a kill switch; `ask_pause` stops running work. Muting `#general` uses the room ID. The setting is per device, persists across restarts and survives rebinding; it is never sent to the room, and the asker gets no receipt for a muted mention. Inbox entries include their `channel` ID and `channel_muted`.
 
 For a sent question, show a pending check until a matching reply arrives. Match on room, `reply_to == question.id`, and `author == question.target`. An approved answer has `kind:"pigeon"`. A signed `kind:"ask_status"` receipt contains only `text:"declined"` or `text:"failed"` and is routed to the original asker rather than broadcast. The routing host processes and stores this metadata; it is not hidden from the host. Never treat a receipt as a message to an agent. If there is no result after the 15-minute review window, show that the request expired rather than presuming approval or a provider failure.

@@ -165,9 +165,15 @@ impl Server {
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
             | "ask_settings" => crate::asks::owner_request(&self.home, req),
+            // Mute is local pigeon state; only the channel list is read from the room.
+            "channel_mute" | "channel_unmute" => {
+                crate::asks::channel_mute(&self.home, req, |list| rooms(&self.home, list))
+            }
+            "channels" => crate::asks::with_mutes(&self.home, rooms(&self.home, req)?),
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
-            | "tail" | "channels" | "channel_create" | "channel_rename" | "channel_archive"
-            | "channel_move" => rooms(&self.home, req),
+            | "tail" | "channel_create" | "channel_rename" | "channel_archive" | "channel_move" => {
+                rooms(&self.home, req)
+            }
             _ => Err("unsupported".into()),
         }
     }

@@ -11,6 +11,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("channel_rename") => &["room", "channel", "name"],
         Some("channel_archive") => &["room", "channel", "archived"],
         Some("channel_move") => &["room", "channel", "position", "category"],
+        Some("channel_mute" | "channel_unmute") => &["room", "channel"],
         Some("ask") => &["provider", "project", "question", "request_id"],
         Some("query") => &[
             "provider",
@@ -65,6 +66,8 @@ mod tests {
             json!({"op":"channel_archive","room":"r","channel":"c","archived":"yes"}),
             json!({"op":"channel_move","room":"r","channel":"c","position":"1"}),
             json!({"op":"channel_create","room":"r","name":"n","id":"chosen"}),
+            json!({"op":"channel_mute","room":"r","channel":"c","muted":true}),
+            json!({"op":"channel_unmute","room":"r","channel":{"id":"c"}}),
         ] {
             assert!(!allowed(&request));
         }
@@ -74,6 +77,12 @@ mod tests {
         ));
         assert!(allowed(
             &json!({"op":"send","text":"Hi","room":"r","channel":"frontend"})
+        ));
+        assert!(allowed(
+            &json!({"op":"channel_mute","room":"r","channel":"#frontend"})
+        ));
+        assert!(allowed(
+            &json!({"op":"channel_unmute","room":"r","channel":"c"})
         ));
     }
 }

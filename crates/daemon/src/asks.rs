@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, OpenOptions},
     io::{Read, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
@@ -19,6 +19,7 @@ const MAX_QUEUED_PER_PROJECT: usize = 24;
 const RATE_WINDOW: u64 = 60;
 const PEER_RATE: usize = 4;
 const GLOBAL_RATE: usize = 12;
+const MAX_MUTED_CHANNELS: usize = 256;
 static LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -56,6 +57,15 @@ struct Entry {
     #[serde(default)]
     receipt_queued: bool,
     auto_epoch: u64,
+    /// Channel the question was asked in. Absent means `#general`, whose ID
+    /// is the room ID (and for entries queued before channels existed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    channel: Option<String>,
+}
+impl Entry {
+    fn channel(&self) -> &str {
+        self.channel.as_deref().unwrap_or(&self.room)
+    }
 }
 #[derive(Default, Deserialize, Serialize)]
 struct State {
@@ -63,6 +73,22 @@ struct State {
     queue: BTreeMap<String, Entry>,
     paused: bool,
     auto_epoch: u64,
+    /// Per-channel mute, by room and then channel ID. Local only: it never
+    /// reaches the room, and rebinding a room keeps it.
+    #[serde(default)]
+    muted_channels: Mutes,
+    /// When each channel was last unmuted. Mentions sent at or before this
+    /// time never enter the queue, so unmuting never wakes on them.
+    #[serde(default)]
+    unmuted_channels: BTreeMap<String, BTreeMap<String, u64>>,
+}
+
+type Mutes = BTreeMap<String, BTreeSet<String>>;
+fn channel_muted(mutes: &Mutes, room: &str, channel: &str) -> bool {
+    mutes.get(room).is_some_and(|set| set.contains(channel))
+}
+fn entry_muted(mutes: &Mutes, e: &Entry) -> bool {
+    channel_muted(mutes, &e.room, e.channel())
 }
 
 pub struct Job {
@@ -179,6 +205,9 @@ fn transaction<T>(
 
 /// Called by the daemon, never by a request originating on a peer or over IPC.
 /// `text_raw` must belong to a verified human message targeting this recipient.
+/// The question is treated as asked in `#general`; the daemon itself uses
+/// `enqueue_verified_in` with the message's channel.
+#[cfg(test)]
 pub fn enqueue_verified(
     home: &Path,
     request_id: &str,
@@ -187,9 +216,25 @@ pub fn enqueue_verified(
     text_raw: &str,
     at: u64,
 ) -> Result<bool, String> {
+    enqueue_verified_in(home, request_id, room, room, asker, text_raw, at)
+}
+
+/// Like `enqueue_verified`, for a question asked in `channel` (an ID from the
+/// verified message; `#general`'s ID is the room ID). A muted channel never
+/// creates a request: the mention stays an ordinary chat message.
+pub fn enqueue_verified_in(
+    home: &Path,
+    request_id: &str,
+    room: &str,
+    channel: &str,
+    asker: &str,
+    text_raw: &str,
+    at: u64,
+) -> Result<bool, String> {
     let now = clock();
     if !message_id(request_id)
         || !id(room, 32)
+        || !id(channel, 32)
         || !id(asker, 64)
         || !text(text_raw, QUESTION_BYTES)
         || looks_secret(text_raw)
@@ -204,6 +249,14 @@ pub fn enqueue_verified(
             return Ok(false);
         };
         if s.queue.contains_key(request_id) {
+            return Ok(false);
+        }
+        if channel_muted(&s.muted_channels, room, channel)
+            || s.unmuted_channels
+                .get(room)
+                .and_then(|m| m.get(channel))
+                .is_some_and(|t| at <= *t)
+        {
             return Ok(false);
         }
         // Keep one bounded window of terminal entries for dedupe and sent-log history.
@@ -263,6 +316,7 @@ pub fn enqueue_verified(
                 owner_prepared: false,
                 receipt_queued: false,
                 auto_epoch: s.auto_epoch,
+                channel: (channel != room).then(|| channel.to_owned()),
             },
         );
         Ok(true)
@@ -285,6 +339,7 @@ pub fn next(home: &Path, automatic_providers: &[&str]) -> Result<Option<Job>, St
             .filter(|(_, e)| {
                 e.phase == Phase::Checking
                     && fresh(e.time, clock())
+                    && !entry_muted(&s.muted_channels, e)
                     && s.rooms.get(&e.room).is_some_and(|binding| {
                         binding.epoch == e.epoch
                             && (e.owner_prepared
@@ -340,6 +395,7 @@ pub fn finish(
                 e.automatic = contained
                     && !looks_secret(answer)
                     && !s.paused
+                    && !entry_muted(&s.muted_channels, e)
                     && e.auto_epoch == s.auto_epoch
                     && s.rooms
                         .get(&e.room)
@@ -376,7 +432,7 @@ fn looks_secret(value: &str) -> bool {
 }
 
 fn expose(k: &str, e: &Entry) -> Value {
-    json!({"id":k,"request_id":k,"room":e.room,"asker":e.asker,"question":e.question,
+    json!({"id":k,"request_id":k,"room":e.room,"channel":e.channel(),"asker":e.asker,"question":e.question,
         "answer":e.answer,"at":e.time,"status":e.phase,"automatic":e.phase==Phase::Sent && e.automatic})
 }
 
@@ -400,6 +456,14 @@ pub fn publish(
         let Some(b) = s.rooms.get(&e.room).filter(|b| b.epoch == e.epoch) else {
             return Err(fail("stale_ask"));
         };
+        // A muted channel sends nothing, not even an owner-approved draft.
+        if entry_muted(&s.muted_channels, e) {
+            return if automatic {
+                Ok(false)
+            } else {
+                Err(fail("channel_muted"))
+            };
+        }
         if automatic
             && (edit.is_some()
                 || s.paused
@@ -431,6 +495,7 @@ pub fn publish(
                 .ok_or_else(|| fail("unknown_ask"))?;
             if e.phase != Phase::Publishing
                 || !fresh(e.time, clock())
+                || entry_muted(&s.muted_channels, e)
                 || !s.rooms.get(&e.room).is_some_and(|b| {
                     b.epoch == e.epoch
                         && (!automatic
@@ -449,6 +514,115 @@ pub fn publish(
             })?;
             e.phase = Phase::Sent;
             Ok(true)
+        })
+    })
+}
+
+/// Mute or unmute one channel for this owner's pigeon. `channel` is a
+/// resolved channel ID (`#general`'s is the room ID). Local only.
+pub(crate) fn set_channel_mute(
+    home: &Path,
+    room: &str,
+    channel: &str,
+    muted: bool,
+) -> Result<(), String> {
+    if !id(room, 32) {
+        return Err(fail("invalid_room"));
+    }
+    if !id(channel, 32) {
+        return Err(fail("invalid_channel"));
+    }
+    transaction(home, |s| {
+        let held = channel_muted(&s.muted_channels, room, channel);
+        if muted && !held {
+            if s.muted_channels.values().map(BTreeSet::len).sum::<usize>() >= MAX_MUTED_CHANNELS {
+                return Err(fail("too_many_muted_channels"));
+            }
+            s.muted_channels
+                .entry(room.to_owned())
+                .or_default()
+                .insert(channel.to_owned());
+        } else if !muted && held {
+            if let Some(set) = s.muted_channels.get_mut(room) {
+                set.remove(channel);
+                if set.is_empty() {
+                    s.muted_channels.remove(room);
+                }
+            }
+            // Older marks are already outside the freshness window.
+            let now = clock();
+            for marks in s.unmuted_channels.values_mut() {
+                marks.retain(|_, t| now.saturating_sub(*t) <= EXPIRY);
+            }
+            s.unmuted_channels.retain(|_, marks| !marks.is_empty());
+            s.unmuted_channels
+                .entry(room.to_owned())
+                .or_default()
+                .insert(channel.to_owned(), now);
+        }
+        Ok(())
+    })
+}
+
+/// Channel IDs muted in `room`.
+pub(crate) fn muted_channels(home: &Path, room: &str) -> Result<BTreeSet<String>, String> {
+    transaction(home, |s| {
+        Ok(s.muted_channels.get(room).cloned().unwrap_or_default())
+    })
+}
+
+/// IPC `channel_mute` / `channel_unmute`. `channels` reads the room's channel
+/// list (the daemon passes the local, read-only `channels` room operation);
+/// nothing is sent to the room.
+pub(crate) fn channel_mute(
+    home: &Path,
+    req: &Value,
+    channels: impl FnOnce(&Value) -> Result<Value, String>,
+) -> Result<Value, String> {
+    let muted = match req["op"].as_str() {
+        Some("channel_mute") => true,
+        Some("channel_unmute") => false,
+        _ => return Err(fail("invalid_request")),
+    };
+    let room = match req.get("room") {
+        Some(Value::String(r)) if r != "local" => r.as_str(),
+        _ => return Err(fail("invalid")),
+    };
+    let key = match req.get("channel") {
+        Some(Value::String(k)) if !k.is_empty() && k.len() <= 128 => k.as_str(),
+        _ => return Err(fail("invalid_channel")),
+    };
+    let list = channels(&json!({"op":"channels","room":room}))?;
+    let row = find_channel(&list, key).ok_or_else(|| fail("unknown_channel"))?;
+    let channel = row["id"].as_str().ok_or_else(|| fail("unknown_channel"))?;
+    set_channel_mute(home, room, channel, muted)?;
+    Ok(json!({"room":room,"channel":channel,"name":row["name"],"muted":muted}))
+}
+
+/// Add each channel's local `muted` flag to a `channels` reply.
+pub(crate) fn with_mutes(home: &Path, mut list: Value) -> Result<Value, String> {
+    let Some(room) = list["room"].as_str() else {
+        return Ok(list);
+    };
+    let muted = muted_channels(home, room)?;
+    if let Some(rows) = list["channels"].as_array_mut() {
+        for row in rows {
+            let on = row["id"].as_str().is_some_and(|c| muted.contains(c));
+            row["muted"] = json!(on);
+        }
+    }
+    Ok(list)
+}
+
+/// By exact ID, or by name ignoring case and a leading `#`, as the room does.
+fn find_channel<'a>(list: &'a Value, key: &str) -> Option<&'a Value> {
+    let rows = list["channels"].as_array()?;
+    let name = key.strip_prefix('#').unwrap_or(key);
+    rows.iter().find(|c| c["id"] == key).or_else(|| {
+        rows.iter().find(|c| {
+            c["name"]
+                .as_str()
+                .is_some_and(|n| pigeon_room_wire::same_name(n, name))
         })
     })
 }
@@ -472,7 +646,14 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
                 .collect::<Vec<_>>();
             out.sort_by_key(|(_, e)| std::cmp::Reverse(e.time));
             Ok(Value::Array(
-                out.into_iter().map(|(k, e)| expose(k, e)).collect(),
+                out.into_iter()
+                    .map(|(k, e)| {
+                        let mut row = expose(k, e);
+                        // Waiting here is local state; the asker is never told.
+                        row["channel_muted"] = json!(entry_muted(&s.muted_channels, e));
+                        row
+                    })
+                    .collect(),
             ))
         }
         "ask_settings" => {
@@ -723,7 +904,11 @@ pub(crate) fn start(home: PathBuf) {
                                     members.iter().any(|m| m["id"].as_str() == Some(author))
                                 })
                             {
-                                let _ = enqueue_verified(&home, id, key, author, body, time);
+                                // Messages from peers without channels belong to #general.
+                                let channel = row["channel"].as_str().unwrap_or(key);
+                                let _ = enqueue_verified_in(
+                                    &home, id, key, channel, author, body, time,
+                                );
                             }
                         }
                     }
@@ -793,6 +978,7 @@ mod tests {
     const ROOM: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const PEER: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const ID: &str = "cccccccccccccccccccccccccccccccc";
+    const OTHER_ROOM: &str = "77777777777777777777777777777777";
 
     fn bind(home: &Path, room: &str) {
         request(
@@ -943,6 +1129,276 @@ mod tests {
             }
             assert_eq!(calls, 2);
         }
+    }
+
+    const WEB: &str = "99999999999999999999999999999999";
+    const OPS: &str = "88888888888888888888888888888888";
+
+    fn mute(home: &Path, channel: &str, muted: bool) {
+        set_channel_mute(home, ROOM, channel, muted).unwrap();
+    }
+    fn ask_in(home: &Path, request_id: &str, channel: &str, at: u64) -> bool {
+        enqueue_verified_in(home, request_id, ROOM, channel, PEER, "Which test?", at).unwrap()
+    }
+    /// The channel list the room reports for `ROOM`.
+    fn listing(req: &Value) -> Result<Value, String> {
+        assert_eq!(*req, json!({"op":"channels","room":ROOM}));
+        Ok(json!({"room":ROOM,"owner":false,"version":3,"channels":[
+            {"id":ROOM,"name":"general","category":null,"archived":false,"general":true,"position":1},
+            {"id":WEB,"name":"Web","category":null,"archived":false,"general":false,"position":2},
+            {"id":OPS,"name":"ops","category":null,"archived":true,"general":false,"position":3}]}))
+    }
+
+    #[test]
+    fn muted_channel_never_wakes_the_pigeon_but_others_do() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        mute(&home, WEB, true);
+        // More muted mentions than the per-peer rate: none count against it.
+        for n in 0..=PEER_RATE {
+            assert!(!ask_in(&home, &format!("{n:032x}"), WEB, clock()));
+        }
+        assert_eq!(
+            request(&home, &json!({"op":"ask_inbox"})).unwrap(),
+            json!([])
+        );
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+        // Another channel and #general still wake it.
+        let other = "dddddddddddddddddddddddddddddddd";
+        assert!(ask_in(&home, other, OPS, clock()));
+        assert!(enqueue_verified(&home, ID, ROOM, PEER, "In general?", clock()).unwrap());
+        let inbox = request(&home, &json!({"op":"ask_inbox"})).unwrap();
+        let channels = inbox
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| (e["channel"].clone(), e["channel_muted"].clone()))
+            .collect::<Vec<_>>();
+        assert!(channels.contains(&(json!(OPS), json!(false))));
+        assert!(channels.contains(&(json!(ROOM), json!(false))));
+        let first = next(&home, &["codex"]).unwrap().unwrap();
+        assert!([other, ID].contains(&first.request_id.as_str()));
+    }
+
+    #[test]
+    fn queued_work_waits_while_muted_and_unmute_resumes_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        assert!(ask_in(&home, ID, WEB, clock()));
+        mute(&home, WEB, true);
+        // Owner preparation does not run it while muted either.
+        request(
+            &home,
+            &json!({"op":"ask_review","request_id":ID,"decision":"prepare"}),
+        )
+        .unwrap();
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+        let inbox = request(&home, &json!({"op":"ask_inbox"})).unwrap();
+        assert_eq!(
+            (
+                inbox[0]["status"].clone(),
+                inbox[0]["channel_muted"].clone()
+            ),
+            (json!("checking"), json!(true))
+        );
+        // A mention sent while muted.
+        let missed = "dddddddddddddddddddddddddddddddd";
+        let during = clock();
+        assert!(!ask_in(&home, missed, WEB, during));
+        mute(&home, WEB, false);
+        // Unmuting never wakes on what was sent while muted...
+        assert!(!ask_in(&home, missed, WEB, during));
+        // ...but queued work continues, and later mentions are accepted.
+        assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, ID);
+        transaction(&home, |s| {
+            s.unmuted_channels
+                .get_mut(ROOM)
+                .unwrap()
+                .insert(WEB.into(), during - 5);
+            Ok(())
+        })
+        .unwrap();
+        assert!(ask_in(
+            &home,
+            "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            WEB,
+            during - 1
+        ));
+        // Expired work stays expired after unmute.
+        let old = "ffffffffffffffffffffffffffffffff";
+        assert!(!ask_in(&home, old, WEB, clock() - EXPIRY - 1));
+    }
+
+    #[test]
+    fn muted_channel_sends_nothing_even_after_approval() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        assert!(ask_in(&home, ID, WEB, clock()));
+        assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, ID);
+        // Muted while the draft is running: it finishes but is held for review.
+        mute(&home, WEB, true);
+        finish(&home, ID, Ok("Forty"), true).unwrap();
+        assert!(!publish(&home, ID, true, None, |_| panic!()).unwrap());
+        assert_eq!(
+            publish(&home, ID, false, None, |_| panic!()).unwrap_err(),
+            "channel_muted"
+        );
+        // Nothing about the mute goes to the room: no receipt either.
+        flush_receipts(&home, |_| panic!("a mute sends nothing")).unwrap();
+        let inbox = request(&home, &json!({"op":"ask_inbox"})).unwrap();
+        assert_eq!(inbox[0]["status"], "review");
+        mute(&home, WEB, false);
+        // A draft held by a mute needs the owner, never an automatic send.
+        assert!(!publish(&home, ID, true, None, |_| panic!()).unwrap());
+        assert!(
+            publish(&home, ID, false, None, |r| {
+                assert_eq!((r.request_id, r.room, r.body), (ID, ROOM, "Forty"));
+                Ok(())
+            })
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn mute_survives_restart_and_old_state_loads() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        // A state file from before channel mutes, with a queued #general request.
+        let old = json!({"rooms":{},"queue":{ID:{"room":ROOM,"asker":PEER,
+            "question":"Old?","time":clock(),"received":clock(),"epoch":1,"phase":"checking",
+            "answer":null,"automatic":false,"owner_prepared":false,"auto_epoch":0}},
+            "paused":false,"auto_epoch":0});
+        let location = home.join("teammate-requests.json");
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&location)
+            .unwrap();
+        file.write_all(old.to_string().as_bytes()).unwrap();
+        drop(file);
+        assert!(muted_channels(&home, ROOM).unwrap().is_empty());
+        let inbox = request(&home, &json!({"op":"ask_inbox"})).unwrap();
+        assert_eq!(inbox[0]["channel"], ROOM);
+        // #general itself can be muted; it is keyed by the room ID.
+        mute(&home, ROOM, true);
+        mute(&home, WEB, true);
+        mute(&home, WEB, true);
+        let inbox = request(&home, &json!({"op":"ask_inbox"})).unwrap();
+        assert_eq!(inbox[0]["channel_muted"], true);
+        // A restarted daemon reads the same private file.
+        let saved: Value = serde_json::from_slice(&fs::read(&location).unwrap()).unwrap();
+        assert_eq!(saved["muted_channels"], json!({ROOM:[WEB,ROOM]}));
+        assert_eq!(
+            muted_channels(&home, ROOM).unwrap(),
+            BTreeSet::from([ROOM.to_owned(), WEB.to_owned()])
+        );
+        // A #general entry is stored without a channel, as before.
+        assert!(saved["queue"][ID].get("channel").is_none());
+        mute(&home, ROOM, false);
+        mute(&home, WEB, false);
+        let saved: Value = serde_json::from_slice(&fs::read(&location).unwrap()).unwrap();
+        assert_eq!(saved["muted_channels"], json!({}));
+    }
+
+    #[test]
+    fn channel_mute_resolves_names_and_only_reads_the_channel_list() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let mute_op = |req: Value| channel_mute(&home, &req, listing);
+        assert_eq!(
+            mute_op(json!({"op":"channel_mute","room":ROOM,"channel":"#WEB"})).unwrap(),
+            json!({"room":ROOM,"channel":WEB,"name":"Web","muted":true})
+        );
+        // Archived channels can be muted; #general by name resolves to the room ID.
+        mute_op(json!({"op":"channel_mute","room":ROOM,"channel":"ops"})).unwrap();
+        mute_op(json!({"op":"channel_mute","room":ROOM,"channel":"general"})).unwrap();
+        mute_op(json!({"op":"channel_unmute","room":ROOM,"channel":ROOM})).unwrap();
+        let list = with_mutes(
+            &home,
+            listing(&json!({"op":"channels","room":ROOM})).unwrap(),
+        )
+        .unwrap();
+        let flags = list["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["muted"].as_bool().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(flags, [false, true, true]);
+        for (req, code) in [
+            (
+                json!({"op":"channel_mute","room":ROOM,"channel":"nope"}),
+                "unknown_channel",
+            ),
+            (json!({"op":"channel_mute","room":ROOM}), "invalid_channel"),
+            (
+                json!({"op":"channel_mute","room":ROOM,"channel":7}),
+                "invalid_channel",
+            ),
+            (
+                json!({"op":"channel_mute","room":ROOM,"channel":""}),
+                "invalid_channel",
+            ),
+            (
+                json!({"op":"channel_mute","room":"local","channel":"general"}),
+                "invalid",
+            ),
+            (json!({"op":"channel_mute","channel":"general"}), "invalid"),
+            (
+                json!({"op":"channel_mute","room":7,"channel":"general"}),
+                "invalid",
+            ),
+        ] {
+            assert_eq!(mute_op(req).unwrap_err(), code);
+        }
+        // Room errors from the channel list pass through unchanged.
+        assert_eq!(
+            channel_mute(
+                &home,
+                &json!({"op":"channel_mute","room":OTHER_ROOM,"channel":"web"}),
+                |_| Err("room_unavailable".into())
+            )
+            .unwrap_err(),
+            "room_unavailable"
+        );
+        // A listing that is not this room's IDs cannot store a bogus key.
+        assert_eq!(
+            channel_mute(
+                &home,
+                &json!({"op":"channel_mute","room":ROOM,"channel":"web"}),
+                |_| Ok(json!({"channels":[{"id":"../x","name":"web"}]}))
+            )
+            .unwrap_err(),
+            "invalid_channel"
+        );
+        assert_eq!(
+            set_channel_mute(&home, "ABC", WEB, true).unwrap_err(),
+            "invalid_room"
+        );
+    }
+
+    #[test]
+    fn mute_count_is_bounded() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        for n in 0..MAX_MUTED_CHANNELS {
+            set_channel_mute(&home, ROOM, &format!("{n:032x}"), true).unwrap();
+        }
+        assert_eq!(
+            set_channel_mute(&home, ROOM, WEB, true).unwrap_err(),
+            "too_many_muted_channels"
+        );
+        // Re-muting and unmuting still work at the limit.
+        set_channel_mute(&home, ROOM, &format!("{:032x}", 0), true).unwrap();
+        set_channel_mute(&home, ROOM, &format!("{:032x}", 0), false).unwrap();
+        set_channel_mute(&home, ROOM, WEB, true).unwrap();
     }
 
     #[test]
