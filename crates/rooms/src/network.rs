@@ -1,13 +1,48 @@
 use super::*;
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayMode, SecretKey, TransportAddr,
-    endpoint::{Connection, PortmapperConfig, presets},
+    endpoint::{
+        ConnectError, ConnectingError, Connection, ConnectionError, PortmapperConfig,
+        TransportErrorCode, presets,
+    },
 };
 use std::{collections::BTreeMap, time::Duration};
 use tokio::time::{interval, sleep, timeout};
 const IO: Duration = Duration::from_secs(10);
 
+/// A member on a build before protocol 2. Read only which room it asks
+/// about, note on the host that its Pigeon is out of date, and close. Nothing
+/// from the room goes back on this connection.
+async fn outdated(service: &Service, conn: &Connection) -> Fallible<()> {
+    let peer = hex(conn.remote_id().as_bytes());
+    let (_send, mut recv) = conn.accept_bi().await?;
+    let bytes = recv.read_to_end(MAX_REQUEST).await?;
+    let request: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    if let Some(room) = request["room"].as_str().filter(|r| valid_id(r, 32)) {
+        service.state()?.mark_outdated(&peer, room)?;
+    }
+    conn.close(CLOSE_OUTDATED.into(), b"Update Pigeon to join this room");
+    Err("outdated peer".into())
+}
+
+/// The host closed the handshake because it shares no room protocol with us.
+fn protocol_refused(e: &ConnectError) -> bool {
+    let reason = match e {
+        ConnectError::Connection { source, .. } => source,
+        ConnectError::Connecting {
+            source: ConnectingError::ConnectionError { source, .. },
+            ..
+        } => source,
+        _ => return false,
+    };
+    // TLS alert 120, no_application_protocol.
+    matches!(reason, ConnectionError::ConnectionClosed(c) if c.error_code == TransportErrorCode::crypto(120))
+}
+
 async fn respond(service: &Service, conn: &Connection) -> Fallible<()> {
+    if conn.alpn() == ALPN_V1 {
+        return outdated(service, conn).await;
+    }
     if conn.alpn() != ALPN {
         return Err("protocol".into());
     }
@@ -56,11 +91,15 @@ async fn follow(
     loop {
         let url = RELAYS[idx % RELAYS.len()].parse()?;
         let dest = EndpointAddr::from_parts(id, [TransportAddr::Relay(url)]);
-        if let Ok(Ok(conn)) = timeout(IO, ep.connect(dest, ALPN)).await {
-            while let Ok(Ok(())) = timeout(IO, sync(&service, &host, &room, &conn)).await {
-                wait = 1;
-                sleep(Duration::from_millis(800)).await;
+        match timeout(IO, ep.connect(dest.clone(), ALPN)).await {
+            Ok(Ok(conn)) => {
+                while let Ok(Ok(())) = timeout(IO, sync(&service, &host, &room, &conn)).await {
+                    wait = 1;
+                    sleep(Duration::from_millis(800)).await;
+                }
             }
+            Ok(Err(e)) if protocol_refused(&e) => probe(&service, &ep, dest, &host, &room).await?,
+            _ => {}
         }
         if service.state()?.sync_request(&room).is_err() {
             return Ok(());
@@ -69,6 +108,25 @@ async fn follow(
         sleep(Duration::from_secs(wait)).await;
         wait = (wait * 2).min(10);
     }
+}
+
+/// Our protocol was refused. Mark the room only when the host is confirmed
+/// to speak the first protocol, so a newer-only host or a flaky relay is
+/// never reported as "host needs update". The probe sends nothing.
+async fn probe(
+    service: &Service,
+    ep: &Endpoint,
+    dest: EndpointAddr,
+    host: &str,
+    room: &str,
+) -> Fallible<()> {
+    if let Ok(Ok(old)) = timeout(IO, ep.connect(dest, ALPN_V1)).await {
+        old.close(0u32.into(), b"");
+        if old.alpn() == ALPN_V1 && hex(old.remote_id().as_bytes()) == host {
+            service.state()?.host_outdated(room, host)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) async fn serve(service: Arc<Service>) {
@@ -85,7 +143,7 @@ pub(super) async fn serve(service: Arc<Service>) {
         .relay_mode(RelayMode::Default)
         .min_relay_protocol_version(iroh::RelayProtocolVersion::V3)
         .secret_key(secret)
-        .alpns(vec![ALPN.to_vec()])
+        .alpns(vec![ALPN.to_vec(), ALPN_V1.to_vec()])
         .bind()
         .await
     else {
@@ -130,6 +188,9 @@ mod tests {
     use super::*;
     use std::net::Ipv4Addr;
     async fn device(name: &str) -> (Service, Endpoint) {
+        speaking(name, &[ALPN, ALPN_V1]).await
+    }
+    async fn speaking(name: &str, alpns: &[&[u8]]) -> (Service, Endpoint) {
         let state =
             State::initialize(rusqlite::Connection::open_in_memory().unwrap(), name).unwrap();
         let ep = Endpoint::builder(presets::Minimal)
@@ -140,7 +201,7 @@ mod tests {
             .bind_addr((Ipv4Addr::LOCALHOST, 0))
             .unwrap()
             .secret_key(SecretKey::from_bytes(&state.key.to_bytes()))
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(alpns.iter().map(|a| a.to_vec()).collect())
             .bind()
             .await
             .unwrap();
@@ -180,6 +241,20 @@ mod tests {
             a.unwrap();
             b.unwrap();
         }
+    }
+    fn addr(ep: &Endpoint) -> EndpointAddr {
+        EndpointAddr::from_parts(ep.id(), [TransportAddr::Ip(ep.bound_sockets()[0])])
+    }
+    /// Complete every handshake on `ep`, as a host's accept loop would.
+    fn accepting(ep: &Endpoint) -> tokio::task::JoinHandle<()> {
+        let ep = ep.clone();
+        tokio::spawn(async move {
+            while let Some(incoming) = ep.accept().await {
+                if let Ok(conn) = incoming.await {
+                    tokio::spawn(async move { conn.closed().await });
+                }
+            }
+        })
     }
     fn call(s: &Service, v: Value) -> Value {
         s.state().unwrap().local(&v, 0).unwrap()
@@ -274,6 +349,142 @@ mod tests {
             assert_eq!(count(&host, &queued["id"]), 0);
             assert_eq!(count(&ada, &later["id"]), 0);
             assert_eq!(count(&bob, &later["id"]), 1);
+        })
+        .await
+        .unwrap();
+    }
+
+    /// A build from before protocol 2 sends this exact shape on the old ALPN.
+    fn old_request(room: &str, name: &str) -> Vec<u8> {
+        serde_json::to_vec(
+            &json!({"room":room,"name":name,"guest":false,"nonce":null,"after":0,"post":null}),
+        )
+        .unwrap()
+    }
+    fn outdated_ids(s: &Service, room: &str) -> Vec<String> {
+        call(s, json!({"op":"members","room":room}))["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["outdated"] == true)
+            .map(|m| m["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn old_member_gets_nothing_and_is_marked_out_of_date() {
+        timeout(Duration::from_secs(20), async {
+            let (host, h) = device("Alice").await;
+            let (ada, a) = device("Ada").await;
+            let (eve, e) = device("Eve").await;
+            let link = call(&host, json!({"op":"invite","name":"Sprint"}));
+            let room = link["room"].as_str().unwrap().to_owned();
+            call(&ada, json!({"op":"join","link":link["link"]}));
+            let ax = Pair::connect(&h, &a).await;
+            ax.poll(&host, &ada, &room).await;
+            let ada_id = ada.state().unwrap().me.clone();
+            call(&host, json!({"op":"approve","room":room,"member":ada_id}));
+            ax.poll(&host, &ada, &room).await;
+            call(&host, json!({"op":"send","room":room,"text":"secret plan"}));
+            assert!(outdated_ids(&host, &room).is_empty());
+
+            // Ada downgrades to a build that only knows the first protocol,
+            // and a stranger tries the same.
+            for ep in [&a, &e] {
+                let (incoming, outgoing) = tokio::join!(
+                    async { h.accept().await.unwrap().await.unwrap() },
+                    ep.connect(addr(&h), ALPN_V1)
+                );
+                let old = outgoing.unwrap();
+                assert_eq!(incoming.alpn(), ALPN_V1);
+                let (served, read) = tokio::join!(respond(&host, &incoming), async {
+                    let (mut send, mut recv) = old.open_bi().await.unwrap();
+                    send.write_all(&old_request(&room, "Ada")).await.unwrap();
+                    send.finish().unwrap();
+                    recv.read_to_end(MAX_RESPONSE).await
+                });
+                assert!(served.is_err());
+                assert!(read.is_err(), "no room data on the old protocol");
+                match old.closed().await {
+                    ConnectionError::ApplicationClosed(c) => {
+                        assert_eq!(c.error_code, CLOSE_OUTDATED.into());
+                        assert_eq!(&c.reason[..], b"Update Pigeon to join this room");
+                    }
+                    other => panic!("unexpected close: {other:?}"),
+                }
+            }
+            // Only the real member is flagged, and only on the host.
+            assert_eq!(outdated_ids(&host, &room), vec![ada_id.clone()]);
+            assert!(outdated_ids(&ada, &room).is_empty());
+            assert_eq!(call(&eve, json!({"op":"rooms"})), json!([]));
+            let seen = |s: &Service| {
+                call(s, json!({"op":"tail","room":room}))
+                    .as_array()
+                    .unwrap()
+                    .len()
+            };
+            assert_eq!(seen(&ada), 0);
+
+            // Back on a current build, the flag clears and sync resumes.
+            let ax = Pair::connect(&h, &a).await;
+            ax.poll(&host, &ada, &room).await;
+            assert!(outdated_ids(&host, &room).is_empty());
+            assert_eq!(seen(&ada), 1);
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn new_joiner_marks_an_old_host_and_only_an_old_host() {
+        timeout(Duration::from_secs(20), async {
+            // A host that only speaks the first protocol.
+            let (old, o) = speaking("Old", &[ALPN_V1]).await;
+            let (ada, a) = device("Ada").await;
+            let _serving = accepting(&o);
+            let link = call(&old, json!({"op":"invite","name":"Legacy"}));
+            let room = link["room"].as_str().unwrap().to_owned();
+            call(&ada, json!({"op":"join","link":link["link"]}));
+            let host = old.state().unwrap().me.clone();
+            let refused = a.connect(addr(&o), ALPN).await.unwrap_err();
+            assert!(protocol_refused(&refused), "{refused:?}");
+            probe(&ada, &a, addr(&o), &host, &room).await.unwrap();
+            let rooms = call(&ada, json!({"op":"rooms"}));
+            assert_eq!(rooms[0]["compat"], "host_outdated");
+            assert_eq!(rooms[0]["state"], "pending");
+
+            // A host that is newer than us and dropped both our protocols
+            // must not be reported as needing an update.
+            let (future, f) = speaking("Future", &[b"pigeon/team/9"]).await;
+            let _serving = accepting(&f);
+            let link = call(&future, json!({"op":"invite","name":"Next"}));
+            let next = link["room"].as_str().unwrap().to_owned();
+            call(&ada, json!({"op":"join","link":link["link"]}));
+            let refused = a.connect(addr(&f), ALPN).await.unwrap_err();
+            assert!(protocol_refused(&refused));
+            let id = future.state().unwrap().me.clone();
+            probe(&ada, &a, addr(&f), &id, &next).await.unwrap();
+            let rooms = call(&ada, json!({"op":"members","room":next}));
+            assert!(rooms.get("compat").is_none());
+
+            // Matching hosts connect as before; a success clears the mark.
+            let (host, h) = device("Alice").await;
+            let link = call(&host, json!({"op":"invite","name":"Now"}));
+            let now = link["room"].as_str().unwrap().to_owned();
+            call(&ada, json!({"op":"join","link":link["link"]}));
+            let hid = host.state().unwrap().me.clone();
+            ada.state().unwrap().host_outdated(&now, &hid).unwrap();
+            assert_eq!(
+                call(&ada, json!({"op":"members","room":now}))["compat"],
+                "host_outdated"
+            );
+            let ax = Pair::connect(&h, &a).await;
+            ax.poll(&host, &ada, &now).await;
+            assert!(
+                call(&ada, json!({"op":"members","room":now}))
+                    .get("compat")
+                    .is_none()
+            );
         })
         .await
         .unwrap();

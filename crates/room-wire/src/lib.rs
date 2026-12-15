@@ -8,7 +8,21 @@ pub use pigeon_core::SigningKey;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
-pub const ALPN: &[u8] = b"pigeon/team/1";
+/// Room protocol spoken by this build. Bump it, and the ALPN below, whenever
+/// a peer on the previous protocol could no longer parse what we send.
+pub const PROTOCOL: u32 = 2;
+/// Oldest protocol a host still serves. A newer joiner is told to update.
+pub const MIN_PROTOCOL: u32 = 2;
+const _: () = assert!(MIN_PROTOCOL <= PROTOCOL);
+/// Pigeon release this build belongs to (kept equal to the CLI and desktop
+/// versions by a test). Peers use it only for an "update available" hint.
+pub const APP_VERSION: &str = "0.9.0";
+pub const ALPN: &[u8] = b"pigeon/team/2";
+/// The first room protocol. A host accepts it only to recognise an out of
+/// date member and close the connection; nothing from a room is sent on it.
+pub const ALPN_V1: &[u8] = b"pigeon/team/1";
+/// QUIC application close code for "this peer's Pigeon is out of date".
+pub const CLOSE_OUTDATED: u32 = 426;
 pub const LINK: &str = "https://moneytosms.github.io/pigeon/guest/#";
 pub const PAGE: usize = 16;
 pub const MAX_MEMBERS: usize = 10;
@@ -51,6 +65,46 @@ fn safe(c: char) -> bool {
     !c.is_control()
         && !matches!(c,'\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
 }
+/// A short release string such as `0.9.0` or `1.2.0-rc.1`. Anything else
+/// from a peer is ignored.
+pub fn valid_app(s: &str) -> bool {
+    version(s).is_some()
+}
+/// Semver precedence, with pre-releases ordered by plain string compare
+/// (enough for `rc.1` style tags). `None` for a malformed string.
+pub fn newer_app(a: &str, b: &str) -> Option<bool> {
+    Some(version(a)? > version(b)?)
+}
+fn version(s: &str) -> Option<((u64, u64, u64), bool, &str)> {
+    let tag = |t: &str| {
+        !t.is_empty()
+            && t.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    };
+    if s.is_empty() || s.len() > 32 {
+        return None;
+    }
+    let (core, build) = s.split_once('+').unwrap_or((s, "x"));
+    let (core, pre) = match core.split_once('-') {
+        Some((core, pre)) if tag(pre) => (core, pre),
+        Some(_) => return None,
+        None => (core, ""),
+    };
+    if !tag(build) {
+        return None;
+    }
+    let mut parts = core.split('.').map(|p| {
+        (!p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| p.parse().ok())
+            .flatten()
+    });
+    let triple = (parts.next()??, parts.next()??, parts.next()??);
+    if parts.next().is_some() {
+        return None;
+    }
+    // A release sorts after its own pre-releases.
+    Some((triple, pre.is_empty(), pre))
+}
 pub fn valid_name(s: &str) -> bool {
     !s.is_empty()
         && s == s.trim()
@@ -66,6 +120,16 @@ pub struct Invite {
     pub host: String,
     pub nonce: String,
     pub relay: u8,
+    /// Absent in invites made before protocol 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<u32>,
+}
+/// Why an invitation link was refused.
+#[derive(Debug, PartialEq, Eq)]
+pub enum InviteError {
+    Invalid,
+    /// Made by a newer Pigeon that speaks a protocol this build doesn't.
+    NeedsUpdate,
 }
 impl Invite {
     pub fn link(&self) -> String {
@@ -75,17 +139,35 @@ impl Invite {
         )
     }
     pub fn parse(link: &str) -> Option<Self> {
-        if link.len() > 768 {
-            return None;
+        Self::check(link).ok()
+    }
+    /// Like `parse`, but says when the link only needs a newer Pigeon. The
+    /// protocol number is read leniently first, so a future invite with extra
+    /// fields is reported as such instead of as a broken link.
+    pub fn check(link: &str) -> Result<Self, InviteError> {
+        #[derive(Deserialize)]
+        struct Version {
+            protocol: Option<u32>,
         }
-        let bytes = B64.decode(link.strip_prefix(LINK)?).ok()?;
-        let i: Self = serde_json::from_slice(&bytes).ok()?;
-        key(&i.host)?;
+        let bad = InviteError::Invalid;
+        if link.len() > 768 {
+            return Err(bad);
+        }
+        let bytes = B64
+            .decode(link.strip_prefix(LINK).ok_or(InviteError::Invalid)?)
+            .map_err(|_| InviteError::Invalid)?;
+        let v: Version = serde_json::from_slice(&bytes).map_err(|_| InviteError::Invalid)?;
+        if v.protocol.is_some_and(|p| p > PROTOCOL) {
+            return Err(InviteError::NeedsUpdate);
+        }
+        let i: Self = serde_json::from_slice(&bytes).map_err(|_| InviteError::Invalid)?;
+        key(&i.host).ok_or(InviteError::Invalid)?;
         (valid_id(&i.room, 32)
             && valid_id(&i.nonce, 64)
             && usize::from(i.relay) < RELAYS.len()
             && i.link() == link)
             .then_some(i)
+            .ok_or(bad)
     }
 }
 
@@ -193,6 +275,12 @@ pub struct Request {
     pub nonce: Option<String>,
     pub after: u64,
     pub post: Option<Signed>,
+    /// Sender's room protocol. Absent only from builds before protocol 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<u32>,
+    /// Sender's Pigeon release, for the update hint only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -208,6 +296,17 @@ pub enum Response {
         members: Vec<Member>,
         events: Vec<(u64, Signed)>,
         accepted: Option<String>,
+        /// Host's room protocol and release, for the update hint only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        protocol: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app: Option<String>,
+    },
+    /// The joiner's protocol is older than this host serves. Carries no room
+    /// data, only what the joiner needs to say "update Pigeon".
+    UpdateRequired {
+        protocol: u32,
+        app: String,
     },
 }
 impl Response {
@@ -245,5 +344,120 @@ impl Response {
             cursor = *seq;
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_version_matches_release() {
+        // The CLI and desktop app carry the release number. This constant is
+        // what peers see, so it must move with them.
+        for manifest in [
+            include_str!("../../cli/Cargo.toml"),
+            include_str!("../../../apps/desktop/src-tauri/Cargo.toml"),
+        ] {
+            let line = manifest
+                .lines()
+                .find(|l| l.starts_with("version = "))
+                .unwrap();
+            assert_eq!(line, format!("version = \"{APP_VERSION}\""));
+        }
+        assert!(valid_app(APP_VERSION));
+        assert_ne!(ALPN, ALPN_V1);
+    }
+
+    #[test]
+    fn release_strings_compare_by_semver() {
+        assert_eq!(newer_app("0.10.0", "0.9.0"), Some(true));
+        assert_eq!(newer_app("0.9.0", "0.10.0"), Some(false));
+        assert_eq!(newer_app("1.0.0", "1.0.0-rc.2"), Some(true));
+        assert_eq!(newer_app("1.0.0-rc.2", "1.0.0-rc.1"), Some(true));
+        assert_eq!(newer_app("0.9.0", "0.9.0"), Some(false));
+        assert_eq!(newer_app("0.9.0+build.5", "0.9.0"), Some(false));
+        for bad in [
+            "",
+            "1",
+            "1.2",
+            "1.2.3.4",
+            "v1.2.3",
+            "1.2.3-",
+            "1.2.3+",
+            "1.2.3-rc+",
+            "01234567890.0.0",
+            "1.2.3 ",
+            "1.2.3-r c",
+            "1..3",
+            "1.2.3-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ] {
+            assert!(!valid_app(bad), "{bad}");
+            assert_eq!(newer_app(bad, "0.1.0"), None);
+        }
+    }
+
+    fn encoded(json: &str) -> String {
+        format!("{LINK}{}", B64.encode(json))
+    }
+    fn sample(extra: &str) -> String {
+        let host = hex(&SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes());
+        format!(
+            r#"{{"room":"{}","host":"{host}","nonce":"{}","relay":0{extra}}}"#,
+            "a".repeat(32),
+            "b".repeat(64)
+        )
+    }
+
+    #[test]
+    fn invites_carry_and_check_the_protocol() {
+        // An invite from before protocol 2 still parses and round-trips.
+        let old = Invite::check(&encoded(&sample(""))).unwrap();
+        assert_eq!(old.protocol, None);
+        let new = Invite {
+            protocol: Some(PROTOCOL),
+            ..old
+        };
+        let link = new.link();
+        assert_eq!(Invite::check(&link).unwrap().protocol, Some(PROTOCOL));
+        // A newer Pigeon's invite, even with fields this build doesn't know,
+        // asks for an update rather than looking broken.
+        let future = encoded(&sample(&format!(
+            r#","protocol":{},"channel":"x""#,
+            PROTOCOL + 1
+        )));
+        assert_eq!(Invite::check(&future).err(), Some(InviteError::NeedsUpdate));
+        assert!(Invite::parse(&future).is_none());
+        // Same protocol with unknown fields, or garbage, is just invalid.
+        let odd = encoded(&sample(&format!(r#","protocol":{PROTOCOL},"channel":"x""#)));
+        assert_eq!(Invite::check(&odd).err(), Some(InviteError::Invalid));
+        for bad in [
+            encoded("{}"),
+            encoded(r#"{"protocol":"9"}"#),
+            format!("{LINK}%%%"),
+            "https://example.org/#x".into(),
+        ] {
+            assert_eq!(Invite::check(&bad).err(), Some(InviteError::Invalid));
+        }
+        // A non-canonical encoding of an otherwise valid invite stays refused.
+        let spaced = encoded(&sample(&format!(r#", "protocol":{PROTOCOL}"#)));
+        assert_eq!(Invite::check(&spaced).err(), Some(InviteError::Invalid));
+    }
+
+    #[test]
+    fn old_and_new_requests_share_one_shape() {
+        let old = r#"{"room":"r","name":"Ada","guest":false,"nonce":null,"after":0,"post":null}"#;
+        let r: Request = serde_json::from_str(old).unwrap();
+        assert_eq!((r.protocol, r.app.as_deref()), (None, None));
+        // Absent version fields serialize exactly as before.
+        assert_eq!(serde_json::to_string(&r).unwrap(), old);
+        let reply: Response =
+            serde_json::from_str(r#"{"status":"update_required","protocol":3,"app":"1.0.0"}"#)
+                .unwrap();
+        assert!(matches!(
+            reply,
+            Response::UpdateRequired { protocol: 3, .. }
+        ));
+        assert!(reply.verify("r", "h", "m", 0));
     }
 }

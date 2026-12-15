@@ -1,5 +1,5 @@
 //! A presentation client only. Approval, naming and membership are daemon operations.
-use super::commands::{clean, ensure, message};
+use super::commands::{clean, ensure, message, version_note};
 use crossterm::{
     cursor::{Hide, MoveTo, Show},
     event::{
@@ -183,6 +183,10 @@ impl View {
         let state = plain(&self.roster, "state");
         if !state.is_empty() && state != "open" {
             title.push_str(&format!(" · {state}"));
+        }
+        let note = version_note(&self.roster);
+        if !note.is_empty() {
+            title.push_str(&format!(" · {note}"));
         }
         let n = self.roster["pending"].as_array().map_or(0, Vec::len);
         if n > 0 {
@@ -574,7 +578,12 @@ impl View {
                     let detail = if self.mode == Mode::Inbox {
                         format!("{} · {}", plain(v, "status"), plain(v, "question"))
                     } else {
-                        plain(v, "state")
+                        let state = plain(v, "state");
+                        match version_note(v) {
+                            "" => state,
+                            note if state.is_empty() => note.into(),
+                            note => format!("{state} · {note}"),
+                        }
                     };
                     let id = clip(&plain(v, "id"), 8, false);
                     lines.push(format!(
@@ -708,6 +717,12 @@ mod tests {
         let mut view = View::new("room".into());
         view.roster = json!({"name":"Sprint","state":"open","mine":"x","members":[{"id":"y","name":"Ash"}],"pending":[{}]});
         assert_eq!(view.header(), "Pigeon · Sprint · F7 Join requests: 1");
+        view.roster["compat"] = json!("host_outdated");
+        assert_eq!(
+            view.header(),
+            "Pigeon · Sprint · The host's Pigeon is out of date · F7 Join requests: 1"
+        );
+        view.roster["compat"] = Value::Null;
         assert_eq!(view.recipient(&json!({"target":"x"})), " · @you");
         assert_eq!(view.recipient(&json!({"target":"y"})), " · @Ash");
         assert_eq!(view.recipient(&json!({"text":"@Ash"})), "");

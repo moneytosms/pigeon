@@ -27,6 +27,17 @@ impl Service {
     }
 }
 static SERVICE: OnceLock<Arc<Service>> = OnceLock::new();
+/// Error from `request` for a join whose invite came from a newer Pigeon.
+pub const INVITE_NEEDS_UPDATE: &str =
+    "This invite needs a newer Pigeon. Update Pigeon, then join again.";
+
+/// What an "update available" hint needs: the newest Pigeon release an
+/// authenticated room peer announced, only when it is ahead of this build.
+/// `None` until room storage is open for this home.
+pub fn update_hint(home: &Path) -> Option<Value> {
+    let service = SERVICE.get().filter(|s| s.home == home)?;
+    service.state().ok()?.update_hint()
+}
 static START: Mutex<()> = Mutex::new(());
 
 /// The daemon authenticates its owner and validates IPC operations *before*
@@ -53,7 +64,8 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
     let mut db = service.state().map_err(|_| "Room storage unavailable")?;
     let data = db
         .local(req, service.relay.load(Ordering::Relaxed))
-        .map_err(|_| match req["op"].as_str() {
+        .map_err(|e| match req["op"].as_str() {
+            Some("join") if e.to_string() == db::NEEDS_UPDATE => INVITE_NEEDS_UPDATE,
             Some("join") => {
                 "Invalid invite or already joined. Check your rooms or ask for a new link."
             }
