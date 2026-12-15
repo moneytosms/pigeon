@@ -43,7 +43,7 @@ Open **one connection per request**. Send a UTF-8 JSON object and one LF byte. R
 {"ok":true,"data":{"room":"local","id":"1","author":"local","name":"Mina","at":1800000000,"mine":true,"kind":"human","text":"Can we ship?","delivered":true}}
 ```
 
-An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable` and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
+An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable`, `invalid_invite`, `invite_needs_update`, `device_key_unavailable` (the room key is in the OS secret store but cannot be read; see [identity.md](identity.md)) and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
 
 ## Messages and rooms
 
@@ -51,19 +51,35 @@ Every request includes `op`. A question mark after a field below marks it option
 
 | Operation | Fields | Reply data |
 |---|---|---|
-| `status` | none | `{pid,name}`. Empty name means setup is needed for shared rooms. |
+| `status` | none | `{pid,name,app,protocol,update?,release?}`. Empty name means setup is needed for shared rooms. `update` is a teammate's newer build, see [Versions and updates](#versions-and-updates). `release: {current,latest}` appears only when a release install knows of a newer published tag. |
 | `profile` | `name?` | Read or set the display name; returns status. |
 | `stop` | none | `{stopping:true}`. The Rust client waits for socket retirement. |
 | `send` | `room?,text,target?` | Stored message. Only shared rooms allow a target member ID. |
 | `tail` | `room?,limit?` | Messages oldest first, default last 50. Use 1 to 100. |
 | `subscribe` | `room?` | Continuous events, described below. |
 | `rooms` | none | Shared room summaries. |
-| `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending}`; mine is the local device ID. |
+| `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending,compat?}`; mine is the local device ID. |
 | `invite` | `room?,name?` | `{room,link}`. Omit room to create a room. Treat the link as private. |
-| `join` | `link` | `{room,state}`; pending until the host approves. |
+| `join` | `link` | `{room,state}`; pending until the host approves. `invite_needs_update` means the link came from a newer Pigeon. |
 | `approve`, `decline`, `remove` | `room,member` | Host action: `{room,member,state}`. Use the member ID, not the display name. |
 
 Omitting the room for a message selects `local`, a private notebook outside all peer outboxes. Notes persist in SQLite, with a 32 KiB body limit. Shared room messages have a 4096-byte limit and fewer than 16 newlines. IDs and authors are opaque strings; times are Unix seconds. Never supply `kind`, `reply_to`, `author`, `local_name`, `mine` or `delivered`. A shared message can carry `target` or `reply_to`; absent values may be null. A pigeon answer references the question ID via `reply_to`. Delivery means local persistence in the notebook or host acceptance in a shared room, **not** that someone read the message.
+
+### Versions and updates
+
+Shared rooms speak a numbered room protocol (currently 2, QUIC ALPN `pigeon/team/2`). Every handshake carries the sender's protocol and Pigeon release, and new invite links carry the protocol too. When two builds can't talk, both sides say so instead of the room going quiet:
+
+- **Room summary (joiner):** `compat` is `"host_outdated"` when the host was confirmed to speak only the first protocol (`pigeon/team/1`), or `"update_required"` when the host answered that this build is too old. It is absent otherwise, including when the host is simply offline. `state` keeps its usual value, and the mark clears after the next successful sync.
+- **Room summary (host):** a member or pending row has `outdated:true` when that device last connected with a protocol this host no longer serves. The old device receives no roster or messages, only a connection close with a short reason. The mark clears when it reconnects on a current build. It is never sent to other members.
+- **`join`:** an invite from a newer Pigeon fails with `invite_needs_update` rather than `invalid_invite`.
+
+`status` is the input for an "update available" hint:
+
+```json
+{"pid":4271,"name":"Mina","app":"0.9.0","protocol":2,"update":{"app":"0.10.0","protocol":2,"seen":1800000000}}
+```
+
+`app` and `protocol` describe this build. `update` appears only when an authenticated room peer (a pinned host, or an approved or pending member of a room this device hosts) announced a newer release, compared by semver, or the same release with a newer protocol. `seen` is when it was recorded, in Unix seconds. Malformed or older strings are ignored. The value is persisted, so it survives a restart, and it disappears once this build catches up. It is a hint from peers, not a verified release: fetch and check the actual release before installing anything. The daemon makes no network call for it.
 
 ### Live events
 

@@ -28,8 +28,10 @@ explicitly. Reopen with `pigeon-desktop`, `pigeon tui` or, with Desktop installe
 `pigeon web` for a local browser window. Ctrl+C in the launching terminal stops
 the web server. Never forward its private browser URL as an invite.
 
-Close your clients, then run from the extracted **new** artifact to upgrade or
-from either artifact to uninstall:
+A copy installed from a published release updates itself with
+`pigeon update` (`pigeon update --check` only reports). For a CI artifact, close
+your clients, then run from the extracted **new** artifact to upgrade or from
+either artifact to uninstall:
 
 ```sh
 python3 install.py upgrade --from-dir .
