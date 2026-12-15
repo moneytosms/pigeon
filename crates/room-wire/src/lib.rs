@@ -393,6 +393,10 @@ pub struct Request {
     /// The sender's home relay index, so peers can reach it directly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay: Option<u8>,
+    /// A member asks the host to remove it. Absent on ordinary syncs, so the
+    /// encoding older hosts accept is unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leave: bool,
 }
 // One response per sync round trip; boxing the Open variant would only add
 // churn at every match site.
@@ -403,6 +407,8 @@ pub enum Response {
     Pending,
     Declined,
     Removed,
+    /// The host ended the room or its scheduled end passed. Final.
+    Ended,
     Rejected {
         id: String,
     },
@@ -418,6 +424,10 @@ pub enum Response {
         app: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         roster: Option<SignedRoster>,
+        /// Scheduled end in Unix seconds, set by the host. Absent when the
+        /// room lasts until the host ends it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ends: Option<u64>,
     },
     /// The joiner's protocol is older than this host serves. Carries no room
     /// data, only what the joiner needs to say "update Pigeon".
@@ -433,6 +443,7 @@ impl Response {
             members,
             events,
             roster,
+            ends,
             ..
         } = self
         else {
@@ -440,6 +451,7 @@ impl Response {
         };
         if roster.as_ref().is_some_and(|r| !r.verify(room, host))
             || !valid_name(name)
+            || ends.is_some_and(|t| t == 0 || t >= i64::MAX as u64)
             || members.len() > MAX_MEMBERS
             || events.len() > PAGE
             || !members.iter().any(|m| m.id == host && !m.guest)
@@ -652,5 +664,20 @@ mod tests {
         let mut s = base.to_string();
         s.pop();
         format!("{s},\"expires\":{raw}}}")
+    }
+    #[test]
+    fn lifetime_fields_keep_the_old_encoding() {
+        let old = r#"{"room":"r","name":"Ada","guest":false,"nonce":null,"after":3,"post":null}"#;
+        let req: Request = serde_json::from_str(old).unwrap();
+        assert!(!req.leave);
+        assert_eq!(serde_json::to_string(&req).unwrap(), old);
+        let open = r#"{"status":"open","name":"Team","members":[],"events":[],"accepted":null}"#;
+        let resp: Response = serde_json::from_str(open).unwrap();
+        assert!(matches!(resp, Response::Open { ends: None, .. }));
+        assert_eq!(serde_json::to_string(&resp).unwrap(), open);
+        assert_eq!(
+            serde_json::to_string(&Response::Ended).unwrap(),
+            r#"{"status":"ended"}"#
+        );
     }
 }

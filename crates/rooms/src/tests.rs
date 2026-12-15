@@ -297,6 +297,27 @@ fn room_of(h: &mut State, guest: &mut State) -> String {
     invite(h, guest, &room);
     room
 }
+fn rows(s: &State, table: &str, room: &str) -> u64 {
+    let column = if table == "rooms" { "id" } else { "room" };
+    s.db.query_row(
+        &format!("SELECT COUNT(*) FROM {table} WHERE {column}=?"),
+        [room],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+fn receipts(s: &State) -> u64 {
+    s.db.query_row("SELECT COUNT(*) FROM private_receipts", [], |r| r.get(0))
+        .unwrap()
+}
+fn timed_room(h: &mut State, a: &mut State, ends: &str) -> String {
+    let room = local(h, json!({"op":"invite","name":"Sprint","ends":ends}))["room"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    invite(h, a, &room);
+    room
+}
 
 #[test]
 fn an_older_joiner_is_told_to_update_and_both_sides_say_so() {
@@ -412,6 +433,7 @@ fn update_hint_tracks_only_newer_releases_from_real_peers() {
         protocol: Some(PROTOCOL),
         app: Some("50.0.0".into()),
         relay: None,
+        leave: false,
     };
     assert!(matches!(
         h.accept(&stranger.me, req),
@@ -552,6 +574,88 @@ fn unread_counts_follow_a_private_cursor_that_never_moves_back() {
         count(&mut a).0,
         json!(1),
         "each device keeps its own cursor"
+    );
+}
+
+#[test]
+fn lifetime_presets_rename_and_extend_reach_members() {
+    let (mut h, mut a) = (peer("Host"), peer("Ada"));
+    for bad in [json!("1h"), json!(3600), json!("")] {
+        assert!(
+            h.local(&json!({"op":"invite","ends":bad}), 0).is_err(),
+            "{bad}"
+        );
+    }
+    let open = local(&mut h, json!({"op":"invite"}))["room"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        local(&mut h, json!({"op":"members","room":open}))["ends"],
+        Value::Null
+    );
+    // A room created without an end can get one later, counted from now.
+    let clock = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    let before = clock();
+    let set = local(&mut h, json!({"op":"room_extend","room":open,"ends":"24h"}));
+    let set = set["ends"].as_u64().unwrap();
+    assert!(set >= before + 24 * 3600 && set <= clock() + 24 * 3600);
+    local(
+        &mut h,
+        json!({"op":"room_extend","room":open,"ends":"none"}),
+    );
+    assert_eq!(
+        local(&mut h, json!({"op":"members","room":open}))["ends"],
+        Value::Null
+    );
+    assert!(
+        h.local(&json!({"op":"invite","room":open,"ends":"24h"}), 0)
+            .is_err()
+    );
+
+    let room = timed_room(&mut h, &mut a, "24h");
+    let ends = local(&mut h, json!({"op":"members","room":room}))["ends"]
+        .as_u64()
+        .unwrap();
+    assert!(
+        ends > 23 * 3600 + super::db::tests_now() && ends <= 24 * 3600 + super::db::tests_now()
+    );
+    assert_eq!(
+        local(&mut a, json!({"op":"members","room":room}))["ends"],
+        ends
+    );
+
+    let renamed = local(
+        &mut h,
+        json!({"op":"room_rename","room":room,"name":"Release"}),
+    );
+    assert_eq!(renamed["name"], "Release");
+    assert!(
+        h.local(
+            &json!({"op":"room_rename","room":room,"name":"bad\u{202e}"}),
+            0
+        )
+        .is_err()
+    );
+    let extended = local(&mut h, json!({"op":"room_extend","room":room,"ends":"7d"}));
+    assert_eq!(extended["ends"], ends + 7 * 24 * 3600);
+    exchange(&mut h, &mut a, &room);
+    let seen = local(&mut a, json!({"op":"members","room":room}));
+    assert_eq!(seen["name"], "Release");
+    assert_eq!(seen["ends"], ends + 7 * 24 * 3600);
+    local(
+        &mut h,
+        json!({"op":"room_extend","room":room,"ends":"none"}),
+    );
+    exchange(&mut h, &mut a, &room);
+    assert_eq!(
+        local(&mut a, json!({"op":"members","room":room}))["ends"],
+        Value::Null
     );
 }
 
@@ -851,4 +955,257 @@ fn old_schema_invites_gain_a_deadline_and_legacy_links_still_work() {
     local(&mut late, json!({"op":"join","link":legacy.link()}));
     let req = late.sync_request(&room).unwrap();
     assert!(matches!(h.accept(&late.me, req), Ok(Response::Declined)));
+}
+
+#[test]
+fn only_the_host_can_rename_extend_or_end() {
+    let (mut h, mut a) = (peer("Host"), peer("Ada"));
+    let room = timed_room(&mut h, &mut a, "48h");
+    for op in [
+        json!({"op":"room_rename","room":room,"name":"Mine now"}),
+        json!({"op":"room_extend","room":room,"ends":"7d"}),
+        json!({"op":"room_end","room":room}),
+    ] {
+        assert!(a.local(&op, 0).is_err(), "{op}");
+    }
+    // The member's local copy changes nothing at the host either.
+    a.db.execute(
+        "UPDATE rooms SET name='Mine now',ends=NULL WHERE id=?",
+        [&room],
+    )
+    .unwrap();
+    exchange(&mut h, &mut a, &room);
+    let seen = local(&mut a, json!({"op":"members","room":room}));
+    assert_eq!(seen["name"], "Sprint");
+    assert!(seen["ends"].is_u64());
+    assert_eq!(
+        local(&mut h, json!({"op":"members","room":room}))["state"],
+        "open"
+    );
+    // A host cannot leave its own room; it ends it instead.
+    assert!(h.local(&json!({"op":"room_leave","room":room}), 0).is_err());
+}
+
+#[test]
+fn ending_is_final_and_purges_every_copy() {
+    let (mut h, mut a, mut b) = (peer("Host"), peer("Ada"), peer("Bo"));
+    let room = timed_room(&mut h, &mut a, "none");
+    invite(&mut h, &mut b, &room);
+    exchange(&mut h, &mut a, &room);
+    let q = local(
+        &mut a,
+        json!({"op":"send","room":room,"text":"tests?","target":b.me}),
+    );
+    exchange(&mut h, &mut a, &room);
+    exchange(&mut h, &mut b, &room);
+    local(
+        &mut b,
+        json!({"op":"send","room":room,"kind":"ask_status","text":"declined","reply_to":q["id"]}),
+    );
+    exchange(&mut h, &mut b, &room);
+    exchange(&mut h, &mut a, &room);
+    local(&mut h, json!({"op":"invite","room":room}));
+    assert!(receipts(&h) > 0 && receipts(&a) > 0);
+    let queued = local(&mut a, json!({"op":"send","room":room,"text":"late"}));
+    assert_eq!(queued["delivered"], false);
+
+    let ended = local(&mut h, json!({"op":"room_end","room":room}));
+    assert_eq!(ended["state"], "ended");
+    assert_eq!(ended["members"], json!([]));
+    for table in ["events", "members", "invites"] {
+        assert_eq!(rows(&h, table, &room), 0, "host {table}");
+    }
+    assert_eq!(receipts(&h), 0);
+    assert_eq!(rows(&h, "rooms", &room), 1);
+
+    // Queued traffic and plain syncs both get the final answer.
+    exchange(&mut h, &mut a, &room);
+    exchange(&mut h, &mut b, &room);
+    for m in [&mut a, &mut b] {
+        assert_eq!(local(m, json!({"op":"rooms"}))[0]["state"], "ended");
+        for table in ["events", "members", "invites"] {
+            assert_eq!(rows(m, table, &room), 0, "member {table}");
+        }
+        assert_eq!(receipts(m), 0);
+        assert!(m.sync_request(&room).is_err(), "member stops syncing");
+        assert!(m.remote_rooms().unwrap().is_empty());
+        assert!(
+            m.local(&json!({"op":"send","room":room,"text":"again"}), 0)
+                .is_err()
+        );
+    }
+    for op in [
+        json!({"op":"room_extend","room":room,"ends":"7d"}),
+        json!({"op":"room_rename","room":room,"name":"Back"}),
+        json!({"op":"room_end","room":room}),
+        json!({"op":"invite","room":room}),
+        json!({"op":"send","room":room,"text":"after end"}),
+    ] {
+        assert!(h.local(&op, 0).is_err(), "{op}");
+    }
+    // A pending invitee and a fresh invite redemption are refused too.
+    let mut c = peer("Cy");
+    c.db.execute(
+        "INSERT INTO rooms(id,name,host,relay,state,nonce,seen) VALUES(?,'Joining…',?,0,'pending',?,1)",
+        params![room, h.me, "ab".repeat(32)],
+    )
+    .unwrap();
+    exchange(&mut h, &mut c, &room);
+    assert_eq!(local(&mut c, json!({"op":"rooms"}))[0]["state"], "ended");
+    assert_eq!(rows(&h, "members", &room), 0);
+}
+
+#[test]
+fn expiry_is_enforced_by_the_host_clock() {
+    let (mut h, mut a) = (peer("Host"), peer("Ada"));
+    let room = timed_room(&mut h, &mut a, "24h");
+    local(&mut h, json!({"op":"send","room":room,"text":"before"}));
+    exchange(&mut h, &mut a, &room);
+    // A member with no end time (or a slow clock) still gets refused.
+    a.db.execute("UPDATE rooms SET ends=NULL WHERE id=?", [&room])
+        .unwrap();
+    let late = local(&mut a, json!({"op":"send","room":room,"text":"after end"}));
+    h.db.execute("UPDATE rooms SET ends=1 WHERE id=?", [&room])
+        .unwrap();
+    let req = a.sync_request(&room).unwrap();
+    assert_eq!(
+        req.post.as_ref().unwrap().message.id,
+        late["id"].as_str().unwrap()
+    );
+    assert!(matches!(h.accept(&a.me, req.clone()), Ok(Response::Ended)));
+    assert!(!tail(&mut h, &room).to_string().contains("after end"));
+    assert_eq!(rows(&h, "events", &room), 0);
+    assert_eq!(local(&mut h, json!({"op":"rooms"}))[0]["state"], "ended");
+    assert!(
+        h.local(&json!({"op":"room_extend","room":room,"ends":"7d"}), 0)
+            .is_err()
+    );
+    a.sync_apply(&h.me, &req, Response::Ended).unwrap();
+    assert_eq!(rows(&a, "events", &room), 0);
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "ended");
+}
+
+#[test]
+fn members_stop_at_the_end_and_purge_after_grace() {
+    let (mut h, mut a) = (peer("Host"), peer("Ada"));
+    let room = timed_room(&mut h, &mut a, "24h");
+    local(&mut h, json!({"op":"send","room":room,"text":"hello"}));
+    exchange(&mut h, &mut a, &room);
+    let t = super::db::tests_now();
+    // Past the end by the member's clock: no new posts, data kept briefly in
+    // case the host extended it just in time.
+    a.db.execute("UPDATE rooms SET ends=? WHERE id=?", params![t - 10, room])
+        .unwrap();
+    assert!(
+        a.local(&json!({"op":"send","room":room,"text":"late"}), 0)
+            .is_err()
+    );
+    assert_eq!(rows(&a, "events", &room), 1);
+    exchange(&mut h, &mut a, &room);
+    assert!(local(&mut a, json!({"op":"members","room":room}))["ends"].as_u64() > Some(t));
+    a.db.execute(
+        "UPDATE rooms SET ends=? WHERE id=?",
+        params![t - 3600, room],
+    )
+    .unwrap();
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "ended");
+    assert_eq!(rows(&a, "events", &room), 0);
+    assert_eq!(rows(&a, "members", &room), 0);
+}
+
+#[test]
+fn leaving_tells_the_host_and_deletes_local_data() {
+    let (mut h, mut a, mut b) = (peer("Host"), peer("Ada"), peer("Bo"));
+    let room = timed_room(&mut h, &mut a, "none");
+    invite(&mut h, &mut b, &room);
+    local(&mut h, json!({"op":"send","room":room,"text":"hello"}));
+    local(&mut a, json!({"op":"send","room":room,"text":"unsent"}));
+    exchange(&mut h, &mut b, &room);
+    assert!(rows(&a, "events", &room) > 0);
+
+    let left = local(&mut a, json!({"op":"room_leave","room":room}));
+    assert_eq!(left["state"], "leaving");
+    for table in ["events", "members", "invites"] {
+        assert_eq!(rows(&a, table, &room), 0, "{table}");
+    }
+    assert!(a.local(&json!({"op":"room_leave","room":room}), 0).is_err());
+    let req = a.sync_request(&room).unwrap();
+    assert!(req.leave && req.post.is_none());
+    assert_eq!(a.remote_rooms().unwrap().len(), 1);
+    // A leave notice cannot carry a post or come from someone else.
+    let mut smuggled = req.clone();
+    smuggled.post = Message {
+        room: room.clone(),
+        id: "cd".repeat(16),
+        author: a.me.clone(),
+        name: a.name.clone(),
+        text: "parting shot".into(),
+        at: 1,
+        kind: "human".into(),
+        target: None,
+        reply_to: None,
+    }
+    .sign(&a.key);
+    assert!(smuggled.post.is_some());
+    assert!(matches!(h.accept(&a.me, smuggled), Ok(Response::Declined)));
+    let stranger = peer("Stranger");
+    assert!(matches!(
+        h.accept(&stranger.me, req.clone()),
+        Ok(Response::Declined)
+    ));
+
+    exchange(&mut h, &mut a, &room);
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "left");
+    assert!(a.sync_request(&room).is_err());
+    let roster = local(&mut h, json!({"op":"members","room":room}));
+    assert!(!roster.to_string().contains(&a.me));
+    // A later sync from the departed device is refused.
+    a.db.execute("UPDATE rooms SET state='open' WHERE id=?", [&room])
+        .unwrap();
+    exchange(&mut h, &mut a, &room);
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "removed");
+    exchange(&mut h, &mut b, &room);
+    assert_eq!(tail(&mut b, &room).as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn leaving_without_reaching_the_host_finishes_locally() {
+    let (mut h, mut a) = (peer("Host"), peer("Ada"));
+    let room = timed_room(&mut h, &mut a, "none");
+    local(&mut a, json!({"op":"room_leave","room":room}));
+    a.db.execute("UPDATE rooms SET seen=1 WHERE id=?", [&room])
+        .unwrap();
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "left");
+    assert!(a.remote_rooms().unwrap().is_empty());
+    // A removed member can still drop what it kept.
+    let mut b = peer("Bo");
+    invite(&mut h, &mut b, &room);
+    local(&mut h, json!({"op":"send","room":room,"text":"kept"}));
+    exchange(&mut h, &mut b, &room);
+    local(&mut h, json!({"op":"remove","room":room,"member":b.me}));
+    exchange(&mut h, &mut b, &room);
+    assert_eq!(rows(&b, "events", &room), 1);
+    assert_eq!(
+        local(&mut b, json!({"op":"room_leave","room":room}))["state"],
+        "left"
+    );
+    assert_eq!(rows(&b, "events", &room), 0);
+}
+
+#[test]
+fn old_room_database_gains_lifetime_column() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,host TEXT NOT NULL,relay INTEGER NOT NULL,state TEXT NOT NULL,nonce TEXT,cursor INTEGER NOT NULL DEFAULT 0,seen INTEGER NOT NULL DEFAULT 0);
+         INSERT INTO rooms VALUES('0123456789abcdef0123456789abcdef','Old','00',0,'open',NULL,0,0);",
+    )
+    .unwrap();
+    let mut s = State::initialize(db, "Ada").unwrap();
+    let rooms = local(&mut s, json!({"op":"rooms"}));
+    assert_eq!(rooms[0]["name"], "Old");
+    assert_eq!(rooms[0]["ends"], Value::Null);
+    // Opening again is idempotent.
+    let db = std::mem::replace(&mut s.db, Connection::open_in_memory().unwrap());
+    let mut s = State::initialize(db, "Ada").unwrap();
+    assert_eq!(local(&mut s, json!({"op":"rooms"}))[0]["state"], "offline");
 }

@@ -133,7 +133,7 @@ impl Guest {
                 }
                 self.pending = None;
             }
-            Response::Declined | Response::Removed => {
+            Response::Declined | Response::Removed | Response::Ended => {
                 self.open = false;
                 self.pending = None;
                 self.conn = None;
@@ -223,6 +223,7 @@ impl Guest {
             protocol: Some(PROTOCOL),
             app: Some(APP_VERSION.into()),
             relay: None,
+            leave: false,
         };
         let packet = serde_json::to_vec(&request).map_err(|_| ())?;
         if packet.len() > MAX_REQUEST {

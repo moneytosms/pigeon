@@ -19,6 +19,7 @@ fn approved_browser_can_ask_but_never_host_a_pigeon() {
         protocol: Some(PROTOCOL),
         app: Some(APP_VERSION.into()),
         relay: None,
+        leave: false,
     };
     assert!(matches!(
         host.accept(&browser.me, req.clone()),

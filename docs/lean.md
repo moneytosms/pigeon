@@ -96,6 +96,13 @@ An invite works once and expires after 24 hours unless `--expires` sets
 another lifetime from 5 minutes to 7 days. Creating a new invite for a room
 replaces the previous one. The host declines an expired invite like a wrong
 one; `join` refuses a clearly stale link with `invite_expired`.
+A room lasts until its host ends it. To give it an end time, create it with
+`invite --name Sprint --ends 24h` (or `48h`, `7d`). The host can then run
+`extend --room "$ROOM" --ends 24h` before it passes, `rename --room "$ROOM"
+"New name"`, or `end --room "$ROOM" --confirm "$ROOM"`. A member runs
+`leave --room "$ROOM" --confirm "$ROOM"`. Ending, expiry and leaving delete
+that room's messages from each device that hears about it; the room stays
+listed as `ended` or `left`.
 
 ```sh
 pigeon --json providers

@@ -10,11 +10,36 @@ fn random<const N: usize>() -> Fallible<[u8; N]> {
     getrandom::fill(&mut bytes).map_err(|_| "entropy")?;
     Ok(bytes)
 }
+#[cfg(test)]
+pub(crate) fn tests_now() -> u64 {
+    now()
+}
 pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+/// Members keep a room this long past its scheduled end, by their own clock,
+/// so that a host extension made just before the end can still arrive. The
+/// host enforces the end itself with no grace.
+const GRACE: u64 = 300;
+/// How long a leaving member keeps trying to tell the host.
+const LEAVE_WAIT: u64 = 60;
+/// Room lifetime presets. Absent or "none" means the room lasts until the
+/// host ends it.
+fn lifetime(value: &Value) -> Fallible<Option<u64>> {
+    match value {
+        Value::Null => Ok(None),
+        Value::String(s) => match s.as_str() {
+            "none" => Ok(None),
+            "24h" => Ok(Some(24 * 3600)),
+            "48h" => Ok(Some(48 * 3600)),
+            "7d" => Ok(Some(7 * 24 * 3600)),
+            _ => Err("invalid lifetime".into()),
+        },
+        _ => Err("invalid lifetime".into()),
+    }
 }
 fn wire_value(s: &Signed, id: &str, delivered: bool) -> Fallible<Value> {
     let mut msg = serde_json::to_value(&s.message)?;
@@ -137,6 +162,7 @@ impl State {
         CREATE TABLE IF NOT EXISTS reads(room TEXT PRIMARY KEY,seq INTEGER NOT NULL);
         ")?;
         Self::migrate(&mut db)?;
+        Self::migrate_lifetime(&db)?;
         if had_rooms && !had_reads {
             db.execute(
                 "INSERT OR IGNORE INTO reads(room,seq) SELECT id,COALESCE((SELECT MAX(seq) FROM events WHERE room=rooms.id),0) FROM rooms",
@@ -238,19 +264,90 @@ impl State {
         Ok(())
     }
 
+    /// Databases created before room lifetimes have no `ends` column.
+    /// NULL means no scheduled end.
+    fn migrate_lifetime(db: &Connection) -> Fallible<()> {
+        let present: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('rooms') WHERE name='ends')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !present {
+            db.execute_batch("ALTER TABLE rooms ADD COLUMN ends INTEGER")?;
+        }
+        Ok(())
+    }
+    /// Delete a room's messages, receipts, roster and invites. Only the
+    /// `rooms` row stays, as a tombstone with its ID, host, name and the
+    /// given state, so `rooms` can say what happened to it.
+    fn purge(db: &Connection, room: &str, state: &str) -> Fallible<()> {
+        db.execute(
+            "DELETE FROM private_receipts WHERE seq IN (SELECT seq FROM events WHERE room=?)",
+            [room],
+        )?;
+        db.execute("DELETE FROM events WHERE room=?", [room])?;
+        db.execute("DELETE FROM members WHERE room=?", [room])?;
+        db.execute("DELETE FROM invites WHERE room=?", [room])?;
+        // Direct delivery, read cursors and version notes go with the room.
+        for table in ["rosters", "seats", "peer_acks", "compat", "reads"] {
+            db.execute(&format!("DELETE FROM {table} WHERE room=?"), [room])?;
+        }
+        db.execute(
+            "UPDATE rooms SET state=?,nonce=NULL,cursor=0 WHERE id=?",
+            params![state, room],
+        )?;
+        Ok(())
+    }
+    /// End every room whose scheduled end has passed and give up on leave
+    /// notices the host never answered.
+    pub fn expire(&mut self) -> Fallible<()> {
+        let t = now();
+        let tx = self.db.transaction()?;
+        let due = {
+            let mut st = tx.prepare(
+                "SELECT id FROM rooms WHERE state IN ('open','pending') AND ends IS NOT NULL
+                 AND ends <= ? - CASE WHEN host=? THEN 0 ELSE ? END",
+            )?;
+            let rows = st.query_map(params![t, self.me, GRACE], |r| r.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for room in due {
+            Self::purge(&tx, &room, "ended")?;
+        }
+        tx.execute(
+            "UPDATE rooms SET state='left' WHERE state='leaving' AND seen <= ?",
+            [t.saturating_sub(LEAVE_WAIT)],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
     pub fn remote_rooms(&self) -> Fallible<Vec<(String, String, u8)>> {
         let mut st = self.db.prepare(
-            "SELECT id,host,relay FROM rooms WHERE host!=? AND state IN ('pending','open')",
+            "SELECT id,host,relay FROM rooms WHERE host!=? AND state IN ('pending','open','leaving')",
         )?;
         let rows = st.query_map([&self.me], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
     pub fn sync_request(&self, room: &str) -> Fallible<Request> {
-        let (nonce, after): (Option<String>, u64) = self.db.query_row(
-            "SELECT nonce,cursor FROM rooms WHERE id=? AND state IN ('pending','open')",
+        let (nonce, after, state): (Option<String>, u64, String) = self.db.query_row(
+            "SELECT nonce,cursor,state FROM rooms WHERE id=? AND state IN ('pending','open','leaving')",
             [room],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
+        if state == "leaving" {
+            return Ok(Request {
+                room: room.into(),
+                name: self.name.clone(),
+                guest: false,
+                nonce: None,
+                after: 0,
+                post: None,
+                protocol: Some(PROTOCOL),
+                app: Some(APP_VERSION.into()),
+                relay: Some(self.relay),
+                leave: true,
+            });
+        }
         let raw: Option<String> = self
             .db
             .query_row(
@@ -274,12 +371,21 @@ impl State {
             protocol: Some(PROTOCOL),
             app: Some(APP_VERSION.into()),
             relay: Some(self.relay),
+            leave: false,
         })
     }
     pub fn sync_apply(&mut self, host: &str, req: &Request, reply: Response) -> Fallible<()> {
         let room = &req.room;
         if !reply.verify(room, host, &self.me, req.after) {
             return Err("invalid host response".into());
+        }
+        if req.leave {
+            // Any answer from the pinned host means it has seen the notice.
+            self.db.execute(
+                "UPDATE rooms SET state='left' WHERE id=? AND host=? AND state='leaving'",
+                params![room, host],
+            )?;
+            return Ok(());
         }
         let tx = self.db.transaction()?;
         let updated=tx.execute("UPDATE rooms SET seen=? WHERE id=? AND host=? AND cursor=? AND state IN ('open','pending')",params![now(),room,host,req.after])?;
@@ -307,6 +413,13 @@ impl State {
         match reply {
             Response::UpdateRequired { .. } => unreachable!("handled above"),
             Response::Pending => {}
+            Response::Ended => {
+                Self::purge(&tx, room, "ended")?;
+                tx.execute(
+                    "UPDATE rooms SET ends=?1 WHERE id=?2 AND (ends IS NULL OR ends>?1)",
+                    params![now(), room],
+                )?;
+            }
             Response::Rejected { id } => {
                 if req.post.as_ref().is_none_or(|p| p.message.id != id) {
                     return Err("unexpected refusal".into());
@@ -334,11 +447,12 @@ impl State {
                 protocol,
                 app,
                 roster,
+                ends,
             } => {
                 newest = Self::saw(&tx, &self.newest, app.as_deref(), protocol)?;
                 tx.execute(
-                    "UPDATE rooms SET state='open',name=?,nonce=NULL WHERE id=?",
-                    params![name, room],
+                    "UPDATE rooms SET state='open',name=?,ends=?,nonce=NULL WHERE id=?",
+                    params![name, ends, room],
                 )?;
                 tx.execute("DELETE FROM members WHERE room=?", [room])?;
                 for m in members {
@@ -483,6 +597,9 @@ impl State {
         {
             return Ok(Response::Declined);
         }
+        // The host enforces the end by its own clock, whatever a member's
+        // clock or copy of the end time says.
+        self.expire()?;
         let member = self
             .db
             .query_row(
@@ -511,15 +628,18 @@ impl State {
             }
         }
         let tx = self.db.transaction()?;
-        let meta: Option<String> = tx
+        let meta: Option<(String, String, Option<u64>)> = tx
             .query_row(
-                "SELECT name FROM rooms WHERE id=? AND host=? AND state='open'",
+                "SELECT name,state,ends FROM rooms WHERE id=? AND host=?",
                 params![room, self.me],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let Some(name) = meta else {
-            return Ok(Response::Declined);
+        let (name, ends) = match meta {
+            Some((_, state, _)) if state == "ended" => return Ok(Response::Ended),
+            Some((_, _, Some(ends))) if ends <= now() => return Ok(Response::Ended),
+            Some((name, state, ends)) if state == "open" => (name, ends),
+            _ => return Ok(Response::Declined),
         };
         let existing = tx
             .query_row(
@@ -534,6 +654,17 @@ impl State {
                 },
             )
             .optional()?;
+        if r.leave {
+            if r.post.is_some() || existing.as_ref().is_none_or(|(_, _, g)| *g != r.guest) {
+                return Ok(Response::Declined);
+            }
+            tx.execute(
+                "UPDATE members SET state='removed' WHERE room=? AND device=? AND state IN ('open','pending')",
+                params![room, peer],
+            )?;
+            tx.commit()?;
+            return Ok(Response::Removed);
+        }
         let Some((state, first, guest)) = existing else {
             let Some(token) = r.nonce.as_ref().filter(|s| valid_id(s, 64)) else {
                 return Ok(Response::Declined);
@@ -637,6 +768,7 @@ impl State {
             protocol: Some(PROTOCOL),
             app: Some(APP_VERSION.into()),
             roster,
+            ends,
         })
     }
     /// The host signs the current native membership with a fresh lease. The
@@ -968,11 +1100,12 @@ impl State {
         })
     }
     fn summary(&self, room: &str) -> Fallible<Value> {
-        let (name, host, mut state, seen): (String, String, String, u64) = self.db.query_row(
-            "SELECT name,host,state,seen FROM rooms WHERE id=?",
-            [room],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )?;
+        let (name, host, mut state, seen, ends): (String, String, String, u64, Option<u64>) =
+            self.db.query_row(
+                "SELECT name,host,state,seen,ends FROM rooms WHERE id=?",
+                [room],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )?;
         let owner = host == self.me;
         if !owner
             && matches!(state.as_str(), "open" | "pending")
@@ -1012,7 +1145,7 @@ impl State {
             }
         }
         let (unread, mentions, first_unread) = self.unread(room)?;
-        let mut summary = json!({"id":room,"name":name,"owner":owner,"state":state,"direct":direct,"mine":self.me,"members":members,"pending":pending,
+        let mut summary = json!({"id":room,"name":name,"owner":owner,"state":state,"ends":ends,"direct":direct,"mine":self.me,"members":members,"pending":pending,
             "unread":unread,"mentions":mentions,"first_unread":first_unread});
         if let Some(problem) = problems.get(&host).filter(|_| !owner) {
             summary["compat"] = json!(problem);
@@ -1047,6 +1180,7 @@ impl State {
     pub fn local(&mut self, req: &Value, relay: u8) -> Fallible<Value> {
         let op = req["op"].as_str().ok_or("operation")?;
         let room = req["room"].as_str().unwrap_or("local");
+        self.expire()?;
         if let Some(name) = req["local_name"].as_str().filter(|s| valid_name(s))
             && name != self.name
         {
@@ -1107,9 +1241,10 @@ impl State {
                     if !valid_name(name) {
                         return Err("invalid room name".into());
                     }
+                    let ends = lifetime(&req["ends"])?.map(|d| now() + d);
                     tx.execute(
-                        "INSERT INTO rooms(id,name,host,relay,state) VALUES(?,?,?,?,'open')",
-                        params![id, name, self.me, relay],
+                        "INSERT INTO rooms(id,name,host,relay,state,ends) VALUES(?,?,?,?,'open',?)",
+                        params![id, name, self.me, relay, ends],
                     )?;
                     tx.execute(
                         "INSERT INTO members VALUES(?,?,?,0,?,'open',0)",
@@ -1117,8 +1252,12 @@ impl State {
                     )?;
                     id
                 } else {
+                    // An existing room changes its end only through room_extend.
+                    if !req["ends"].is_null() {
+                        return Err("lifetime is set at creation".into());
+                    }
                     tx.query_row(
-                        "SELECT 1 FROM rooms WHERE id=? AND host=?",
+                        "SELECT 1 FROM rooms WHERE id=? AND host=? AND state='open'",
                         params![room, self.me],
                         |_| Ok(()),
                     )?;
@@ -1179,8 +1318,8 @@ impl State {
             "send" => {
                 let tx = self.db.transaction()?;
                 let host: String = tx.query_row(
-                    "SELECT host FROM rooms WHERE id=? AND state='open'",
-                    [room],
+                    "SELECT host FROM rooms WHERE id=? AND state='open' AND (ends IS NULL OR ends>?)",
+                    params![room, now()],
                     |r| r.get(0),
                 )?;
                 let delivered = host == self.me;
@@ -1220,6 +1359,72 @@ impl State {
                 Self::insert(&tx, &signed, delivered)?;
                 tx.commit()?;
                 wire_value(&signed, &self.me, delivered)
+            }
+            "room_rename" => {
+                let name = req["name"]
+                    .as_str()
+                    .filter(|n| valid_name(n))
+                    .ok_or("invalid room name")?;
+                let changed = self.db.execute(
+                    "UPDATE rooms SET name=? WHERE id=? AND host=? AND state='open'",
+                    params![name, room, self.me],
+                )?;
+                if changed != 1 {
+                    return Err("not host".into());
+                }
+                self.summary(room)
+            }
+            "room_extend" => {
+                // Expired rooms were already ended by expire() above, so an
+                // extension can only apply before the end passes.
+                let by = lifetime(&req["ends"])?;
+                if req["ends"].is_null() {
+                    return Err("lifetime required".into());
+                }
+                let current: Option<u64> = self.db.query_row(
+                    "SELECT ends FROM rooms WHERE id=? AND host=? AND state='open'",
+                    params![room, self.me],
+                    |r| r.get(0),
+                )?;
+                // A room with no end gets one counted from now; otherwise the
+                // preset extends the current end.
+                let ends = by.map(|d| current.unwrap_or_else(now).saturating_add(d));
+                self.db.execute(
+                    "UPDATE rooms SET ends=? WHERE id=? AND host=? AND state='open' AND ends IS ?",
+                    params![ends, room, self.me, current],
+                )?;
+                self.summary(room)
+            }
+            "room_end" => {
+                let tx = self.db.transaction()?;
+                tx.query_row(
+                    "SELECT 1 FROM rooms WHERE id=? AND host=? AND state='open'",
+                    params![room, self.me],
+                    |_| Ok(()),
+                )?;
+                Self::purge(&tx, room, "ended")?;
+                tx.execute("UPDATE rooms SET ends=? WHERE id=?", params![now(), room])?;
+                tx.commit()?;
+                self.summary(room)
+            }
+            "room_leave" => {
+                let tx = self.db.transaction()?;
+                let state: String = tx.query_row(
+                    "SELECT state FROM rooms WHERE id=? AND host!=?",
+                    params![room, self.me],
+                    |r| r.get(0),
+                )?;
+                // An admitted or waiting member tells the host. A room that
+                // already refused or removed us only drops what it kept.
+                let next = match state.as_str() {
+                    "open" | "pending" => "leaving",
+                    "declined" | "removed" => "left",
+                    _ => return Err("not a member".into()),
+                };
+                Self::purge(&tx, room, next)?;
+                tx.execute("UPDATE rooms SET seen=? WHERE id=?", params![now(), room])?;
+                tx.commit()?;
+                self.summary(room)
             }
             // Owner daemon lookup only. This operation is not exposed over IPC.
             "targeted_asks" => {

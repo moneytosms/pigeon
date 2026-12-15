@@ -324,6 +324,7 @@ fn guests_get_no_roster_and_conflicting_rosters_fail_closed() {
         protocol: Some(PROTOCOL),
         app: Some(APP_VERSION.into()),
         relay: None,
+        leave: false,
     };
     h.accept(&browser.me, req.clone()).unwrap();
     local(

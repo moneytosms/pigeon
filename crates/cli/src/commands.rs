@@ -31,6 +31,11 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   invite [--room ID] [--name NAME] [--expires 30m|2h|24h|7d]
                                      Create a room or another one-use link;
                                      it expires after 24h unless set (5m to 7d)
+         [--ends 24h|48h|7d|none]    New rooms only; default none (host ends it)
+  rename --room ID NAME              Host: rename the room for everyone
+  extend --room ID --ends 24h|48h|7d|none   Host: push back a scheduled end
+  end --room ID --confirm ID         Host: end the room now; final, deletes it
+  leave --room ID --confirm ID       Leave a room and delete your copy
   join LINK                          Request access; wait for host approval
   approve | decline | remove --room ID MEMBER_ID
   send --room ID --target MEMBER_ID QUESTION
@@ -215,7 +220,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
             "--follow" | "-f" if !follow => follow = true,
             "--check" if !check => check = true,
             "--limit" | "--provider" | "--project" | "--request-id" | "--session-id" | "--room"
-            | "--name" | "--target" | "--expires" => {
+            | "--name" | "--target" | "--expires" | "--ends" | "--confirm" => {
                 let key = arg[2..].replace('-', "_");
                 let value = iter
                     .next()
@@ -286,6 +291,10 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         ["cancel", id] => json!({"op":"cancel","request_id":id}),
         ["join", link] => json!({"op":"join","link":link}),
         [op @ ("approve" | "decline" | "remove"), member] => json!({"op":op,"member":member}),
+        ["rename", name] => json!({"op":"room_rename","name":name}),
+        ["extend"] => json!({"op":"room_extend"}),
+        ["end"] => json!({"op":"room_end"}),
+        ["leave"] => json!({"op":"room_leave"}),
         ["bind"] => json!({"op":"ask_binding"}),
         ["settings"] => json!({"op":"ask_settings"}),
         ["inbox"] => json!({"op":"ask_inbox"}),
@@ -316,7 +325,10 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
     let (required, allowed): (&[&str], &[&str]) = match op.as_str() {
         "send" => (&[], &["room", "target"]),
         "tail" | "search" => (&[], &["room", "limit"]),
-        "invite" => (&[], &["room", "name", "expires"]),
+        "invite" => (&[], &["room", "name", "expires", "ends"]),
+        "room_rename" => (&["room"], &[]),
+        "room_extend" => (&["room", "ends"], &[]),
+        "room_end" | "room_leave" => (&["room", "confirm"], &[]),
         "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" | "read"
         | "ask_clear" => (&["room"], &[]),
         "ask_inbox" | "ask_log" | "ask_pause" => (&[], &["room"]),
@@ -350,6 +362,20 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
     }
     if opts.contains_key("target") && !opts.contains_key("room") {
         return Err("--target requires --room");
+    }
+    if opts.contains_key("ends") && opts.contains_key("room") && op == "invite" {
+        return Err("--ends applies to a new room; use extend for an existing one");
+    }
+    if let Some(ends) = opts.get("ends")
+        && !matches!(ends.as_str(), Some("24h" | "48h" | "7d" | "none"))
+    {
+        return Err("expected --ends 24h, 48h, 7d or none");
+    }
+    // Ending or leaving deletes this device's copy, so repeat the room ID.
+    if let Some(confirm) = opts.remove("confirm")
+        && opts.get("room") != Some(&confirm)
+    {
+        return Err("--confirm must repeat the room ID; nothing changed");
     }
     if let Some(path) = opts.get_mut("project") {
         let canonical = std::fs::canonicalize(path.as_str().ok_or("invalid project")?)
@@ -674,6 +700,42 @@ mod tests {
         assert!(req(&["daemon", "autostart", "yes"]).is_err());
         assert!(req(&["daemon", "autostart", "on", "--room", "x"]).is_err());
         assert!(req(&["settings"]).is_err());
+        assert_eq!(
+            req(&["invite", "--name", "Sprint", "--ends", "48h"]),
+            Ok(Action::Request(
+                json!({"op":"invite","name":"Sprint","ends":"48h"}),
+                false
+            ))
+        );
+        assert!(req(&["invite", "--ends", "1h"]).is_err());
+        assert!(req(&["invite", "--room", "abc", "--ends", "24h"]).is_err());
+        assert_eq!(
+            req(&["extend", "--room", "abc", "--ends", "7d"]),
+            Ok(Action::Request(
+                json!({"op":"room_extend","room":"abc","ends":"7d"}),
+                false
+            ))
+        );
+        assert!(req(&["extend", "--room", "abc"]).is_err());
+        assert_eq!(
+            req(&["rename", "--room", "abc", "Release"]),
+            Ok(Action::Request(
+                json!({"op":"room_rename","room":"abc","name":"Release"}),
+                false
+            ))
+        );
+        for op in ["end", "leave"] {
+            assert!(req(&[op, "--room", "abc"]).is_err());
+            assert!(req(&[op, "--room", "abc", "--confirm", "abd"]).is_err());
+            assert_eq!(
+                req(&[op, "--room", "abc", "--confirm", "abc"]),
+                Ok(Action::Request(
+                    json!({"op":format!("room_{op}"),"room":"abc"}),
+                    false
+                ))
+            );
+        }
+        assert!(req(&["send", "--confirm", "x", "hi"]).is_err());
         assert_eq!(
             req(&["settings", "--room", "abc"]),
             Ok(Action::Request(
