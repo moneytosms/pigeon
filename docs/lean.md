@@ -171,6 +171,38 @@ pigeon board check Today 1 done
 pigeon --json board
 ```
 
+Your roadmap board, private to you:
+
+```sh
+pigeon board add milestone you/app "Milestone 1"     # also: label, repo, project, file, list
+pigeon board                                         # progress; or kanban, lanes, activity
+pigeon board add list Today
+pigeon board item Today "Write the release notes"
+pigeon board check Today 1 done
+pigeon board metrics                                 # per-lane metrics with an estimated finish range
+pigeon board metrics Today percent,finish,blocked    # pick what a lane shows
+pigeon board guess Today "before the March demo"     # your own guess, shown apart from the estimate
+pigeon board agent describe "what to do next and what is stuck"
+pigeon board agent run                               # your agent designs the board once
+pigeon board agent on claude --every 60              # shows the run count; add --yes to turn on
+pigeon board agent off
+pigeon board team ROOM                               # what you share with a room, and what teammates share
+pigeon board team ROOM share counts --goals Today    # nothing is shared until you pick goals
+pigeon board team ROOM share items --summary ask     # open item titles too; agent notes wait for you
+pigeon board team ROOM approve
+pigeon --json board
+```
+
+Your usage, from the Claude Code and Codex logs on this machine (off until you turn it on; costs are estimates at API prices):
+
+```sh
+pigeon usage on
+pigeon usage                                         # today, 7 days, 5-hour block, limits, alerts
+pigeon usage alert 90                                # warn at 90% of a limit window
+pigeon usage otel on                                 # prints the env that sends Claude Code's metrics here
+pigeon --json usage
+```
+
 For your **own** provider, not a room participant:
 
 ```sh

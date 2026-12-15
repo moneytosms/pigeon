@@ -60,7 +60,8 @@ Your own agents (private)
   cancel REQUEST_ID              Cancel an ask or query you named with --request-id
 
 Roadmap board (private to you)
-  board [progress | kanban | lanes | activity]   See pigeon board --help
+  board [progress | kanban | lanes | activity | metrics]   See pigeon board --help
+  usage [on | off | otel on | off]               Tokens, cost estimate, limits
 
 Network
   relay [list] | relay add | remove HTTPS_URL | relay clear | relay only on | off
@@ -337,9 +338,15 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "board",
-        "pigeon board [progress | kanban | lanes | activity]",
+        "pigeon board [progress | kanban | lanes | activity | metrics]",
         "Show your private roadmap board: goals from GitHub milestones, labels, repos or projects, Markdown checklists and lists kept in Pigeon. Nothing is sent to a room. Run pigeon board --help for adding and changing goals.",
         "pigeon board kanban",
+    ),
+    cmd(
+        "usage",
+        "pigeon usage [on | off | otel on | off]",
+        "Show token use, an estimated cost and limits for your local agents. Read from their own local logs; nothing is sent to a room. Run pigeon usage --help for limits and OpenTelemetry export.",
+        "pigeon usage",
     ),
     cmd(
         "help",

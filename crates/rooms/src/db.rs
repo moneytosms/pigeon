@@ -188,6 +188,8 @@ impl State {
             AND json_extract(packet,'$.message.kind')='human'
             AND json_extract(packet,'$.message.target') IS NOT NULL;
         CREATE TABLE IF NOT EXISTS reads(room TEXT PRIMARY KEY,seq INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS boards(room TEXT NOT NULL,author TEXT NOT NULL,seq INTEGER NOT NULL,packet TEXT NOT NULL,PRIMARY KEY(room,author));
+        CREATE TABLE IF NOT EXISTS board_out(room TEXT PRIMARY KEY,packet TEXT NOT NULL);
         ",
         )?;
         Self::migrate(&mut db)?;
@@ -201,6 +203,16 @@ impl State {
         )?;
         if !has_relays {
             db.execute_batch("ALTER TABLE rooms ADD COLUMN relays TEXT")?;
+        }
+        // Added with team boards: the room protocol the pinned host last
+        // announced. Boards go only to a host on BOARD_PROTOCOL or later.
+        let has_host_protocol: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('rooms') WHERE name='host_protocol')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_host_protocol {
+            db.execute_batch("ALTER TABLE rooms ADD COLUMN host_protocol INTEGER")?;
         }
         if had_rooms && !had_reads {
             db.execute(
@@ -345,7 +357,15 @@ impl State {
         db.execute("DELETE FROM members WHERE room=?", [room])?;
         db.execute("DELETE FROM invite_tokens WHERE room=?", [room])?;
         // Direct delivery, read cursors and version notes go with the room.
-        for table in ["rosters", "seats", "peer_acks", "compat", "reads"] {
+        for table in [
+            "rosters",
+            "seats",
+            "peer_acks",
+            "compat",
+            "reads",
+            "boards",
+            "board_out",
+        ] {
             db.execute(&format!("DELETE FROM {table} WHERE room=?"), [room])?;
         }
         db.execute(
@@ -560,6 +580,8 @@ impl State {
                 relay: Some(self.relay),
                 leave: true,
                 channels: None,
+                board: None,
+                boards: None,
             });
         }
         let raw: Option<String> = self
@@ -576,6 +598,10 @@ impl State {
         let post: Option<Signed> = raw.map(|raw| serde_json::from_str(&raw)).transpose()?;
         let name = post.as_ref().map_or(&self.name, |p| &p.message.name);
         let channels = Self::stored_channels(&self.db, room)?.map_or(0, |c| c.channels.version);
+        let (board, boards) = self.board_request(room)?;
+        // One large chat post and one large board may not fit a request
+        // together; the board waits for a poll with no chat post.
+        let board = board.filter(|_| post.is_none());
         Ok(Request {
             room: room.into(),
             name: name.clone(),
@@ -588,7 +614,74 @@ impl State {
             relay: Some(self.relay),
             leave: false,
             channels: Some(channels),
+            board,
+            boards,
         })
+    }
+    /// The pending own board post and the board cursor, only toward a host
+    /// that announced BOARD_PROTOCOL or later. Older hosts get neither.
+    fn board_request(&self, room: &str) -> Fallible<(Option<SignedBoard>, Option<u64>)> {
+        let host_protocol: Option<u32> =
+            self.db
+                .query_row("SELECT host_protocol FROM rooms WHERE id=?", [room], |r| {
+                    r.get(0)
+                })?;
+        if host_protocol.is_none_or(|p| p < BOARD_PROTOCOL) {
+            return Ok((None, None));
+        }
+        let post: Option<String> = self
+            .db
+            .query_row("SELECT packet FROM board_out WHERE room=?", [room], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let cursor: u64 = self.db.query_row(
+            "SELECT COALESCE(MAX(seq),0) FROM boards WHERE room=?",
+            [room],
+            |r| r.get(0),
+        )?;
+        Ok((
+            post.map(|p| serde_json::from_str(&p)).transpose()?,
+            Some(cursor),
+        ))
+    }
+    /// Keep a verified post as that author's newest for the room.
+    fn store_board(tx: &Connection, seq: u64, post: &SignedBoard) -> Fallible<()> {
+        tx.execute(
+            "INSERT INTO boards(room,author,seq,packet) VALUES(?,?,?,?)
+             ON CONFLICT(room,author) DO UPDATE SET seq=excluded.seq,packet=excluded.packet",
+            params![
+                post.board.room,
+                post.board.author,
+                seq,
+                serde_json::to_string(post)?
+            ],
+        )?;
+        Ok(())
+    }
+    /// Host side: store a member's post when it is newer than the one held,
+    /// under the room's next board sequence. Anything else is ignored.
+    fn host_board(tx: &Connection, peer: &str, post: &SignedBoard) -> Fallible<()> {
+        let b = &post.board;
+        if b.author != peer || b.at > now().saturating_add(SKEW) || !post.verify(&b.room) {
+            return Ok(());
+        }
+        let held: Option<u64> = tx
+            .query_row(
+                "SELECT json_extract(packet,'$.board.at') FROM boards WHERE room=? AND author=?",
+                params![b.room, b.author],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if held.is_some_and(|at| at >= b.at) {
+            return Ok(());
+        }
+        let seq: u64 = tx.query_row(
+            "SELECT COALESCE(MAX(seq),0)+1 FROM boards WHERE room=?",
+            [&b.room],
+            |r| r.get(0),
+        )?;
+        Self::store_board(tx, seq, post)
     }
     pub fn sync_apply(&mut self, host: &str, req: &Request, reply: Response) -> Fallible<()> {
         let room = &req.room;
@@ -654,6 +747,8 @@ impl State {
                 )?;
                 tx.execute("DELETE FROM members WHERE room=?", [room])?;
                 tx.execute("DELETE FROM rosters WHERE room=?", [room])?;
+                tx.execute("DELETE FROM boards WHERE room=?", [room])?;
+                tx.execute("DELETE FROM board_out WHERE room=?", [room])?;
             }
             Response::Open {
                 name,
@@ -665,8 +760,26 @@ impl State {
                 roster,
                 ends,
                 channels,
+                boards,
             } => {
                 newest = Self::saw(&tx, &self.newest, app.as_deref(), protocol)?;
+                if let Some(p) = protocol {
+                    tx.execute(
+                        "UPDATE rooms SET host_protocol=? WHERE id=?",
+                        params![p, room],
+                    )?;
+                }
+                // Verified above: each post is signed by a listed member.
+                for (seq, post) in &boards {
+                    Self::store_board(&tx, *seq, post)?;
+                    if post.board.author == self.me {
+                        tx.execute(
+                            "DELETE FROM board_out WHERE room=?
+                             AND json_extract(packet,'$.board.at')<=?",
+                            params![room, post.board.at],
+                        )?;
+                    }
+                }
                 // Verified above as signed by the pinned host. Never go back
                 // to an older version.
                 if let Some(list) = channels {
@@ -1009,6 +1122,32 @@ impl State {
             None
         };
         let members = Self::roster(&tx, room, &self.me, "open")?;
+        // Team boards travel only between native peers on BOARD_PROTOCOL or
+        // later. Browser guests and older builds never see them.
+        let board_peer = !guest && r.protocol.is_some_and(|p| p >= BOARD_PROTOCOL);
+        if let Some(post) = r.board.as_ref().filter(|_| board_peer) {
+            Self::host_board(&tx, peer, post)?;
+        }
+        let boards = match r.boards.filter(|_| board_peer) {
+            Some(after) => {
+                let mut stmt = tx.prepare(
+                    "SELECT seq,packet FROM boards WHERE room=?1 AND seq>?2
+                     AND author IN (SELECT device FROM members WHERE room=?1 AND state='open' AND guest=0)
+                     ORDER BY seq LIMIT ?3",
+                )?;
+                let rows = stmt.query_map(
+                    params![room, after.min(i64::MAX as u64), MAX_MEMBERS],
+                    |row| Ok((row.get::<_, u64>(0)?, row.get::<_, String>(1)?)),
+                )?;
+                let mut boards = Vec::new();
+                for row in rows {
+                    let (n, raw) = row?;
+                    boards.push((n, serde_json::from_str(&raw)?));
+                }
+                boards
+            }
+            None => Vec::new(),
+        };
         let channels = match r.channels {
             Some(held) => {
                 let list = Self::host_channels(&tx, &self.key, room)?;
@@ -1050,15 +1189,16 @@ impl State {
             roster,
             ends,
             channels,
+            boards,
         };
         // A full channel list (topics, context and pins) and a page of
-        // large messages may not fit together. Send fewer events; the
-        // member's cursor picks up the rest on its next poll.
+        // large messages may not fit together. Send fewer events, then fewer
+        // boards; the member's cursors pick up the rest on its next poll.
         while serde_json::to_vec(&response)?.len() > MAX_RESPONSE {
-            let Response::Open { events, .. } = &mut response else {
+            let Response::Open { events, boards, .. } = &mut response else {
                 break;
             };
-            if events.pop().is_none() {
+            if events.pop().is_none() && boards.pop().is_none() {
                 break;
             }
         }
@@ -2228,6 +2368,65 @@ impl State {
                     values.push(value);
                 }
                 Ok(json!(values))
+            }
+            "board_post" => {
+                // The daemon passes text it built from the owner's share
+                // rules. The member's own key signs it; it never enters chat.
+                let text = req["text"].as_str().ok_or("text")?;
+                let host: String = self.db.query_row(
+                    "SELECT host FROM rooms WHERE id=? AND state='open' AND (ends IS NULL OR ends>?)",
+                    params![room, now()],
+                    |r| r.get(0),
+                )?;
+                let post = BoardPost {
+                    room: room.to_owned(),
+                    author: self.me.clone(),
+                    name: self.name.clone(),
+                    text: text.to_owned(),
+                    at: now(),
+                }
+                .sign(&self.key)
+                .ok_or(Refused("invalid_board"))?;
+                let tx = self.db.transaction()?;
+                if host == self.me {
+                    let seq: u64 = tx.query_row(
+                        "SELECT COALESCE(MAX(seq),0)+1 FROM boards WHERE room=?",
+                        [room],
+                        |r| r.get(0),
+                    )?;
+                    Self::store_board(&tx, seq, &post)?;
+                } else {
+                    tx.execute(
+                        "INSERT OR REPLACE INTO board_out(room,packet) VALUES(?,?)",
+                        params![room, serde_json::to_string(&post)?],
+                    )?;
+                }
+                tx.commit()?;
+                Ok(json!({"room":room,"at":post.board.at,"queued":host != self.me}))
+            }
+            "boards" => {
+                // Teammates' newest posts, only from current native members.
+                let mut stmt = self.db.prepare(
+                    "SELECT b.packet,m.name FROM boards b JOIN members m
+                     ON m.room=b.room AND m.device=b.author AND m.state='open' AND m.guest=0
+                     WHERE b.room=? AND b.author!=? ORDER BY b.seq",
+                )?;
+                let mut rows = Vec::new();
+                for row in stmt.query_map(params![room, self.me], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })? {
+                    let (raw, name) = row?;
+                    let post: SignedBoard = serde_json::from_str(&raw)?;
+                    if post.verify(room) {
+                        rows.push(json!({
+                            "member": post.board.author,
+                            "name": name,
+                            "text": post.board.text,
+                            "at": post.board.at,
+                        }));
+                    }
+                }
+                Ok(json!(rows))
             }
             "tail" => {
                 let limit = req["limit"].as_u64().unwrap_or(50).clamp(1, 200);

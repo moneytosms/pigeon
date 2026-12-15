@@ -23,6 +23,8 @@ fn goal(source: Source) -> Goal {
         id: "g1".into(),
         name: "Milestone 1".into(),
         source,
+        metrics: vec![],
+        guess: None,
     }
 }
 fn raw(n: u64, state: &str) -> Value {
@@ -192,6 +194,7 @@ fn views_and_validation() {
             issue(&raw(2, "closed")).unwrap(),
         ],
         error: None,
+        prs_open: None,
     };
     let k = kanban(std::slice::from_ref(&lane), 50);
     assert_eq!(k["columns"][0]["count"], 1);
@@ -222,6 +225,8 @@ fn views_and_validation() {
                 updated_at: 5,
             }],
         },
+        metrics: vec![],
+        guess: None,
     };
     assert!(check_goal(&list).is_ok());
     assert_eq!(list_lane(&list).unwrap().items[0].closed_at, Some(5));

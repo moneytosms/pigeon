@@ -437,6 +437,8 @@ fn update_hint_tracks_only_newer_releases_from_real_peers() {
         app: Some("50.0.0".into()),
         relay: None,
         channels: None,
+        board: None,
+        boards: None,
         leave: false,
     };
     assert!(matches!(
@@ -1663,6 +1665,7 @@ fn host_signed_channels_reach_every_member_including_late_joiners() {
         roster: None,
         ends: None,
         channels: Some(forged),
+        boards: Vec::new(),
     };
     assert!(a.sync_apply(&h.me, &req, fake).is_err());
     assert_eq!(names(&mut a, &room).len(), 4);

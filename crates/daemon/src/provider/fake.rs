@@ -46,6 +46,9 @@ impl Provider for Adapter {
                 }
             }
         }
+        if question.starts_with("You design a roadmap board for its owner.") {
+            return Ok(r#"{"title":"Fake board","lanes":[{"name":"Open work","state":"not_done","group":"state","metrics":["percent","blocked"]}],"notes":["Drawn by the test provider"]}"#.into());
+        }
         Ok(format!("[fake] {question}"))
     }
 }

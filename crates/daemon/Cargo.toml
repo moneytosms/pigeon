@@ -21,3 +21,4 @@ time = { version = "0.3", features = ["parsing"] }
 pigeon-rooms = { path = "../rooms" }
 pigeon-room-wire = { path = "../room-wire" }
 pigeon-board = { path = "../board" }
+pigeon-usage = { path = "../usage" }

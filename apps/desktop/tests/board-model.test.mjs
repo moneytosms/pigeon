@@ -93,3 +93,105 @@ test("display helpers", () => {
     false,
   );
 });
+
+test("lane metrics: finish text and metric toggles", async () => {
+  const { finishText, finishBasis, toggleMetric, heightsOf } = await import(
+    "../src/board-model.ts"
+  );
+  const base = {
+    closed_recent: 4,
+    window_days: 21,
+    min_closed: 10,
+    remaining: 6,
+    sized: false,
+  };
+  assert.equal(
+    finishText({ ...base, status: "not_enough_history" }),
+    "Not enough history yet",
+  );
+  assert.equal(
+    finishBasis({ ...base, status: "not_enough_history" }),
+    "4 closed in the last 21 days; an estimate needs 10.",
+  );
+  const range = {
+    ...base,
+    status: "range",
+    closed_recent: 21,
+    per_week: 7,
+    earliest: Date.UTC(2027, 0, 8, 12) / 1000,
+    latest: Date.UTC(2027, 0, 20, 12) / 1000,
+  };
+  assert.match(finishText(range), /^Jan \d+ to Jan \d+$/);
+  assert.match(finishBasis(range), /An estimate, not a promise\.$/);
+  assert.equal(toggleMetric(["percent", "finish"], "prs"), "percent,finish,prs");
+  assert.equal(toggleMetric(["finish"], "percent"), "percent,finish");
+  assert.equal(toggleMetric(["finish"], "finish"), "default");
+  assert.deepEqual(heightsOf([1, 2, 4]), [25, 50, 100]);
+});
+
+test("agent board: quota and run wording", async () => {
+  const { quotaText, runText, scheduleText, agentError } = await import(
+    "../src/agent-board-model.ts"
+  );
+  const v = {
+    enabled: false,
+    provider: "claude",
+    every: 20,
+    runs_per_day: 72,
+    unattended: false,
+    paused: null,
+  };
+  assert.match(quotaText(v), /^Asks claude up to 72 times a day \(every 20 minutes/);
+  assert.match(scheduleText(v), /^Schedule off/);
+  assert.match(
+    scheduleText({ ...v, enabled: true }),
+    /needs your approval each time/,
+  );
+  assert.equal(
+    scheduleText({ ...v, paused: "failed_3_times" }),
+    "Turned off after 3 failed runs in a row.",
+  );
+  assert.equal(
+    runText({ at: 1, trigger: "timer", outcome: "unchanged", repeat: 2 }),
+    "Timed run: nothing changed (3 times)",
+  );
+  assert.match(
+    runText({ at: 1, trigger: "owner", outcome: "failed:invalid_spec", repeat: 0 }),
+    /not usable/,
+  );
+  assert.equal(agentError("confirm_quota"), "Check the run count, then turn it on again.");
+});
+
+test("team board text says exactly what is shared", async () => {
+  const { shareText, goalLine, ageText, toggleGoal, teamError } = await import(
+    "../src/team-board-model.ts"
+  );
+  const base = {
+    room: "r",
+    level: "off",
+    goals: [],
+    summary_mode: "never",
+    summary: null,
+    proposed: null,
+    available: [{ id: "g1", name: "Launch" }],
+    preview: { update: null, bytes: null },
+  };
+  assert.equal(shareText(base), "You share nothing with this room.");
+  assert.equal(
+    shareText({ ...base, level: "items", goals: ["g1"] }),
+    "You share counts and open item titles for: Launch.",
+  );
+  assert.equal(
+    shareText({ ...base, level: "counts", goals: ["gone"] }),
+    "You share nothing with this room.",
+  );
+  assert.equal(
+    goalLine({ name: "x", total: 4, done: 1, doing: 2, blocked: 0 }),
+    "1 of 4 done, 2 in progress, 0 blocked",
+  );
+  assert.equal(ageText({ age_secs: 30, stale: false }), "just now");
+  assert.equal(ageText({ age_secs: 7300, stale: true }), "2 h ago, stale");
+  assert.deepEqual(toggleGoal(["a"], "b"), ["a", "b"]);
+  assert.deepEqual(toggleGoal(["a", "b"], "a"), ["b"]);
+  assert.equal(teamError("summaries_off"), "Turn summaries on for this room first.");
+});

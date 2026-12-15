@@ -92,6 +92,9 @@ struct State {
     /// time never enter the queue, so unmuting never wakes on them.
     #[serde(default)]
     unmuted_channels: BTreeMap<String, BTreeMap<String, u64>>,
+    /// Counts per UTC day for the usage view. No question or answer text.
+    #[serde(default)]
+    tally: BTreeMap<u64, Tally>,
 }
 impl State {
     fn room_paused(&self, room: &str) -> bool {
@@ -105,6 +108,23 @@ fn channel_muted(mutes: &Mutes, room: &str, channel: &str) -> bool {
 }
 fn entry_muted(mutes: &Mutes, e: &Entry) -> bool {
     channel_muted(mutes, &e.room, e.channel())
+}
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
+struct Tally {
+    asked: u64,
+    drafted: u64,
+    sent: u64,
+    automatic: u64,
+    declined: u64,
+    failed: u64,
+    /// Seconds from receipt to a ready draft, summed over drafted asks.
+    draft_secs: u64,
+}
+const TALLY_DAYS: u64 = 30;
+fn count(s: &mut State, now: u64, apply: impl FnOnce(&mut Tally)) {
+    let day = now / 86_400;
+    apply(s.tally.entry(day).or_default());
+    s.tally.retain(|d, _| d + TALLY_DAYS > day);
 }
 
 pub struct Job {
@@ -334,6 +354,7 @@ pub fn enqueue_verified_in(
                 channel: (channel != room).then(|| channel.to_owned()),
             },
         );
+        count(s, now, |t| t.asked += 1);
         Ok(true)
     })
 }
@@ -372,6 +393,7 @@ pub fn next(home: &Path, automatic_providers: &[&str]) -> Result<Option<Job>, St
         };
         let Some(binding) = s.rooms.get(&e.room).filter(|b| b.epoch == e.epoch) else {
             e.phase = Phase::Declined;
+            count(s, clock(), |t| t.declined += 1);
             return Ok(None);
         };
         e.phase = Phase::Running;
@@ -420,8 +442,16 @@ pub fn finish(
                         .get(&e.room)
                         .is_some_and(|b| b.trusted.contains(&e.asker));
                 e.phase = Phase::Review;
+                let (now, received) = (clock(), e.received);
+                count(s, now, |t| {
+                    t.drafted += 1;
+                    t.draft_secs += now.saturating_sub(received);
+                });
             }
-            _ => e.phase = Phase::Failed,
+            _ => {
+                e.phase = Phase::Failed;
+                count(s, clock(), |t| t.failed += 1);
+            }
         }
         Ok(())
     })
@@ -482,6 +512,38 @@ fn looks_secret(value: &str) -> bool {
 fn expose(k: &str, e: &Entry) -> Value {
     json!({"id":k,"request_id":k,"room":e.room,"channel":e.channel(),"asker":e.asker,"question":e.question,
         "answer":e.answer,"at":e.time,"status":e.phase,"automatic":e.phase==Phase::Sent && e.automatic})
+}
+
+/// Teammate ask counts for the usage view: the last 7 UTC days and totals.
+fn stats(tally: &BTreeMap<u64, Tally>, now: u64) -> Value {
+    let today = now / 86_400;
+    let mut total = Tally::default();
+    let days = (0..7)
+        .rev()
+        .map(|back| {
+            let day = today.saturating_sub(back);
+            let t = tally.get(&day).copied().unwrap_or_default();
+            total.asked += t.asked;
+            total.drafted += t.drafted;
+            total.sent += t.sent;
+            total.automatic += t.automatic;
+            total.declined += t.declined;
+            total.failed += t.failed;
+            total.draft_secs += t.draft_secs;
+            json!({"day":day * 86_400,"asked":t.asked,"sent":t.sent,"failed":t.failed})
+        })
+        .collect::<Vec<_>>();
+    let finished = total.drafted + total.failed;
+    let failure = (finished > 0).then(|| total.failed as f64 * 100.0 / finished as f64);
+    json!({
+        "days":days,
+        "asked":total.asked,"drafted":total.drafted,"sent":total.sent,
+        "automatic":total.automatic,"declined":total.declined,"failed":total.failed,
+        "average_draft_secs":(total.drafted > 0).then(|| total.draft_secs / total.drafted),
+        "failure_percent":failure,
+        // Worth a look once a few asks have run and a quarter or more failed.
+        "alert":finished >= 4 && failure.is_some_and(|f| f >= 25.0),
+    })
 }
 
 /// The callback performs a durable, idempotent send using request_id. If the
@@ -570,9 +632,19 @@ pub fn publish(
                 body,
             })?;
             e.phase = Phase::Sent;
+            let auto = e.automatic;
+            count(s, clock(), |t| {
+                t.sent += 1;
+                t.automatic += u64::from(auto);
+            });
             Ok(true)
         })
     })
+}
+
+/// The owner's global pause. Unreadable state counts as paused.
+pub(crate) fn paused(home: &Path) -> bool {
+    transaction(home, |s| Ok(s.paused)).unwrap_or(true)
 }
 
 /// Mute or unmute one channel for this owner's pigeon. `channel` is a
@@ -713,6 +785,7 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
                     .collect(),
             ))
         }
+        "ask_stats" => Ok(stats(&s.tally, clock())),
         "ask_settings" => {
             let room = raw(req, "room")?;
             let binding = s.rooms.get(room);
@@ -839,6 +912,8 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
                         cancelled.push(id.clone());
                     }
                 }
+                let n = cancelled.len() as u64;
+                count(s, clock(), |t| t.declined += n);
             }
             s.paused = paused;
             Ok(json!({"paused":s.paused,"cancelled":cancelled}))
@@ -861,6 +936,7 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
             e.phase = Phase::Declined;
             e.answer = None;
             e.automatic = false;
+            count(s, clock(), |t| t.declined += 1);
             Ok(json!({"declined":true}))
         }
         _ => Err(fail("unsupported_ask_operation")),
@@ -950,10 +1026,15 @@ fn flush_receipts(
 pub(crate) fn start(home: PathBuf) {
     // Never automatically replay a provider invocation after a daemon restart.
     let _ = transaction(&home, |s| {
+        let mut failed = 0;
         for entry in s.queue.values_mut() {
             if entry.phase == Phase::Running {
                 entry.phase = Phase::Failed;
+                failed += 1;
             }
+        }
+        if failed > 0 {
+            count(s, clock(), |t| t.failed += failed);
         }
         Ok(())
     });
@@ -1169,6 +1250,11 @@ mod tests {
         let log = request(&home, &json!({"op":"ask_log"})).unwrap();
         assert_eq!(log[0]["answer"], "Forty");
         assert_eq!(log[0]["status"], "sent");
+        let stats = request(&home, &json!({"op":"ask_stats"})).unwrap();
+        assert!(stats["sent"].as_u64().unwrap() >= 1);
+        assert!(stats["drafted"].as_u64().unwrap() >= 1);
+        assert_eq!(stats["days"].as_array().unwrap().len(), 7);
+        assert!(!stats.to_string().contains("Forty"));
     }
 
     #[test]

@@ -8,20 +8,35 @@ import {
   Trash2,
 } from "lucide-react";
 import type { API } from "./view-api.ts";
+import { AgentBoard } from "./agent-board-view.tsx";
+import { TeamBoard } from "./team-board-view.tsx";
 import {
   addRequest,
   ago,
   errorText,
+  finishBasis,
+  finishText,
+  heightsOf,
+  METRICS,
   safeLink,
   stale,
+  toggleMetric,
   type BoardItem,
   type BoardState,
   type BoardView,
   type GoalForm,
 } from "./board-model.ts";
 
-type Tab = "Progress" | "Kanban" | "Lanes" | "Activity";
-const TABS: Tab[] = ["Progress", "Kanban", "Lanes", "Activity"];
+type Tab = "Progress" | "Kanban" | "Lanes" | "Activity" | "Metrics" | "Agent" | "Team";
+const TABS: Tab[] = [
+  "Progress",
+  "Kanban",
+  "Lanes",
+  "Activity",
+  "Metrics",
+  "Agent",
+  "Team",
+];
 const NEXT: Record<BoardState, BoardState> = {
   open: "in_progress",
   in_progress: "done",
@@ -392,6 +407,102 @@ export function RoadmapBoard({ api }: { api: API }) {
                     </button>
                   </form>
                 )}
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {tab === "Agent" && <AgentBoard api={api} />}
+      {tab === "Team" && <TeamBoard api={api} />}
+
+      {!empty && tab === "Metrics" && (
+        <div className="board-metrics">
+          {(view.metrics ?? []).map((m) => {
+            const lane = view.progress.lanes.find(
+              (l) => l.goal === m.goal && l.name === m.name,
+            );
+            const bars = heightsOf(m.closed.map((w) => w.count));
+            return (
+              <section key={m.goal + m.name} aria-label={m.name}>
+                <h3 dir="auto">{m.name}</h3>
+                {m.show.includes("percent") && lane && (
+                  <div>
+                    {lane.percent}% done · {lane.done}/{lane.total}
+                    <Bar percent={lane.percent} />
+                  </div>
+                )}
+                {m.show.includes("finish") && (
+                  <div>
+                    <strong>Estimated finish: {finishText(m.finish)}</strong>
+                    <small>{finishBasis(m.finish)}</small>
+                  </div>
+                )}
+                {m.guess && (
+                  <div>
+                    <span dir="auto">Guess: {m.guess.text}</span>
+                    <small>Someone's guess, not an estimate.</small>
+                  </div>
+                )}
+                {m.show.includes("closed") && (
+                  <div>
+                    <span>Closed per week</span>
+                    <div
+                      className="board-weeks"
+                      role="img"
+                      aria-label={`Closed per week, oldest first: ${m.closed.map((w) => w.count).join(", ")}`}
+                    >
+                      {m.closed.map((w, i) => (
+                        <div key={w.start} title={`${w.count}`}>
+                          <span style={{ height: `${bars[i]}%` }} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {m.show.includes("prs") && m.prs != null && (
+                  <div>
+                    {m.prs} open pull request{m.prs === 1 ? "" : "s"}
+                  </div>
+                )}
+                {(["blocked", "quiet"] as const)
+                  .filter((k) => m.show.includes(k))
+                  .map((k) => (
+                    <div key={k}>
+                      {k === "blocked"
+                        ? `${m.blocked.count} blocked`
+                        : `${m.quiet.count} quiet for ${m.quiet.days}+ days`}
+                      {m[k].items.length > 0 && (
+                        <ul>
+                          {m[k].items.map((i) => (
+                            <li key={i.key}>
+                              <Title item={i} />
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                <details>
+                  <summary>Show on this lane</summary>
+                  {METRICS.map((x) => (
+                    <label key={x.name}>
+                      <input
+                        type="checkbox"
+                        checked={m.show.includes(x.name)}
+                        disabled={busy}
+                        onChange={() =>
+                          run({
+                            op: "board_metrics",
+                            goal: m.goal,
+                            metrics: toggleMetric(m.show, x.name),
+                          })
+                        }
+                      />{" "}
+                      {x.label}
+                    </label>
+                  ))}
+                </details>
               </section>
             );
           })}

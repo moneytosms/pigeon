@@ -273,6 +273,7 @@ enum Action {
     Request(Value, bool),
     Autostart(&'static str),
     Board(super::board::Board, &'static str),
+    Usage(super::usage::Usage),
 }
 
 /// Parse an invite lifetime such as `30m`, `2h`, `24h` or `7d` into seconds.
@@ -297,9 +298,14 @@ fn parse(args: &[String]) -> Result<Action, String> {
         let action = super::board::parse(&args[1..])?;
         let view = match &action {
             super::board::Board::Show { view, .. } => view,
+            super::board::Board::Agent(_) => "agent",
+            super::board::Board::Team { .. } => "team",
             _ => "lanes",
         };
         return Ok(Action::Board(action, view));
+    }
+    if args.first().is_some_and(|a| a == "usage") {
+        return Ok(Action::Usage(super::usage::parse(&args[1..])?));
     }
     let before_text = args.iter().take_while(|a| *a != "--");
     let first = command_word(args);
@@ -1163,6 +1169,19 @@ fn run(action: Action, machine: bool) -> Result<(), Fail> {
                 print(&data)
             } else {
                 print!("{}", super::board::render(&data, view));
+                Ok(())
+            }
+        }
+        Action::Usage(super::usage::Usage::Help) if !machine => {
+            println!("{}", super::usage::HELP);
+            Ok(())
+        }
+        Action::Usage(action) => {
+            let data = super::usage::run(action)?;
+            if machine || data.get("help").is_some() {
+                print(&data)
+            } else {
+                print!("{}", super::usage::render(&data));
                 Ok(())
             }
         }
