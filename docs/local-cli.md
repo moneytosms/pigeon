@@ -47,3 +47,17 @@ cargo run --locked -p pigeon-cli -- forget-local "$HOME/.pigeon-preview" ROOM_ID
 ```
 
 This removes that preview's channels, messages, search entries and pending deliveries in one transaction. It refuses unmarked older rooms and peer rooms. It never sends a wipe request. Already open snapshots, terminal scrollback, backups and disk remnants can outlive deletion. Private file permissions do not protect against another process running as your OS user.
+
+## Pause or clear the pigeon for one room
+
+These commands talk to your daemon about a shared room, not a local preview. Replace `ROOM_ID` with the room's 32-character ID.
+
+```sh
+pigeon pause --room ROOM_ID on    # stop drafting and publishing in this room
+pigeon pause --room ROOM_ID off   # resume; other rooms were never affected
+pigeon pause on                   # pause automatic replies in every room
+pigeon settings --room ROOM_ID    # shows both "paused" (global) and "room_paused"
+pigeon clear --room ROOM_ID       # forget this room's binding, trust, requests and sent log
+```
+
+A paused room keeps its queued requests until they expire, but nothing runs or publishes there, including replies you approve. Global pause still wins over a resumed room. `clear` also cancels running work for the room and cannot be undone; it does not lift a room pause, and it never sends anything to the room. Bind the room again to use the pigeon there.

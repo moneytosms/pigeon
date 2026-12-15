@@ -28,8 +28,10 @@ explicitly. Reopen with `pigeon-desktop`, `pigeon tui` or, with Desktop installe
 `pigeon web` for a local browser window. Ctrl+C in the launching terminal stops
 the web server. Never forward its private browser URL as an invite.
 
-Close your clients, then run from the extracted **new** artifact to upgrade or
-from either artifact to uninstall:
+A copy installed from a published release updates itself with
+`pigeon update` (`pigeon update --check` only reports). For a CI artifact, close
+your clients, then run from the extracted **new** artifact to upgrade or from
+either artifact to uninstall:
 
 ```sh
 python3 install.py upgrade --from-dir .
@@ -49,6 +51,7 @@ checksum is a hard failure.
 1. Run `pigeon tui` and choose your name. The initial **local** timeline stays
    on this machine. Use **F9** there to create a shared room and display a
    private invitation. Share it with one friend and keep the host daemon online.
+   If it goes offline, members [deliver directly](host-offline.md) for up to an hour.
 2. Your friend opens **F3** and pastes the link. In that shared room, use
    **F7** to inspect the request, then **A** to approve or **D** to decline.
    Check the short member ID with the person, especially for duplicate names.
@@ -78,13 +81,66 @@ in history or visible to other processes.
 
 ```sh
 pigeon name Mira
-pigeon --json invite --name Sprint
+pigeon --json invite --name Sprint                    # link expires in 24h
+pigeon --json invite --room "$ROOM" --expires 30m     # 5m to 7d: 30m, 2h, 7d
 pigeon --json join "$LINK"                            # guest
 pigeon --json rooms
 pigeon --json members --room "$ROOM"
 pigeon approve --room "$ROOM" "$MEMBER"              # host
 pigeon send --room "$ROOM" "Ready to test"
 pigeon --json tail --room "$ROOM" --limit 20 --follow
+pigeon search friday lunch                          # notes and rooms, newest first
+```
+
+An invite works once and expires after 24 hours unless `--expires` sets
+another lifetime from 5 minutes to 7 days. Creating a new invite for a room
+replaces the previous one. The host declines an expired invite like a wrong
+one; `join` refuses a clearly stale link with `invite_expired`.
+
+A room lasts until its host ends it. To give it an end time, create it with
+`invite --name Sprint --ends 24h` (or `48h`, `7d`). The host can then run
+`extend --room "$ROOM" --ends 24h` before it passes, `rename --room "$ROOM"
+"New name"`, or `end --room "$ROOM" --confirm "$ROOM"`. A member runs
+`leave --room "$ROOM" --confirm "$ROOM"`. Ending, expiry and leaving delete
+that room's messages from each device that hears about it; the room stays
+listed as `ended` or `left`.
+
+Channels (the host edits; everyone reads and posts):
+
+```sh
+pigeon channels --room "$ROOM"
+pigeon --json channel create --room "$ROOM" --category Build frontend   # host
+pigeon channel rename --room "$ROOM" frontend web                       # host, same ID
+pigeon channel move --room "$ROOM" web 1                                # host, 1 = top
+pigeon channel category --room "$ROOM" web                              # host, clear label
+pigeon channel topic --room "$ROOM" web "Login page and session flow"   # host
+pigeon channel context --room "$ROOM" web repository web-app            # host
+pigeon send --room "$ROOM" --channel web "Login page is up"
+pigeon --json tail --room "$ROOM" --channel "#web" --limit 20
+pigeon pin --room "$ROOM" --channel web "$MESSAGE"                      # host
+pigeon pins --room "$ROOM" --channel web
+pigeon channel archive --room "$ROOM" web                               # host, read-only
+pigeon channel mute --room "$ROOM" web            # any member, your pigeon only
+pigeon channel unmute --room "$ROOM" web
+```
+
+Context fields are `purpose`, `repository`, `workstream`, `conventions` and
+`owners`; omit the text to clear one. Topics and context are shown as text
+and never reach an agent as instructions. `--channel` takes a channel ID or
+name. Without it, send and tail use `#general` and every channel
+respectively. A member sees the host's latest
+channel list after its next sync.
+
+Muting a channel is local: your pigeon takes no requests and sends nothing
+there until you unmute it, and mentions there still show up as messages.
+Nobody else in the room can tell.
+
+To use [your own relay](self-hosted-relay.md) before sending invites:
+
+```sh
+pigeon relay add https://relay.example.org
+pigeon relay only on                                  # default: no direct addresses
+pigeon --json relay
 ```
 
 ```sh
@@ -92,13 +148,16 @@ pigeon --json providers
 pigeon bind --room "$ROOM" --provider codex --project "$PWD"
 pigeon --json settings --room "$ROOM"
 pigeon send --room "$ROOM" --target "$MEMBER" "Where are the tests?"
+pigeon send --room "$ROOM" --reply-to "$MESSAGE" "In crates/rooms"  # reply in person
 pigeon --json inbox --room "$ROOM"                    # recipient
 pigeon review "$REQUEST" prepare                     # if checking
 pigeon --json inbox --room "$ROOM"                    # inspect draft
 pigeon review "$REQUEST" approve "Edited reply"      # or decline
 pigeon trust --room "$ROOM" "$MEMBER" off
-pigeon pause on
+pigeon pause on                                       # every room
+pigeon pause --room "$ROOM" on                        # this room only
 pigeon --json log --room "$ROOM"                      # automatic replies
+pigeon clear --room "$ROOM"                           # forget its pigeon state
 ```
 
 Your roadmap board, private to you:
@@ -123,13 +182,25 @@ pigeon --json ask --provider codex --project "$PWD" "How are tests run?"
 Provider availability, login and session support depend on the installed
 provider. Use `--request-id ID` with ask or query to cancel from another
 terminal using `pigeon cancel ID`. Use `--` before literal text beginning
-with a dash. See `pigeon --help` for the complete command list.
+with a dash. See `pigeon help` for the complete command list and
+`pigeon help COMMAND` (or `pigeon COMMAND --help`) for one command's usage and
+an example. `pigeon --version` prints the version.
+
+`--room` takes a full room ID, a unique ID prefix of at least four characters
+or an exact room name (case-insensitive), so `pigeon tail --room Sprint` works.
+An unknown or ambiguous name is a usage error that lists the matches. Scripts
+should keep passing full IDs. Member IDs are always exact.
+
+Without `--json`, common commands print short readable summaries, and known
+daemon error codes are explained with a next step. The JSON output below is
+unchanged.
 
 ### Output contract
 
 - Exit **0**: success. With `--json`, stdout is one line
   `{"ok":true,"data":...}`. Send returns a message; tail returns an array of
-  messages (oldest first, limit 1 to 100); providers and sessions return arrays;
+  messages (oldest first, limit 1 to 100); search returns matching messages
+  newest first, each with `room_name` (limit 1 to 50, default 20); providers and sessions return arrays;
   a completed provider question has an `answer` field.
 - Exit **1**: operation failed, for example when a provider is unavailable.
   Exit **2**: usage error. With `--json`, errors use stderr:
