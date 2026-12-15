@@ -1037,7 +1037,7 @@ impl State {
         let roster = if guest {
             None
         } else {
-            Some(Self::host_roster(&tx, &self.key, &self.me, room)?)
+            Self::host_roster(&tx, &self.key, &self.me, room)?
         };
         tx.commit()?;
         let mut response = Response::Open {
@@ -1066,17 +1066,18 @@ impl State {
     }
     /// The host signs the current native membership with a fresh lease. The
     /// revision rises whenever the member set or a name changes, so a member
-    /// can tell a newer roster from a replayed older one.
-    fn host_roster(
+    /// can tell a newer roster from a replayed older one. The lease never
+    /// runs past the room's end time.
+    pub(crate) fn host_roster(
         tx: &Connection,
         key: &SigningKey,
         me: &str,
         room: &str,
-    ) -> Fallible<SignedRoster> {
-        let relay: u8 = tx.query_row(
-            "SELECT relay FROM rooms WHERE id=? AND host=?",
+    ) -> Fallible<Option<SignedRoster>> {
+        let (relay, ends): (u8, Option<u64>) = tx.query_row(
+            "SELECT relay,ends FROM rooms WHERE id=? AND host=?",
             params![room, me],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let members = {
             let mut st = tx.prepare(
@@ -1094,14 +1095,24 @@ impl State {
             .collect::<rusqlite::Result<Vec<_>>>()?
         };
         let now = now();
+        let expires = ends.map_or(now + LEASE, |e| e.min(now + LEASE));
+        if expires <= now {
+            return Ok(None);
+        }
         let mut revision = 1;
         if let Some(prior) = Self::roster_of(tx, room)? {
             let p = &prior.roster;
             if p.members == members {
-                if p.issued <= now && now - p.issued < REISSUE {
-                    return Ok(prior);
+                if p.issued <= now
+                    && now - p.issued < REISSUE
+                    && now < p.expires
+                    && p.expires <= expires
+                {
+                    return Ok(Some(prior));
                 }
-                revision = p.revision;
+                // A lease cut short by the room's end must replace the longer
+                // one members hold, even if signed in the same second.
+                revision = p.revision + u64::from(expires < p.expires);
             } else {
                 revision = p.revision + 1;
             }
@@ -1111,7 +1122,7 @@ impl State {
             host: me.into(),
             revision,
             issued: now,
-            expires: now + LEASE,
+            expires,
             members,
         }
         .sign(key)
@@ -1120,7 +1131,7 @@ impl State {
             "INSERT OR REPLACE INTO rosters VALUES(?,?)",
             params![room, serde_json::to_string(&signed)?],
         )?;
-        Ok(signed)
+        Ok(Some(signed))
     }
     pub(crate) fn roster_of(db: &Connection, room: &str) -> Fallible<Option<SignedRoster>> {
         let raw: Option<String> = db
@@ -1200,8 +1211,9 @@ impl State {
         let away: Option<String> = self
             .db
             .query_row(
-                "SELECT host FROM rooms WHERE id=? AND host!=? AND state='open' AND seen<?",
-                params![room, self.me, now().saturating_sub(AWAY)],
+                "SELECT host FROM rooms WHERE id=? AND host!=? AND state='open' AND seen<?
+                 AND (ends IS NULL OR ends>?)",
+                params![room, self.me, now().saturating_sub(AWAY), now()],
                 |r| r.get(0),
             )
             .optional()?;
@@ -1325,11 +1337,13 @@ impl State {
         let host: Option<String> = self
             .db
             .query_row(
-                "SELECT host FROM rooms WHERE id=? AND host!=? AND state='open'",
-                params![room, self.me],
+                "SELECT host FROM rooms WHERE id=? AND host!=? AND state='open'
+                 AND (ends IS NULL OR ends>?)",
+                params![room, self.me, now()],
                 |r| r.get(0),
             )
             .optional()?;
+        // An ended room takes no direct delivery, even inside its purge grace.
         let Some(host) = host else {
             return Ok(closed);
         };
