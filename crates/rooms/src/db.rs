@@ -613,6 +613,55 @@ impl State {
                 values.reverse();
                 Ok(json!(values))
             }
+            "search" => {
+                use pigeon_core::search::{like, matches, terms};
+                let terms = req["query"]
+                    .as_str()
+                    .and_then(terms)
+                    .ok_or("invalid query")?;
+                let limit = req["limit"].as_u64().unwrap_or(20).clamp(1, 50) as usize;
+                let only = req["room"].as_str().filter(|r| *r != "local");
+                if let Some(r) = only {
+                    self.db
+                        .query_row("SELECT 1 FROM rooms WHERE id=?", [r], |_| Ok(()))?;
+                }
+                let mut sql = String::from(
+                    "SELECT e.packet,e.delivered,r.name FROM events e JOIN rooms r ON r.id=e.room
+                     WHERE (?1 IS NULL OR e.room=?1)
+                     AND json_extract(e.packet,'$.message.kind') IN ('human','pigeon')
+                     AND NOT EXISTS(SELECT 1 FROM private_receipts WHERE seq=e.seq AND recipient!=?2)",
+                );
+                let mut args: Vec<rusqlite::types::Value> =
+                    vec![only.map(str::to_owned).into(), self.me.clone().into()];
+                // LIKE folds ASCII only; `matches` below makes the final call.
+                for t in terms.iter().filter(|t| t.is_ascii()) {
+                    sql.push_str(
+                        " AND (json_extract(e.packet,'$.message.text') LIKE ? ESCAPE '\\'
+                          OR json_extract(e.packet,'$.message.name') LIKE ? ESCAPE '\\')",
+                    );
+                    args.push(like(t).into());
+                    args.push(like(t).into());
+                }
+                sql.push_str(" ORDER BY e.seq DESC");
+                let mut stmt = self.db.prepare(&sql)?;
+                let mut rows = stmt.query(rusqlite::params_from_iter(args))?;
+                let mut values = Vec::new();
+                while values.len() < limit {
+                    let Some(row) = rows.next()? else { break };
+                    let signed: Signed = serde_json::from_str(&row.get::<_, String>(0)?)?;
+                    if !matches(&terms, &[&signed.message.text, &signed.message.name]) {
+                        continue;
+                    }
+                    let delivered: i64 = row.get(1)?;
+                    let mut value = wire_value(&signed, &self.me, delivered == 1)?;
+                    if delivered < 0 {
+                        value["failed"] = json!(true);
+                    }
+                    value["room_name"] = json!(row.get::<_, String>(2)?);
+                    values.push(value);
+                }
+                Ok(json!(values))
+            }
             "tail" => {
                 let limit = req["limit"].as_u64().unwrap_or(50).clamp(1, 200);
                 let mut stmt = self.db.prepare(

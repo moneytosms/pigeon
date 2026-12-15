@@ -20,6 +20,8 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   sessions --provider ID --project PATH
   query --provider ID --project PATH --session-id ID QUESTION
   cancel REQUEST_ID                  Cancel your own request
+  search [--room ID] [--limit N] WORDS
+                                     Find messages with every word, newest first
   rooms | members --room ID
   invite [--room ID] [--name NAME]   Create a room or another one-use link
   join LINK                          Request access; wait for host approval
@@ -91,6 +93,11 @@ fn print_item(out: &mut impl Write, item: &Value) -> io::Result<()> {
         writeln!(out, "{}", clean(text))
     } else if item["event"] == "message" {
         writeln!(out, "{}", message(&item["message"]))
+    } else if let Some(room) = item["room_name"]
+        .as_str()
+        .filter(|_| item["text"].is_string())
+    {
+        writeln!(out, "#{} · {}", clean(room), message(item))
     } else if item["text"].is_string() && item["author"].is_string() {
         writeln!(out, "{}", message(item))
     } else {
@@ -169,6 +176,9 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         ] => json!({"op":op}),
         ["name" | "profile", name] => json!({"op":"profile","name":name}),
         ["send", text] => json!({"op":"send","text":text}),
+        ["search", query @ ..] if !query.is_empty() => {
+            json!({"op":"search","query":query.join(" ")})
+        }
         [op @ ("ask" | "query"), question] => json!({"op":op,"question":question}),
         ["cancel", id] => json!({"op":"cancel","request_id":id}),
         ["join", link] => json!({"op":"join","link":link}),
@@ -192,7 +202,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
     let op = req["op"].as_str().unwrap().to_string();
     let (required, allowed): (&[&str], &[&str]) = match op.as_str() {
         "send" => (&[], &["room", "target"]),
-        "tail" => (&[], &["room", "limit"]),
+        "tail" | "search" => (&[], &["room", "limit"]),
         "invite" => (&[], &["room", "name"]),
         "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" => {
             (&["room"], &[])
@@ -216,6 +226,14 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         .any(|k| !required.contains(&k.as_str()) && !allowed.contains(&k.as_str()))
     {
         return Err("option not valid for this command");
+    }
+    if op == "search"
+        && opts
+            .get("limit")
+            .and_then(Value::as_u64)
+            .is_some_and(|n| n > 50)
+    {
+        return Err("expected limit 1 to 50 for search");
     }
     if opts.contains_key("target") && !opts.contains_key("room") {
         return Err("--target requires --room");
@@ -290,7 +308,12 @@ fn run(action: Action, machine: bool) -> Result<(), String> {
                 }
                 Ok(())
             } else {
-                print(&ipc::request(&req)?)
+                let data = ipc::request(&req)?;
+                if !machine && req["op"] == "search" && data.as_array().is_some_and(Vec::is_empty) {
+                    println!("No matches.");
+                    return Ok(());
+                }
+                print(&data)
             }
         }
     }
@@ -353,6 +376,20 @@ mod tests {
         assert!(req(&["review", "id", "decline", "message"]).is_err());
         assert!(req(&["bind", "--room", "abc"]).is_err());
         assert_eq!(req(&["web"]), Ok(Action::Web));
+        assert_eq!(
+            req(&["search", "--room", "abc", "--limit", "5", "lunch", "friday"]),
+            Ok(Action::Request(
+                json!({"op":"search","query":"lunch friday","room":"abc","limit":5}),
+                false
+            ))
+        );
+        assert_eq!(
+            req(&["search", "--", "-rf"]),
+            Ok(Action::Request(json!({"op":"search","query":"-rf"}), false))
+        );
+        assert!(req(&["search"]).is_err());
+        assert!(req(&["search", "--limit", "51", "x"]).is_err());
+        assert!(req(&["search", "--target", "m", "x"]).is_err());
         assert!(req(&["settings"]).is_err());
         assert_eq!(
             req(&["settings", "--room", "abc"]),

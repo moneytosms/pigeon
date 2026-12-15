@@ -287,3 +287,120 @@ fn targeted_questions_survive_busy_room_and_exclude_removed_senders() {
     );
     assert_eq!(local(&mut host, query), json!([]));
 }
+#[test]
+fn search_matches_every_word_across_rooms_and_hides_private_receipts() {
+    let (mut h, mut g) = (peer("Host"), peer("Mira"));
+    let first = local(&mut h, json!({"op":"invite","name":"Design"}))["room"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    invite(&mut h, &mut g, &first);
+    let second = local(&mut h, json!({"op":"invite","name":"Ops"}))["room"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    local(
+        &mut h,
+        json!({"op":"send","room":first,"text":"Lunch on Friday?"}),
+    );
+    local(
+        &mut g,
+        json!({"op":"send","room":first,"text":"friday works, 50% sure"}),
+    );
+    exchange(&mut h, &mut g, &first);
+    local(
+        &mut h,
+        json!({"op":"send","room":second,"text":"Deploy FRIDAY night"}),
+    );
+    local(
+        &mut h,
+        json!({"op":"send","room":second,"text":"secret receipt friday"}),
+    );
+    let seq: i64 =
+        h.db.query_row("SELECT MAX(seq) FROM events", [], |r| r.get(0))
+            .unwrap();
+    h.db.execute(
+        "INSERT INTO private_receipts(seq,recipient) VALUES(?,?)",
+        rusqlite::params![seq, "someone-else"],
+    )
+    .unwrap();
+    let find = |s: &mut State, q: Value| -> Vec<(String, String)> {
+        local(s, q)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                (
+                    m["text"].as_str().unwrap().to_owned(),
+                    m["room_name"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let all = find(&mut h, json!({"op":"search","query":"Friday"}));
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert_eq!(all[0], ("Deploy FRIDAY night".into(), "Ops".into()));
+    assert!(!all.iter().any(|(t, _)| t.contains("secret")));
+    assert_eq!(
+        find(&mut h, json!({"op":"search","query":"friday mira"})),
+        [("friday works, 50% sure".to_owned(), "Design".to_owned())]
+    );
+    assert_eq!(
+        find(&mut h, json!({"op":"search","query":"friday","room":first})).len(),
+        2
+    );
+    assert_eq!(find(&mut h, json!({"op":"search","query":"50%"})).len(), 1);
+    assert!(find(&mut h, json!({"op":"search","query":"5_%"})).is_empty());
+    assert_eq!(
+        find(&mut h, json!({"op":"search","query":"friday","limit":1})).len(),
+        1
+    );
+    // The guest only sees the room it joined.
+    assert_eq!(
+        find(&mut g, json!({"op":"search","query":"friday"})).len(),
+        2
+    );
+    for bad in [
+        json!({"op":"search","query":""}),
+        json!({"op":"search","query":"   "}),
+        json!({"op":"search"}),
+        json!({"op":"search","query":"x".repeat(201)}),
+        json!({"op":"search","query":"friday","room":"missing"}),
+    ] {
+        assert!(h.local(&bad, 0).is_err(), "{bad}");
+    }
+}
+#[test]
+fn search_stays_quick_over_ten_thousand_messages() {
+    let mut h = peer("Host");
+    let room = local(&mut h, json!({"op":"invite","name":"Busy"}))["room"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    local(&mut h, json!({"op":"send","room":room,"text":"seed"}));
+    // Copy the one signed message 10,000 times with new IDs and text. Search
+    // reads stored packets without re-checking signatures, so this is enough
+    // to measure it without signing every message.
+    h.db.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
+         INSERT INTO events(room,id,author,packet,delivered)
+         SELECT e.room, printf('m%05d',n.i), e.author,
+                json_set(e.packet,'$.message.id',printf('m%05d',n.i),'$.message.text',
+                    CASE WHEN n.i % 1000 = 0 THEN 'needle ' || n.i ELSE 'message ' || n.i END),
+                1
+         FROM n, events e WHERE e.room=?",
+        [&room],
+    )
+    .unwrap();
+    let start = std::time::Instant::now();
+    let hits = local(&mut h, json!({"op":"search","query":"needle","limit":50}));
+    let missing = local(&mut h, json!({"op":"search","query":"nowhere"}));
+    let took = start.elapsed();
+    assert_eq!(hits.as_array().unwrap().len(), 10);
+    assert_eq!(hits[0]["text"], "needle 10000");
+    assert!(missing.as_array().unwrap().is_empty());
+    assert!(
+        took < std::time::Duration::from_secs(2),
+        "search took {took:?}"
+    );
+}

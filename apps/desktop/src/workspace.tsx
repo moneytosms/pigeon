@@ -9,6 +9,7 @@ import {
   Link,
   LockKeyhole,
   Menu,
+  Search,
   Settings2,
   Users,
   X,
@@ -16,6 +17,8 @@ import {
 import { Carrier } from "./carrier.tsx";
 import { ChatHistory, WriteMessage } from "./room-view.tsx";
 import { Agents, MyPigeon, RequestReview } from "./agent-view.tsx";
+import { SearchPanel } from "./search-panel.tsx";
+import { isFindShortcut } from "./search.ts";
 import {
   initials,
   type API,
@@ -33,7 +36,8 @@ type Panel =
   | "Room members"
   | "Your pigeon"
   | "Rooms"
-  | "Requests";
+  | "Requests"
+  | "Search";
 type WorkspaceState = {
   name: string;
   rooms: Room[];
@@ -137,6 +141,15 @@ export function Workspace({ api }: { api: API }) {
       clearTimeout(timer);
     };
   }, [roomId, api, revision]);
+  useEffect(() => {
+    function find(e: KeyboardEvent) {
+      if (!isFindShortcut(e)) return;
+      e.preventDefault();
+      show("Search");
+    }
+    window.addEventListener("keydown", find);
+    return () => window.removeEventListener("keydown", find);
+  });
   function show(next?: Panel) {
     warn("");
     type(next === "Your profile" ? (data?.name ?? "") : "");
@@ -414,6 +427,14 @@ export function Workspace({ api }: { api: API }) {
               )}
             </>
           )}
+          <button
+            className="search-open"
+            title="Search messages (Ctrl+F or ⌘F)"
+            aria-label="Search messages"
+            onClick={() => show("Search")}
+          >
+            <Search />
+          </button>
         </header>
         {offline && (
           <div role="alert">
@@ -483,6 +504,14 @@ export function Workspace({ api }: { api: API }) {
         <Sheet title={panel} close={() => show()}>
           {panel === "Rooms" && <div className="nav">{nav}</div>}
           {panel === "Room members" && people}
+          {panel === "Search" && (
+            <SearchPanel
+              api={api}
+              room={agents ? undefined : room.id}
+              roomName={room.name}
+              open={go}
+            />
+          )}
           {panel === "Your profile" && nameForm}
           {panel === "Your pigeon" && (
             <MyPigeon key={room.id} api={api} room={room} />

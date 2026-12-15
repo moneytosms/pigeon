@@ -144,3 +144,53 @@ fn fake_jobs_are_opt_in_and_individually_cancellable() {
     s.dispatch(&json!({"op":"stop"})).unwrap();
     assert_eq!(s.dispatch(&ask).unwrap_err(), "stopping");
 }
+
+#[test]
+fn search_reads_local_notes_newest_first_and_validates_input() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = open(&tmp.path().join("state"));
+    s.store().unwrap().set_owner_name("Mina").unwrap();
+    for text in ["Plan for Friday", "groceries", "friday retro notes"] {
+        s.dispatch(&json!({"op":"send","text":text})).unwrap();
+    }
+    let texts = |q: Value| -> Vec<String> {
+        s.dispatch(&q)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                assert_eq!(m["room"], "local");
+                assert_eq!(m["room_name"], "Local");
+                m["text"].as_str().unwrap().to_owned()
+            })
+            .collect()
+    };
+    // Without a display name there are no shared rooms, so only notes match.
+    assert_eq!(
+        texts(json!({"op":"search","query":"FRIDAY"})),
+        ["friday retro notes", "Plan for Friday"]
+    );
+    assert_eq!(
+        texts(json!({"op":"search","query":"friday","room":"local","limit":1})),
+        ["friday retro notes"]
+    );
+    assert_eq!(
+        texts(json!({"op":"search","query":"mina groceries"})),
+        ["groceries"]
+    );
+    for bad in [
+        json!({"op":"search"}),
+        json!({"op":"search","query":""}),
+        json!({"op":"search","query":7}),
+        json!({"op":"search","query":"a\u{7}"}),
+        json!({"op":"search","query":"x".repeat(201)}),
+        json!({"op":"search","query":"a b c d e f g h i"}),
+        json!({"op":"search","query":"a","limit":0}),
+        json!({"op":"search","query":"a","limit":51}),
+        json!({"op":"search","query":"a","room":""}),
+        json!({"op":"search","query":"a","room":5}),
+    ] {
+        assert!(s.dispatch(&bad).is_err(), "{bad}");
+    }
+}
