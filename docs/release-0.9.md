@@ -36,6 +36,36 @@ Source → GitHub Actions** once. A reviewed `main` commit can deploy the site;
 pull requests only render the artifact. Pages does not serve the room or
 hold chat content. Verify the public URL before sharing it as live. A staged launch-film workflow is not field-trial evidence.
 
-When the release gates are met, use the verified commit and exact artifacts
-to create the `v0.9.0` release. In the notes, spell out which routes were tested,
-package signing status, and any intentionally unavailable features.
+## Cutting a release
+
+The **Release** workflow turns a version tag into a draft GitHub Release. It
+never publishes by itself.
+
+1. Make sure `crates/cli/Cargo.toml`, `apps/desktop/src-tauri/Cargo.toml`,
+   `apps/desktop/src-tauri/tauri.conf.json` and `apps/desktop/package.json`
+   all carry the version, and `CHANGELOG.md` has a `## [x.y.z]` entry. The
+   notes are taken from that entry, so spell out which routes were tested,
+   package signing status and anything intentionally unavailable.
+2. Optional dry run: start **Release** from the Actions tab on `main`. It
+   builds and installs every package and uploads `release-assets`, but
+   creates nothing.
+3. Tag the verified commit and push the tag:
+   `git tag -a v0.9.0 -m "Pigeon v0.9.0" && git push origin v0.9.0`.
+4. The workflow checks the tag against the versions, builds lean and
+   desktop packages for Linux and macOS on x64 and arm64, runs the real
+   installer against each, writes `SHA256SUMS` and opens a **draft** release
+   with the packages, checksums and `install.py`.
+5. Review the draft and its assets, then select **Publish release**. Only a
+   published, non-prerelease release counts as "latest" for `install.py`.
+
+After publishing, a user can install or upgrade with no other download step:
+
+```sh
+curl -fsSLO https://github.com/moneytosms/pigeon/releases/latest/download/install.py
+python3 install.py desktop --launch   # or: lean
+python3 install.py upgrade            # no-op when already on the newest release
+```
+
+`install.py` pins every download in one run to a single tag, verifies the
+SHA-256 of each package and records the installed tag in
+`~/.local/opt/pigeon/current/.pigeon-version`.
