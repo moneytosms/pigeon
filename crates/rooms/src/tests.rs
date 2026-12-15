@@ -287,3 +287,191 @@ fn targeted_questions_survive_busy_room_and_exclude_removed_senders() {
     );
     assert_eq!(local(&mut host, query), json!([]));
 }
+
+fn room_of(h: &mut State, guest: &mut State) -> String {
+    let link = local(h, json!({"op":"invite","name":"Sprint"}));
+    let room = link["room"].as_str().unwrap().to_owned();
+    invite(h, guest, &room);
+    room
+}
+
+#[test]
+fn an_older_joiner_is_told_to_update_and_both_sides_say_so() {
+    let (mut h, mut a) = (peer("Meera"), peer("Ada"));
+    let room = room_of(&mut h, &mut a);
+    // Ada's request claims a protocol the host no longer serves.
+    let mut req = a.sync_request(&room).unwrap();
+    assert_eq!(req.protocol, Some(PROTOCOL));
+    req.protocol = Some(MIN_PROTOCOL - 1);
+    let reply = h.accept(&a.me, req.clone()).unwrap();
+    let Response::UpdateRequired { protocol, app } = &reply else {
+        panic!("expected an update notice");
+    };
+    assert_eq!((*protocol, app.as_str()), (PROTOCOL, APP_VERSION));
+    let members = local(&mut h, json!({"op":"members","room":room}));
+    let ada = members["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == a.me)
+        .unwrap();
+    assert_eq!(ada["outdated"], true);
+    // The joiner records it and stops; the room is kept for after an update.
+    assert!(a.sync_apply(&h.me, &req, reply).is_err());
+    let mine = local(&mut a, json!({"op":"members","room":room}));
+    assert_eq!(mine["compat"], "update_required");
+    assert_eq!(mine["state"], "open");
+    // A request with no protocol at all is from a pre-protocol build.
+    let mut bare = a.sync_request(&room).unwrap();
+    bare.protocol = None;
+    bare.app = None;
+    assert!(matches!(
+        h.accept(&a.me, bare),
+        Ok(Response::UpdateRequired { .. })
+    ));
+    // After updating, a normal exchange clears both marks.
+    exchange(&mut h, &mut a, &room);
+    assert!(
+        local(&mut a, json!({"op":"members","room":room}))
+            .get("compat")
+            .is_none()
+    );
+    let members = local(&mut h, json!({"op":"members","room":room}));
+    assert!(
+        members["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m.get("outdated").is_none())
+    );
+}
+
+#[test]
+fn update_hint_tracks_only_newer_releases_from_real_peers() {
+    let (mut h, mut a) = (peer("Meera"), peer("Ada"));
+    let room = room_of(&mut h, &mut a);
+    assert_eq!(a.update_hint(), None);
+    let mut answer = |a: &mut State, app: &str, protocol: u32| {
+        let req = a.sync_request(&room).unwrap();
+        let mut reply = h.accept(&a.me, req.clone()).unwrap();
+        if let Response::Open {
+            app: a_,
+            protocol: p,
+            ..
+        } = &mut reply
+        {
+            *a_ = Some(app.into());
+            *p = Some(protocol);
+        }
+        a.sync_apply(&h.me, &req, reply).unwrap();
+    };
+    // Same or older releases and malformed strings change nothing.
+    for (app, protocol) in [
+        (APP_VERSION, PROTOCOL),
+        ("0.1.0", PROTOCOL + 5),
+        ("latest", 99),
+    ] {
+        answer(&mut a, app, protocol);
+        assert_eq!(a.update_hint(), None, "{app}");
+    }
+    let long = format!("1.0.0-{}", "a".repeat(40));
+    answer(&mut a, &long, 9);
+    assert_eq!(a.update_hint(), None);
+    // A newer release is exposed, and kept until something newer arrives.
+    answer(&mut a, "99.0.0", PROTOCOL + 1);
+    let hint = a.update_hint().unwrap();
+    assert_eq!(
+        (hint["app"].as_str(), hint["protocol"].as_u64()),
+        (Some("99.0.0"), Some(u64::from(PROTOCOL) + 1))
+    );
+    assert!(hint["seen"].as_u64().unwrap() > 0);
+    answer(&mut a, "98.0.0", PROTOCOL + 7);
+    assert_eq!(a.update_hint().unwrap()["app"], "99.0.0");
+    answer(&mut a, "99.0.0", PROTOCOL + 2);
+    assert_eq!(a.update_hint().unwrap()["protocol"], PROTOCOL + 2);
+    // Persisted: a reopened profile still knows.
+    let reopened = State::initialize(
+        std::mem::replace(&mut a.db, Connection::open_in_memory().unwrap()),
+        "Ada",
+    )
+    .unwrap();
+    assert_eq!(reopened.update_hint().unwrap()["app"], "99.0.0");
+
+    // Host side: only admitted or pending members count, not strangers.
+    let stranger = peer("Eve");
+    let req = Request {
+        room: room.clone(),
+        name: "Eve".into(),
+        guest: false,
+        nonce: None,
+        after: 0,
+        post: None,
+        protocol: Some(PROTOCOL),
+        app: Some("50.0.0".into()),
+    };
+    assert!(matches!(
+        h.accept(&stranger.me, req),
+        Ok(Response::Declined)
+    ));
+    assert_eq!(h.update_hint(), None);
+    let mut b = peer("Ivy");
+    invite(&mut h, &mut b, &room);
+    let mut req = b.sync_request(&room).unwrap();
+    req.app = Some("50.0.0".into());
+    h.accept(&b.me, req).unwrap();
+    assert_eq!(h.update_hint().unwrap()["app"], "50.0.0");
+}
+
+#[test]
+fn an_invite_from_a_newer_pigeon_asks_for_an_update() {
+    let (mut h, mut a) = (peer("Meera"), peer("Ada"));
+    let link = local(&mut h, json!({"op":"invite","name":"Sprint"}));
+    let link = link["link"].as_str().unwrap();
+    let mut invite = Invite::parse(link).unwrap();
+    assert_eq!(invite.protocol, Some(PROTOCOL));
+    invite.protocol = Some(PROTOCOL + 1);
+    let err = a
+        .local(&json!({"op":"join","link":invite.link()}), 0)
+        .unwrap_err();
+    assert_eq!(err.to_string(), db::NEEDS_UPDATE);
+    let err = a
+        .local(&json!({"op":"join","link":"not a link"}), 0)
+        .unwrap_err();
+    assert_eq!(err.to_string(), "invalid invite");
+    assert_eq!(local(&mut a, json!({"op":"rooms"})), json!([]));
+}
+
+#[test]
+fn a_database_from_before_protocol_checks_opens_and_works() {
+    // The exact schema shipped before this change, with a joined room.
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("
+        CREATE TABLE identity(id INTEGER PRIMARY KEY CHECK(id=1),seed BLOB NOT NULL);
+        CREATE TABLE rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,host TEXT NOT NULL,relay INTEGER NOT NULL,state TEXT NOT NULL,nonce TEXT,cursor INTEGER NOT NULL DEFAULT 0,seen INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE members(room TEXT,device TEXT,name TEXT NOT NULL,guest INTEGER NOT NULL,seen INTEGER NOT NULL,state TEXT NOT NULL,first_seq INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(room,device));
+        CREATE TABLE invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL);
+        CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id),UNIQUE(room,reply_to));
+        CREATE TABLE private_receipts(seq INTEGER PRIMARY KEY,recipient TEXT NOT NULL);
+        INSERT INTO identity VALUES(1,zeroblob(32));
+    ").unwrap();
+    let mut h = peer("Meera");
+    let link = local(&mut h, json!({"op":"invite","name":"Sprint"}));
+    let room = link["room"].as_str().unwrap();
+    db.execute(
+        "INSERT INTO rooms(id,name,host,relay,state) VALUES(?,'Sprint',?,0,'pending')",
+        rusqlite::params![room, h.me],
+    )
+    .unwrap();
+    let mut a = State::initialize(db, "Ada").unwrap();
+    assert_eq!(a.update_hint(), None);
+    assert!(
+        local(&mut a, json!({"op":"rooms"}))[0]
+            .get("compat")
+            .is_none()
+    );
+    a.host_outdated(room, &h.me).unwrap();
+    assert_eq!(
+        local(&mut a, json!({"op":"rooms"}))[0]["compat"],
+        "host_outdated"
+    );
+}
