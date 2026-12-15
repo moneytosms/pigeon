@@ -192,6 +192,8 @@ mod board;
 #[cfg(unix)]
 mod commands;
 #[cfg(unix)]
+mod help;
+#[cfg(unix)]
 mod terminal;
 #[cfg(unix)]
 mod usage;

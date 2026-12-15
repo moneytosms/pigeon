@@ -1,9 +1,65 @@
 # Device key storage contract
 
+## Room signing key (opt-in OS store)
+
+The rooms service signs with one 32-byte Ed25519 seed per Pigeon home. By
+default it stays in `teams.sqlite` (table `identity`), as before. Setting
+`PIGEON_KEYCHAIN=1` for the daemon moves it into the OS secret store through
+`crates/keychain`:
+
+- **macOS:** a generic-password item in the default (login) keychain.
+- **Linux:** an item in the Secret Service default collection (GNOME
+  Keyring, KWallet and others) over the session D-Bus.
+- **Anything else, no session bus, no default collection or a locked
+  store:** the seed stays in the database. Pigeon never unlocks a store or
+  creates a collection.
+
+Each item uses service `dev.moneytosms.pigeon.device` and a random 32-hex
+account, so homes never share an item. The database keeps only a reference
+(`device_key`: account, public key, `pending` or `active`).
+
+Migration copies the existing seed, so the device keeps its identity and
+rooms. The legacy seed is deleted only in the same transaction that marks the
+reference `active`, and only after the store returned the exact seed. A crash
+leaves either the database seed or a `pending` reference that the next start
+finishes or abandons. Writes are create-only and every run uses a fresh
+account, so two processes never race on one item; the single `device_key`
+row decides which one wins.
+
+Once a reference is `active`, Pigeon **fails closed**. If the store is
+locked, refuses, is missing or returns a different key, room requests answer
+`device_key_unavailable` and the daemon logs why. The daemon stays up for
+local use and retries on every room request, so unlocking the store brings
+rooms back without a restart. It never makes a new identity, which
+would silently drop the device from every room. Unsetting `PIGEON_KEYCHAIN`
+does not move the key back. To recover, unlock the store or restore the item.
+
+Known limits, and why this is opt-in:
+
+- macOS uses the legacy file keychain, not the data protection keychain.
+  Its access list trusts the binary that created the item, so an unsigned or
+  rebuilt binary may show the system "allow access" prompt after an upgrade.
+  Choosing Deny leaves rooms unavailable until access is allowed. The gates
+  below still need a signed build with its own access group.
+- Secret Service has no per-app isolation: any process in the desktop
+  session can read the item, as it can read the 0600 database. The gain is
+  that the seed is no longer stored in plain text on disk or in backups of
+  the Pigeon home.
+- `PRAGMA secure_delete` clears the old seed from the database file, but
+  journals, backups and earlier copies of `teams.sqlite` may still hold it.
+- With a session bus but no secrets provider, D-Bus activation may delay the
+  first room request while the lookup times out.
+
+Tests use an in-memory store (`cargo test -p pigeon-rooms`). CI also runs
+`cargo test -p pigeon-keychain -- --ignored` against a throwaway GNOME
+Keyring and a throwaway macOS keychain; never run it against a real store.
+
+## Vault contract (separate, not wired)
+
 **Not an OS keychain implementation.** `pigeon-identity` has no enabled
 platform backend. `Vault::system()` returns `Error::Unavailable` on every
-platform. A private, test-only memory backend exercises this contract. Nothing
-here changes the runtime: the separate local demo still uses disposable keys.
+platform. A private, test-only memory backend exercises this contract. It is
+separate from the room signing key above.
 
 ## Intended local lifecycle
 

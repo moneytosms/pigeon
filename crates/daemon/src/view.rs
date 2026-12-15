@@ -4,8 +4,29 @@ pub fn allowed(req: &serde_json::Value) -> bool {
     let keys: &[&str] = match req["op"].as_str() {
         Some("status" | "providers" | "rooms" | "ask_inbox") => &[],
         Some("profile") => &["name"],
-        Some("send") => &["text", "room", "target"],
-        Some("tail") => &["room", "limit"],
+        Some("send") => &["text", "room", "target", "reply_to", "channel"],
+        Some("tail") => &["room", "limit", "channel"],
+        Some("read") => &["room", "through"],
+        Some("notify_settings") => &["enabled", "preview", "room", "muted"],
+        Some("search") => &["query", "room", "limit"],
+        Some("channels") => &["room"],
+        Some("channel_create") => &["room", "name", "category"],
+        Some("channel_rename") => &["room", "channel", "name"],
+        Some("channel_archive") => &["room", "channel", "archived"],
+        Some("channel_move") => &["room", "channel", "position", "category"],
+        Some("channel_topic") => &[
+            "room",
+            "channel",
+            "topic",
+            "purpose",
+            "repository",
+            "workstream",
+            "conventions",
+            "owners",
+        ],
+        Some("pin" | "unpin") => &["room", "channel", "message"],
+        Some("pins") => &["room", "channel"],
+        Some("channel_mute" | "channel_unmute") => &["room", "channel"],
         Some("ask") => &["provider", "project", "question", "request_id"],
         Some("query") => &[
             "provider",
@@ -16,13 +37,16 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         ],
         Some("sessions") => &["provider", "project"],
         Some("cancel") => &["request_id"],
-        Some("invite") => &["name", "room"],
+        Some("invite") => &["name", "room", "expires", "ends"],
+        Some("room_rename") => &["room", "name"],
+        Some("room_extend") => &["room", "ends"],
+        Some("room_end" | "room_leave") => &["room"],
         Some("join") => &["link"],
         Some("approve" | "decline" | "remove") => &["room", "member"],
-        Some("ask_settings" | "ask_log") => &["room"],
+        Some("ask_settings" | "ask_log" | "ask_clear") => &["room"],
         Some("ask_binding") => &["room", "provider", "project"],
         Some("ask_trust") => &["room", "member", "enabled"],
-        Some("ask_pause") => &["paused"],
+        Some("ask_pause") => &["paused", "room"],
         Some("ask_review") => &["request_id", "decision", "text"],
         Some("board" | "board_refresh") => &[],
         // File goals read local paths, so they stay CLI-only.
@@ -54,9 +78,8 @@ pub fn allowed(req: &serde_json::Value) -> bool {
             (k == "op" || keys.contains(&k.as_str()))
                 && match k.as_str() {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
-                    "enabled" | "paused" | "claude" | "codex" | "refresh" | "force" => {
-                        v.is_boolean()
-                    }
+                    "enabled" | "paused" | "claude" | "codex" | "refresh" | "force" | "preview"
+                    | "muted" | "archived" => v.is_boolean(),
                     "every" => v.as_u64().is_some_and(|n| (20..=480).contains(&n)),
                     "accept" => v.as_u64().is_some_and(|n| n <= 1440),
                     "instruction" => v
@@ -65,6 +88,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
                     "offset" => v.as_i64().is_some_and(|n| n.abs() <= 14 * 3600),
                     "days" => v.as_u64().is_some_and(|n| (1..=30).contains(&n)),
                     "limit_alert" => v.as_u64().is_some_and(|n| (50..=100).contains(&n)),
+                    // Same bounds as pigeon_room_wire::INVITE_{MIN,MAX}_SECS. The
+                    // desktop shell compiles this file without that crate.
+                    "expires" => v.as_u64().is_some_and(|n| (300..=604_800).contains(&n)),
+                    "position" => v.as_u64().is_some_and(|n| (1..=32).contains(&n)),
                     _ => v
                         .as_str()
                         .is_some_and(|s| s.len() <= 8192 && !s.contains('\0')),
@@ -89,6 +116,19 @@ mod tests {
             json!({"op":"profile","name":{"nested":true}}),
             json!({"op":"invite","relay":"https://example.org"}),
             json!({"op":"ask_trust","enabled":"true"}),
+            json!({"op":"invite","expires":"1d"}),
+            json!({"op":"invite","expires":60}),
+            json!({"op":"invite","expires":8 * 24 * 3600}),
+            json!({"op":"room_end","room":"r","ends":"24h"}),
+            json!({"op":"room_leave","room":"r","name":"x"}),
+            json!({"op":"room_extend","room":"r","ends":7}),
+            json!({"op":"channel_archive","room":"r","channel":"c","archived":"yes"}),
+            json!({"op":"channel_move","room":"r","channel":"c","position":"1"}),
+            json!({"op":"channel_create","room":"r","name":"n","id":"chosen"}),
+            json!({"op":"channel_topic","room":"r","channel":"c","prompt":"x"}),
+            json!({"op":"pin","room":"r","message":{"id":"m"}}),
+            json!({"op":"channel_mute","room":"r","channel":"c","muted":true}),
+            json!({"op":"channel_unmute","room":"r","channel":{"id":"c"}}),
             json!({"op":"board_add","source":"file","path":"/etc/passwd"}),
             json!({"op":"board_add","source":"file"}),
             json!({"op":"board_add","source":"list","items":[]}),
@@ -106,6 +146,59 @@ mod tests {
             assert!(!allowed(&request));
         }
         assert!(allowed(&json!({"op":"send","text":"Hello","room":"local"})));
+        assert!(allowed(&json!({"op":"read","room":"r","through":"m"})));
+        assert!(!allowed(&json!({"op":"read","room":"r","seq":0})));
+        assert!(allowed(
+            &json!({"op":"notify_settings","room":"r","muted":true})
+        ));
+        assert!(!allowed(&json!({"op":"notify_settings","preview":"yes"})));
+        assert!(!allowed(&json!({"op":"notify_settings","sound":"/tmp/x"})));
+        assert!(allowed(
+            &json!({"op":"search","query":"lunch","room":"r","limit":20})
+        ));
+        assert!(!allowed(
+            &json!({"op":"search","query":"lunch","target":"m"})
+        ));
+        assert!(!allowed(&json!({"op":"search","query":["lunch"]})));
+        assert!(allowed(
+            &json!({"op":"invite","name":"Sprint","expires":1800})
+        ));
+        assert!(allowed(&json!({"op":"ask_pause","room":"r","paused":true})));
+        assert!(allowed(&json!({"op":"ask_clear","room":"r"})));
+        assert!(!allowed(
+            &json!({"op":"ask_clear","room":"r","paused":true})
+        ));
+        assert!(!allowed(
+            &json!({"op":"ask_pause","room":"r","paused":"true"})
+        ));
+        for op in [
+            json!({"op":"invite","name":"Team","ends":"48h"}),
+            json!({"op":"room_rename","room":"r","name":"Release"}),
+            json!({"op":"room_extend","room":"r","ends":"7d"}),
+            json!({"op":"room_end","room":"r"}),
+            json!({"op":"room_leave","room":"r"}),
+        ] {
+            assert!(allowed(&op), "{op}");
+        }
+        assert!(allowed(
+            &json!({"op":"send","text":"Same","room":"r","reply_to":"q"})
+        ));
+        assert!(!allowed(&json!({"op":"tail","room":"r","reply_to":"q"})));
+        assert!(allowed(
+            &json!({"op":"channel_move","room":"r","channel":"c","position":2})
+        ));
+        assert!(allowed(
+            &json!({"op":"send","text":"Hi","room":"r","channel":"frontend"})
+        ));
+        assert!(allowed(
+            &json!({"op":"channel_topic","room":"r","channel":"c","owners":"Ada"})
+        ));
+        assert!(allowed(
+            &json!({"op":"channel_mute","room":"r","channel":"#frontend"})
+        ));
+        assert!(allowed(
+            &json!({"op":"channel_unmute","room":"r","channel":"c"})
+        ));
         assert!(allowed(&json!({"op":"board"})));
         assert!(allowed(
             &json!({"op":"board_add","source":"milestone","repo":"a/b","milestone":"M1"})
