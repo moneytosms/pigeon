@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 pigeon-snapshot = { path = "../snapshot" }
 pigeon-daemon = { path = "../daemon" }
+pigeon-room-wire = { path = "../room-wire" }
 tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
