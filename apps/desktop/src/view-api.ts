@@ -6,6 +6,8 @@ export type Person = {
   mine?: boolean;
   guest?: boolean;
   online?: boolean;
+  /** Host view only: this member's Pigeon is too old for the room. */
+  outdated?: boolean;
 };
 export type Room = {
   id: string;
@@ -13,8 +15,15 @@ export type Room = {
   owner: boolean;
   mine?: string;
   state: "open" | "pending" | "declined" | "offline" | "removed";
+  /** Joiner view only: a version mismatch with the host stops syncing. */
+  compat?: "host_outdated" | "update_required";
+  /** Host away, but members still reach each other on a live signed roster. */
+  direct?: boolean;
   members: Person[];
   pending: Person[];
+  unread?: number;
+  mentions?: number;
+  first_unread?: string | null;
 };
 export type Message = {
   id: string;

@@ -37,6 +37,7 @@ try {
         if (cmd === "workspace") {
           switch (q.op) {
             case "status": return { name: "Me" };
+            case "notify_settings": return { enabled: true, preview: false, muted: [] };
             case "ask_inbox": return window.askReviews.length ? [] : [{
               id: "draft", request_id: "draft", room: "First", asker: "recipient",
               question: "Will the code fit?", status: "running", answer: null,

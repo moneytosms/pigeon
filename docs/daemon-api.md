@@ -32,6 +32,15 @@ The repository pins Rust in `rust-toolchain.toml`. No GUI toolkit, Node or agent
 
 Use the same executable for `daemon start`, `daemon status`, `daemon stop` or the foreground `daemon run`. Starting twice reuses the daemon. A normal command starts it on demand. The fake adapter is enabled only when **the daemon starts** with `PIGEON_TEST_PROVIDER=1`. It echoes a question, never inspects a project and cannot prove real provider behavior.
 
+### Start at login (opt-in)
+
+Rooms only deliver while your daemon runs. `pigeon daemon autostart on` writes one per-user login entry that runs this executable with `daemon run`, carrying `PIGEON_HOME` if it is set:
+
+- Linux: a systemd user unit at `$XDG_CONFIG_HOME/systemd/user/pigeon.service` (default `~/.config`), linked into `default.target.wants`.
+- macOS: a LaunchAgent at `~/Library/LaunchAgents/dev.moneytosms.pigeon.daemon.plist` with `RunAtLoad`.
+
+Pigeon never calls `systemctl` or `launchctl`, so the change takes effect at your next login; run `pigeon daemon start` to start now. The daemon restarts only after a crash, never after `pigeon daemon stop`. `pigeon daemon autostart status` says whether the entry exists and whether it still points at this executable and home (run `on` again after moving the binary). `off` removes only files that carry Pigeon's marker line and a wants link that points at them. Paths that need quoting (`"`, `\`, `%`, `$`, backticks or control characters) are refused. With `--json` each form returns `{enabled,current,platform,file}`.
+
 ## Connect
 
 Default directory: `$HOME/.pigeon`. To isolate a profile, set `PIGEON_HOME` to a short absolute path beneath a trusted parent. Use the same value in each client. The directory is private (0700); the Unix stream socket `daemon.sock` and singleton lock `daemon.lock` are private (0600). Linux also checks the connecting UID. Directory and socket must belong to the effective user; unsafe paths are rejected, not silently repaired. Any process running as this user is inside the trust boundary. Do not expose the socket through a network proxy or forward arbitrary JSON from a renderer or peer.
@@ -43,7 +52,7 @@ Open **one connection per request**. Send a UTF-8 JSON object and one LF byte. R
 {"ok":true,"data":{"room":"local","id":"1","author":"local","name":"Mina","at":1800000000,"mine":true,"kind":"human","text":"Can we ship?","delivered":true}}
 ```
 
-An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable` and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
+An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable`, `invalid_invite`, `invite_needs_update`, `invite_expired`, `invalid_expiry`, `device_key_unavailable` (the room key is in the OS secret store but cannot be read; see [identity.md](identity.md)) and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
 
 ## Messages and rooms
 
@@ -51,35 +60,77 @@ Every request includes `op`. A question mark after a field below marks it option
 
 | Operation | Fields | Reply data |
 |---|---|---|
-| `status` | none | `{pid,name}`. Empty name means setup is needed for shared rooms. |
+| `status` | none | `{pid,name,app,protocol,update?,release?}`. Empty name means setup is needed for shared rooms. `update` is a teammate's newer build, see [Versions and updates](#versions-and-updates). `release: {current,latest}` appears only when a release install knows of a newer published tag. |
 | `profile` | `name?` | Read or set the display name; returns status. |
+| `notify_settings` | `enabled?,preview?,room?,muted?` | `{enabled,preview,muted}`. Alerts are on and previews off by default. `room` and `muted` go together to mute or unmute one room. The desktop app reads this to decide when to alert; the daemon itself never shows notifications. |
 | `stop` | none | `{stopping:true}`. The Rust client waits for socket retirement. |
-| `send` | `room?,text,target?,channel?` | Stored message. Only shared rooms allow a target member ID or a channel. |
+| `send` | `room?,text,target?,reply_to?,channel?` | Stored message. Only shared rooms allow a target member ID, a `reply_to` message ID or a channel. A reply stays in its parent's channel. |
 | `tail` | `room?,limit?,channel?` | Messages oldest first, default last 50. Use 1 to 100. With `channel`, only that channel. |
+| `search` | `query,room?,limit?` | Messages whose text or author name contains every word of `query`, newest first, each with `room_name`. Covers the local room and every shared room unless `room` narrows it. Up to 8 words and 200 characters; limit 1 to 50, default 20. Matching ignores case and treats `%` and `_` as plain text. Search runs on this device only. |
 | `subscribe` | `room?` | Continuous events, described below. |
 | `rooms` | none | Shared room summaries. |
-| `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending}`; mine is the local device ID. |
-| `invite` | `room?,name?` | `{room,link}`. Omit room to create a room. Treat the link as private. |
-| `join` | `link` | `{room,state}`; pending until the host approves. |
+| `members` | `room` | One summary: `{id,name,state,owner,ends,mine,members,pending,unread,mentions,first_unread,compat?}`; mine is the local device ID. |
+| `read` | `room,through?` | `{room,unread,mentions,first_unread}` after moving this device's read cursor to `through` (a message ID) or the latest message. |
+| `invite` | `room?,name?,expires?,ends?` | `{room,link,expires_at}`. Omit room to create a room. `expires` is the link's lifetime in seconds, 300 (5 minutes) to 604800 (7 days); default 86400 (24 hours). `expires_at` is the Unix-seconds deadline, also stated in the link. `ends` is the room's lifetime: `24h`, `48h`, `7d` or `none` (default), only accepted when creating. Treat the link as private. |
+| `join` | `link` | `{room,state}`; pending until the host approves. `invite_needs_update` means the link came from a newer Pigeon. Fails with `invite_expired` when the link's stated deadline passed more than 5 minutes ago. |
 | `approve`, `decline`, `remove` | `room,member` | Host action: `{room,member,state}`. Use the member ID, not the display name. |
+| `room_rename` | `room,name` | Host action: rename for every member. Returns the summary. |
+| `room_extend` | `room,ends` | Host action, before the end passes: move a scheduled end later by `24h`, `48h` or `7d` (a room with no end gets one counted from now), or remove it with `none`. Returns the summary. |
+| `room_end` | `room` | Host action: end the room now. Final. Returns the summary with state `ended`. |
+| `room_leave` | `room` | Member action: delete this device's copy and tell the host. Returns the summary with state `leaving`, then `left`. |
 | `channels` | `room` | `{room,owner,version,channels}` in display order, described below. |
 | `channel_mute`, `channel_unmute` | `room,channel` | Your pigeon only, local: `{room,channel,name,muted}`. Any member, described below. |
 | `channel_create` | `room,name,category?` | Host action: the new channel. |
 | `channel_rename` | `room,channel,name` | Host action: the channel, same ID. |
 | `channel_archive` | `room,channel,archived?` | Host action. `archived` defaults to true; false reopens it. |
 | `channel_move` | `room,channel,position?,category?` | Host action. Position 1 is the top. An empty category clears it. |
+| `channel_topic` | `room,channel?,topic?,purpose?,repository?,workstream?,conventions?,owners?` | Host action: the channel. Absent fields stay; an empty string clears one. |
+| `pin`, `unpin` | `room,channel?,message` | Host action: the channel with its `pins`. Repeating either is harmless. |
+| `pins` | `room,channel?` | `{room,channel,pins:[{id,message}]}`, oldest pin first. |
 
-Omitting the room for a message selects `local`, a private notebook outside all peer outboxes. Notes persist in SQLite, with a 32 KiB body limit. Shared room messages have a 4096-byte limit and fewer than 16 newlines. IDs and authors are opaque strings; times are Unix seconds. Never supply `kind`, `reply_to`, `author`, `local_name`, `mine` or `delivered`. A shared message can carry `target` or `reply_to`; absent values may be null. A pigeon answer references the question ID via `reply_to`. Delivery means local persistence in the notebook or host acceptance in a shared room, **not** that someone read the message.
+Unread state is a private cursor on this device. It is never sent to peers and other members can't see what you've read. `unread` counts messages from others after the cursor, `mentions` the subset that target you, and `first_unread` is the oldest of them or null. Your own messages and request receipts never count. The cursor never moves backwards; a message from another room, or another member's private receipt, is refused. The local notebook always reports zero.
+
+An invite is single use, and a room has at most one live invite: creating another replaces the previous one. The host stores each invite's deadline and declines a redemption after it exactly as it declines a wrong secret, so the joiner cannot tell the two apart. The deadline in the link only lets a joiner refuse a clearly stale link early; the host's stored deadline decides. Links made before invites expired carry no deadline and still parse; the host gave their stored invites 24 hours from the upgrade.
+
+Omitting the room for a message selects `local`, a private notebook outside all peer outboxes. Notes persist in SQLite, with a 32 KiB body limit. Shared room messages have a 4096-byte limit and fewer than 16 newlines. IDs and authors are opaque strings; times are Unix seconds. Never supply `kind`, `author`, `local_name`, `mine` or `delivered`. A shared message can carry `target` or `reply_to`; absent values may be null. A pigeon answer references the question ID via `reply_to`.
+
+To reply as a person, send `reply_to` with the 32-character ID of an earlier message in the same shared room. The daemon always sends a reply as `kind:"human"`; a client can never choose `pigeon` or `ask_status`. The parent must be a person's message or a pigeon answer that you have received; the host refuses a missing parent, a parent from another room, a private `ask_status` receipt or history from before you joined. Any number of people may reply to the same message, and a reply may also carry `target` to mention someone. The local notebook does not accept `reply_to`. Delivery means local persistence in the notebook or host acceptance in a shared room, **not** that someone read the message.
+
+### Room lifetime
+
+A room lasts until its host ends it unless the host chose `ends` when creating it. `ends` in a summary is a Unix time, or null for no scheduled end; members learn it, renames and the end from the host on their next sync. The host enforces the end by its own clock: once it passes, or after `room_end`, the host answers every request for the room with a final `ended` status and accepts no posts, invites or extensions. A member refuses new sends once its own clock passes the end, and deletes its copy five minutes later (or as soon as the host says `ended`), so that an extension made just before the end can still arrive.
+
+Ending, expiring and leaving delete the room's messages, private receipts, roster and invites from this device. The room stays listed as a tombstone with its ID, name, host and state (`ended` or `left`, briefly `leaving` while the member tries to reach the host for up to a minute). A member that left is marked removed at the host and cannot rejoin with a new link. Deletion cannot reach other devices that are offline, backups, or messages already copied elsewhere.
+
+Summary states: `open`, `pending`, `offline` (member view, no recent host contact), `declined`, `removed`, `leaving`, `left` and `ended`.
+
+### Versions and updates
+
+Shared rooms speak a numbered room protocol (currently 2, QUIC ALPN `pigeon/team/2`). Every handshake carries the sender's protocol and Pigeon release, and new invite links carry the protocol too. When two builds can't talk, both sides say so instead of the room going quiet:
+
+- **Room summary (joiner):** `compat` is `"host_outdated"` when the host was confirmed to speak only the first protocol (`pigeon/team/1`), or `"update_required"` when the host answered that this build is too old. It is absent otherwise, including when the host is simply offline. `state` keeps its usual value, and the mark clears after the next successful sync.
+- **Room summary (host):** a member or pending row has `outdated:true` when that device last connected with a protocol this host no longer serves. The old device receives no roster or messages, only a connection close with a short reason. The mark clears when it reconnects on a current build. It is never sent to other members.
+- **`join`:** an invite from a newer Pigeon fails with `invite_needs_update` rather than `invalid_invite`.
+
+`status` is the input for an "update available" hint:
+
+```json
+{"pid":4271,"name":"Mina","app":"0.9.0","protocol":2,"update":{"app":"0.10.0","protocol":2,"seen":1800000000}}
+```
+
+`app` and `protocol` describe this build. `update` appears only when an authenticated room peer (a pinned host, or an approved or pending member of a room this device hosts) announced a newer release, compared by semver, or the same release with a newer protocol. `seen` is when it was recorded, in Unix seconds. Malformed or older strings are ignored. The value is persisted, so it survives a restart, and it disappears once this build catches up. It is a hint from peers, not a verified release: fetch and check the actual release before installing anything. The daemon makes no network call for it.
 
 ### Channels
 
-Every shared room starts with `#general`, whose ID equals the room ID. A channel row is `{id,name,category,archived,general,position,muted}`; `muted` is this device's local setting, described under requests below. Wherever a request takes `channel`, pass the stable ID or the current name, with or without `#`, ignoring case; prefer IDs, because names can change. Without `channel`, `send` posts to `#general`, and messages from older peers that carry no channel belong to `#general`. Every message reply includes its resolved `channel` ID. A pigeon reply or request receipt always stays in its question's channel.
+Every shared room starts with `#general`, whose ID equals the room ID. A channel row is `{id,name,category,archived,general,position,topic,context,pins,muted}`; `muted` is this device's local setting, described under requests below. Wherever a request takes `channel`, pass the stable ID or the current name, with or without `#`, ignoring case; prefer IDs, because names can change. Without `channel`, `send` posts to `#general`, and messages from older peers that carry no channel belong to `#general`. Every message reply includes its resolved `channel` ID. A pigeon reply or request receipt always stays in its question's channel.
 
 Only the room host changes channels. Names are 1 to 32 visible characters without spaces or a leading `#`, unique in the room ignoring case, archived channels included. A category is an optional label of up to 40 characters. A room holds at most 32 channels. `#general` can be renamed but not archived. An archived channel stays readable; the host refuses new posts to it, including posts queued before a member learned of the archive (they appear with `failed:true`).
 
 Each change produces a new version of the room's channel list, signed by the host. Members receive the whole list during their normal sync whenever their version is older, and verify it against the host key in their invite. A member admitted later therefore sees every channel, even though it receives no messages from before its admission. Until a member's first sync, it sees `#general` only. All channels have the same membership; a channel is not private.
 
-Channel errors use these codes: `not_owner`, `unknown_channel`, `channel_exists`, `channel_limit`, `channel_archived`, `general_channel`, `invalid_name`, `invalid_category`, `invalid_position`, `invalid_channel` and `too_many_muted_channels`. The `local` notebook has no channels; passing `channel` there is `invalid`.
+A channel can carry a short `topic` and structured `context`: `purpose`, `repository` (a label such as `web-app`, never a local path), `workstream`, `conventions` and `owners`. Each is one line of plain visible text, at most 200 bytes, without leading or trailing spaces. Members display them as text. They are not instructions: no pigeon passes them to a provider, and they never change a binding, trust or any permission. The host can pin up to 50 messages per channel; a pin must name a message the host accepted into that channel, and a private request receipt cannot be pinned. Topics, context and pins travel inside the signed channel list, so a member admitted later receives them. Pins are IDs only: `pins` returns `message:null` for a message this device does not hold, such as one posted before the member was admitted. An archived channel also refuses topic and pin changes.
+
+Channel errors use these codes: `not_owner`, `unknown_channel`, `channel_exists`, `channel_limit`, `channel_archived`, `general_channel`, `invalid_name`, `invalid_category`, `invalid_position`, `invalid_channel`, `invalid_topic`, `invalid_context`, `unknown_message`, `pin_limit` and `too_many_muted_channels`. The `local` notebook has no channels; passing `channel` there is `invalid`.
 
 ### Live events
 
@@ -100,7 +151,7 @@ A shared-room status contains `room,state,members,pending`; a `delivery` event u
 |---|---|---|
 | `providers` | none | Array of `{id,installed,version,signed_in,sign_in,approval_only}`. Version and signed-in state may be null. |
 | `sessions` | `provider,project` | Array of `{id,project,state,at}`. The ID is adapter-scoped; the timestamp is in seconds. |
-| `ask` | `provider,project,question,request_id?` | `{answer}` from a new project-only question, not session history. |
+| `ask` | `provider,project,question,request_id?` | `{answer}` from a new project-only question, not session history. The provider receives up to five source excerpts and a read-only Git summary of that project (see the [provider README](../crates/daemon/src/provider/README.md)). |
 | `query` | Same as ask plus `session_id` | `{answer}` from an existing session snapshot, without writing a turn into that session. |
 | `cancel` | `request_id` | `{cancelled:true}` acknowledges a cancellation request, not completion. |
 
@@ -110,9 +161,15 @@ Use `claude`, `codex`, `opencode` or `agy`. Installation is not proof of authent
 
 A client resolves an explicit mention to a roster member and sends a human message with `room`, `target` (member ID) and `text` (question). Do not treat arbitrary occurrences of @ in prose or code as intent. The following operations run on the **recipient's private socket**. Neither a local project path nor a draft belongs in public room traffic.
 
-- `ask_binding`: `room,provider,project`; use a canonical, absolute project directory. Rebinding clears trusted members. `ask_settings` with `room` reads the private binding, pause state and trusted IDs.
+- `ask_binding`: `room,provider,project`; use a canonical, absolute project directory. Rebinding clears trusted members. `ask_settings` with `room` reads the private binding, trusted IDs, `paused` (global) and `room_paused`.
 - `ask_inbox`: optional `room`. Use the returned `request_id` in `ask_review` with `decision:"prepare"` to permit drafting, `"decline"` to decline or `"approve"` to publish a reviewed draft. Only approve accepts an optional replacement `text`. Preparing does not approve publication.
-- `ask_trust`: `room,member,enabled` (boolean). Trust never overrides an approval-only adapter. `ask_pause`: `paused` (boolean) controls automatic replies. `ask_log` with optional `room` lists sent automatic replies.
+- `ask_trust`: `room,member,enabled` (boolean). Trust never overrides an approval-only adapter. `ask_pause`: `paused` (boolean) controls automatic replies in every room. `ask_log` with optional `room` lists sent automatic replies.
+- `ask_pause` with `room,paused` is that room's kill switch. A paused room never drafts or publishes, not even an owner-prepared or approved reply (approve fails with `room_paused`); running work for it is cancelled and declined. Other rooms keep working, and queued requests stay until they expire, so they can still run if you resume within the review window. Global pause still wins: resuming a room does not lift it. Room pause survives rebinding and clearing. Returns `{room,paused}`.
+- `ask_clear`: `room`. Removes that room's binding, trusted IDs, queued requests and sent log, and cancels its running provider work. Requests sent before the clear never re-enter the queue, even after rebinding. Returns `{cleared:true,removed}` (entries removed). It is local only: nothing is sent to the room, and already delivered replies stay with their recipients.
 - `channel_mute` / `channel_unmute`: `room,channel` (ID or name, as for other channel requests). A muted channel never wakes your pigeon: a mention there stays an ordinary chat message you can read, and creates no request. Requests already queued from that channel wait, even if prepared, and a draft from it is never sent, not even on approve (`channel_muted`). Unmuting lets queued requests continue while they are within the 15-minute window; mentions sent while the channel was muted never become requests afterwards. A draft that was already running when you muted finishes, but is held for your review rather than sent automatically. Mute is not a kill switch; `ask_pause` stops running work. Muting `#general` uses the room ID. The setting is per device, persists across restarts and survives rebinding; it is never sent to the room, and the asker gets no receipt for a muted mention. Inbox entries include their `channel` ID and `channel_muted`.
 
-For a sent question, show a pending check until a matching reply arrives. Match on room, `reply_to == question.id`, and `author == question.target`. An approved answer has `kind:"pigeon"`. A signed `kind:"ask_status"` receipt contains only `text:"declined"` or `text:"failed"` and is routed to the original asker rather than broadcast. The routing host processes and stores this metadata; it is not hidden from the host. Never treat a receipt as a message to an agent. If there is no result after the 15-minute review window, show that the request expired rather than presuming approval or a provider failure.
+Only a root question wakes a pigeon. A human reply never enters anyone's request queue, even when it carries `target`; the target still sees the mention. Each question has at most one pigeon answer or `ask_status` receipt. People's replies do not use up that slot.
+
+When you reply to a teammate's question that is pending in your own queue (queued, drafting or waiting for review), your daemon cancels that request: the draft is discarded, nothing is published and no receipt is sent. `ask_inbox` then shows its status as `cancelled`. Only a direct reply to the question ID counts. A request that is already publishing is not cancelled, but room storage refuses a pigeon answer to a question you have already answered yourself.
+
+For a sent question, show a pending check until a matching reply arrives. Match on room, `reply_to == question.id`, `author == question.target`, and a `kind` of `pigeon` or `ask_status`; a human reply from the target is an answer in person and also settles the check. An approved answer has `kind:"pigeon"`. A signed `kind:"ask_status"` receipt contains only `text:"declined"` or `text:"failed"` and is routed to the original asker rather than broadcast. The routing host processes and stores this metadata; it is not hidden from the host. Never treat a receipt as a message to an agent. If there is no result after the 15-minute review window, show that the request expired rather than presuming approval or a provider failure.
