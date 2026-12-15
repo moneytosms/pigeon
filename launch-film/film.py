@@ -201,7 +201,7 @@ def watch(t):
         q=out(t,a,.45);yy=128+i*142;xx=42+(44 if i==2 else 0)
         group(xx+60*(1-q),yy)
         box(0,0,760-(44 if i==2 else 0),122,18,H)
-        if i==0 and t>1.7:box(0,0,716,122,18,R,4,.5+.5*sin(t*7))
+        if i==0 and t>1.7:box(0,0,760,122,18,R,4,.5+.5*sin(t*7))
         sprite(62,61,.82,t,SPRITE_COLS[i%4] if i!=2 else SPRITE_COLS[0],i)
         text(name,124,52,38,P,'b','l',330)
         text(step,124,96,26,L,'m','l',390)
@@ -219,7 +219,7 @@ def board(t):
     note('Private until you share counts.',122,662,t-.7,64,G,-.05,800)
     card(950,178,830,700,t,D,.02)
     tag(34,36,'MILESTONE 1',M,I,240)
-    text('ESTIMATE',560,72,24,L,'m')
+    text('BY LANE',600,72,24,L,'m')
     lanes=(('Rooms',.82,M),('Desktop',.58,L),('Docs',.35,A))
     for i,(name,frac,col) in enumerate(lanes):
         a=.35+i*.22
