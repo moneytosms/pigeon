@@ -6,6 +6,9 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("profile") => &["name"],
         Some("send") => &["text", "room", "target"],
         Some("tail") => &["room", "limit"],
+        Some("read") => &["room", "through"],
+        Some("notify_settings") => &["enabled", "preview", "room", "muted"],
+        Some("search") => &["query", "room", "limit"],
         Some("ask") => &["provider", "project", "question", "request_id"],
         Some("query") => &[
             "provider",
@@ -31,7 +34,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
             (k == "op" || keys.contains(&k.as_str()))
                 && match k.as_str() {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
-                    "enabled" | "paused" => v.is_boolean(),
+                    "enabled" | "paused" | "preview" | "muted" => v.is_boolean(),
                     // Same bounds as pigeon_room_wire::INVITE_{MIN,MAX}_SECS. The
                     // desktop shell compiles this file without that crate.
                     "expires" => v.as_u64().is_some_and(|n| (300..=604_800).contains(&n)),
@@ -66,6 +69,20 @@ mod tests {
             assert!(!allowed(&request));
         }
         assert!(allowed(&json!({"op":"send","text":"Hello","room":"local"})));
+        assert!(allowed(&json!({"op":"read","room":"r","through":"m"})));
+        assert!(!allowed(&json!({"op":"read","room":"r","seq":0})));
+        assert!(allowed(
+            &json!({"op":"notify_settings","room":"r","muted":true})
+        ));
+        assert!(!allowed(&json!({"op":"notify_settings","preview":"yes"})));
+        assert!(!allowed(&json!({"op":"notify_settings","sound":"/tmp/x"})));
+        assert!(allowed(
+            &json!({"op":"search","query":"lunch","room":"r","limit":20})
+        ));
+        assert!(!allowed(
+            &json!({"op":"search","query":"lunch","target":"m"})
+        ));
+        assert!(!allowed(&json!({"op":"search","query":["lunch"]})));
         assert!(allowed(
             &json!({"op":"invite","name":"Sprint","expires":1800})
         ));

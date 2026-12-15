@@ -4,14 +4,13 @@
 
 ## Repeat locally
 
-Install the [workspace prerequisites](../README.md#verify-the-workspace) first. From the repository root:
+Install the [workspace prerequisites](../README.md#build-from-source) first. From the repository root:
 
 | Command | What fails the check |
 | --- | --- |
 | `sh scripts/check.sh` | Formatting, Clippy warnings, Rust tests, field checklist parser tests, frontend tests, TypeScript errors or production build failure. |
 | `cargo test --locked -p pigeon-cli --test restart` | A CLI save confirmed before forced process exit disappears, crosses a channel or private directory, or leaks into a new room's search. This is also in the workspace tests. |
 | `sh scripts/check-loopback.sh` | Direct or isolated HTTPS-relay transport proof fails, or the explicit independent process approval/retry/revoke or refusal tests are absent or fail. See [their boundaries](../spikes/iroh/README.md). |
-| `CHROMIUM=/absolute/path/to/chromium node apps/desktop/tests/preview.mjs` | After `pnpm build`, the disposable browser demo cannot complete its keyboard, mention, search or responsive-layout flow, the read-only fixture becomes interactive or stays visible past expiry, or the page tries to fetch a nonlocal resource. This is not a native window test. |
 
 For the browser checks below, build once with `pnpm build` and set
 `CHROMIUM` to an installed Chromium or Chrome executable. Each row states
@@ -19,8 +18,6 @@ what a user should experience, not a claim that the full product ships.
 
 | Try this | Expected outcome | Check |
 | --- | --- | --- |
-| Send a mention before opening settings | Chat needs no login. The sample response count stays unchanged. Provider instructions do not activate a tool, request credentials or contact a service. | `node apps/desktop/tests/provider-guide-smoke.mjs` |
-| Skip or replay the demo guide | Keyboard navigation, draft preservation and focus restoration work, including narrow layouts. The guide never opens over a read-only snapshot. | `node apps/desktop/tests/guide-smoke.mjs` |
 | Turn on reduced motion | The carrier stays still. With motion enabled it greets once, without obscuring channel controls. | `node apps/desktop/tests/brand-smoke.mjs` |
 | Approve or decline a [human chat](human-chat.md) in two terminals | On one Unix account, only peers that pass pin checks and explicit admission can exchange messages. Interrupted receipt and queue recovery are separate library checks. | `sh scripts/check-loopback.sh` |
 | Paste a burst or stop the CLI just after a save | A fresh history process finds exactly the expected lines. The [local stress run](local-stress.md) also reports latency tails. | `python3 scripts/stress-local.py target/release/pigeon` after a release build |
@@ -83,13 +80,3 @@ cargo audit --file Cargo.lock
 cargo audit --file apps/desktop/src-tauri/Cargo.lock
 cargo audit --file spikes/iroh/Cargo.lock
 ```
-
-## Optional large-room diagnostic
-
-Run after the locked install, with a disposable browser:
-
-```sh
-CHROMIUM=/absolute/path/to/chromium node apps/desktop/tests/large-room.mjs
-```
-
-The diagnostic builds the demo in memory with its real in-tab adapter seeded to 9,970 synthetic messages, adds 30 from the keyboard, checks virtualized row count, runs 30 distinct searches and jumps to an old result. It never writes to the normal production bundle, opens a server, or uses a real room. After dropping the first five samples per operation it reports nearest-rank p50/p95, measured from the page's Enter keydown or search input to the first animation frame where the matched row intersects the scroll viewport. Compare under the same browser version, viewport and host load. This is a DOM observation, not a GPU, database, network or real-user benchmark.
