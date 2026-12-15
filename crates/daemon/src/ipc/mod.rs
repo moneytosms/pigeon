@@ -160,6 +160,11 @@ impl Server {
             "agent_board" | "agent_board_set" | "agent_board_run" => {
                 crate::agent_board::request(&self.home, req)
             }
+            "team_share_view"
+            | "team_share"
+            | "team_summary"
+            | "team_summary_review"
+            | "team_board" => crate::team_board::request(&self.home, req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
             | "ask_settings" | "ask_stats" => crate::asks::owner_request(&self.home, req),
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"

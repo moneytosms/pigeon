@@ -47,6 +47,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("agent_board") => &[],
         Some("agent_board_set") => &["enabled", "provider", "every", "instruction", "accept"],
         Some("agent_board_run") => &["force"],
+        Some("team_share_view" | "team_board") => &["room"],
+        Some("team_share") => &["room", "level", "goals", "summary"],
+        Some("team_summary") => &["room", "text"],
+        Some("team_summary_review") => &["room", "decision"],
         _ => return false,
     };
     req.as_object().is_some_and(|map| {
@@ -123,5 +127,17 @@ mod tests {
             &json!({"op":"agent_board_set","provider":"claude","every":20,"enabled":true,"accept":72})
         ));
         assert!(allowed(&json!({"op":"agent_board_run","force":true})));
+        assert!(allowed(
+            &json!({"op":"team_share","room":"r","level":"counts","goals":"a,b","summary":"ask"})
+        ));
+        assert!(allowed(
+            &json!({"op":"team_summary_review","room":"r","decision":"approve"})
+        ));
+        assert!(!allowed(
+            &json!({"op":"team_share","room":"r","goals":["a"]})
+        ));
+        assert!(!allowed(
+            &json!({"op":"team_ingest","room":"r","text":"{}"})
+        ));
     }
 }

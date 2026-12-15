@@ -204,16 +204,20 @@ fn run_once(home: &Path, trigger: &str, force: bool) -> Out<Value> {
     let spec = answer
         .and_then(|a| agent::parse_spec(a["answer"].as_str().unwrap_or("")).map_err(str::to_owned));
     match spec {
-        Ok(spec) => edit(home, |s| {
-            s.spec = Some(spec);
-            s.spec_at = Some(now());
-            s.fingerprint = Some(fp);
-            s.failures = 0;
-            s.pending = false;
-            s.paused = None;
-            record(s, outcome(trigger, "updated", Some(&provider)));
-            Ok(json!({"outcome":"updated"}))
-        }),
+        Ok(spec) => {
+            // Notes may become a team summary; rooms set to "ask" hold them for approval.
+            crate::team_board::propose(home, &spec.notes);
+            edit(home, |s| {
+                s.spec = Some(spec);
+                s.spec_at = Some(now());
+                s.fingerprint = Some(fp);
+                s.failures = 0;
+                s.pending = false;
+                s.paused = None;
+                record(s, outcome(trigger, "updated", Some(&provider)));
+                Ok(json!({"outcome":"updated"}))
+            })
+        }
         Err(error) => {
             let code: String = error
                 .chars()

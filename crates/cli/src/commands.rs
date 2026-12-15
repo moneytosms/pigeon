@@ -118,6 +118,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         let view = match &action {
             super::board::Board::Show { view, .. } => view,
             super::board::Board::Agent(_) => "agent",
+            super::board::Board::Team { .. } => "team",
             _ => "lanes",
         };
         return Ok(Action::Board(action, view));

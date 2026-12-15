@@ -6,6 +6,7 @@ pub mod agent;
 pub mod file;
 pub mod github;
 pub mod metrics;
+pub mod team;
 #[cfg(test)]
 mod tests;
 

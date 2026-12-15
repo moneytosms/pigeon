@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { API } from "./view-api.ts";
 import { AgentBoard } from "./agent-board-view.tsx";
+import { TeamBoard } from "./team-board-view.tsx";
 import {
   addRequest,
   ago,
@@ -26,7 +27,7 @@ import {
   type GoalForm,
 } from "./board-model.ts";
 
-type Tab = "Progress" | "Kanban" | "Lanes" | "Activity" | "Metrics" | "Agent";
+type Tab = "Progress" | "Kanban" | "Lanes" | "Activity" | "Metrics" | "Agent" | "Team";
 const TABS: Tab[] = [
   "Progress",
   "Kanban",
@@ -34,6 +35,7 @@ const TABS: Tab[] = [
   "Activity",
   "Metrics",
   "Agent",
+  "Team",
 ];
 const NEXT: Record<BoardState, BoardState> = {
   open: "in_progress",
@@ -412,6 +414,7 @@ export function RoadmapBoard({ api }: { api: API }) {
       )}
 
       {tab === "Agent" && <AgentBoard api={api} />}
+      {tab === "Team" && <TeamBoard api={api} />}
 
       {!empty && tab === "Metrics" && (
         <div className="board-metrics">

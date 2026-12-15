@@ -161,3 +161,37 @@ test("agent board: quota and run wording", async () => {
   );
   assert.equal(agentError("confirm_quota"), "Check the run count, then turn it on again.");
 });
+
+test("team board text says exactly what is shared", async () => {
+  const { shareText, goalLine, ageText, toggleGoal, teamError } = await import(
+    "../src/team-board-model.ts"
+  );
+  const base = {
+    room: "r",
+    level: "off",
+    goals: [],
+    summary_mode: "never",
+    summary: null,
+    proposed: null,
+    available: [{ id: "g1", name: "Launch" }],
+    preview: { update: null, bytes: null },
+  };
+  assert.equal(shareText(base), "You share nothing with this room.");
+  assert.equal(
+    shareText({ ...base, level: "items", goals: ["g1"] }),
+    "You share counts and open item titles for: Launch.",
+  );
+  assert.equal(
+    shareText({ ...base, level: "counts", goals: ["gone"] }),
+    "You share nothing with this room.",
+  );
+  assert.equal(
+    goalLine({ name: "x", total: 4, done: 1, doing: 2, blocked: 0 }),
+    "1 of 4 done, 2 in progress, 0 blocked",
+  );
+  assert.equal(ageText({ age_secs: 30, stale: false }), "just now");
+  assert.equal(ageText({ age_secs: 7300, stale: true }), "2 h ago, stale");
+  assert.deepEqual(toggleGoal(["a"], "b"), ["a", "b"]);
+  assert.deepEqual(toggleGoal(["a", "b"], "a"), ["b"]);
+  assert.equal(teamError("summaries_off"), "Turn summaries on for this room first.");
+});

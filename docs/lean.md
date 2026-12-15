@@ -116,6 +116,10 @@ pigeon board agent describe "what to do next and what is stuck"
 pigeon board agent run                               # your agent designs the board once
 pigeon board agent on claude --every 60              # shows the run count; add --yes to turn on
 pigeon board agent off
+pigeon board team ROOM                               # what you share with a room, and what teammates share
+pigeon board team ROOM share counts --goals Today    # nothing is shared until you pick goals
+pigeon board team ROOM share items --summary ask     # open item titles too; agent notes wait for you
+pigeon board team ROOM approve
 pigeon --json board
 ```
 

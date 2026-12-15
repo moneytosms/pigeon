@@ -805,3 +805,18 @@ body {
   gap: 8px;
   align-items: center;
 }
+
+.team-board {
+  display: grid;
+  gap: 12px;
+}
+.team-board fieldset {
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--line, #ddd);
+  border-radius: 6px;
+  padding: 8px;
+}
+.team-board .stale {
+  opacity: 0.6;
+}

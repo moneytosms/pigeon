@@ -12,6 +12,8 @@ pub mod ipc;
 #[cfg(unix)]
 pub mod provider;
 #[cfg(unix)]
+pub(crate) mod team_board;
+#[cfg(unix)]
 pub(crate) mod usage;
 #[cfg(unix)]
 pub mod web;

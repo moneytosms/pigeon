@@ -25,6 +25,11 @@ pigeon board agent on PROVIDER [--every MINUTES] [--yes]
 pigeon board agent off                   Stop the schedule
 pigeon board agent describe TEXT         What you want the board to show
 pigeon board agent run [--force]         Redesign now; --force even if nothing changed
+pigeon board team ROOM                   What you share with a room, and what it shares
+pigeon board team ROOM share off|counts|items [--goals LIST] [--summary never|ask|allow]
+                                         Nothing is shared until you pick goals
+pigeon board team ROOM summary TEXT      Your own line for the room; "" clears
+pigeon board team ROOM approve|decline   Your agent's proposed summary
 
 GOAL is a goal's number, id or name. ITEM is an item's number or id.
 GitHub goals use your signed-in gh CLI, read only. An estimated finish is a
@@ -58,6 +63,75 @@ pub enum Board {
         text: String,
     },
     Agent(Agent),
+    Team {
+        room: String,
+        action: Team,
+    },
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Team {
+    Show,
+    Share {
+        level: &'static str,
+        goals: Option<String>,
+        summary: Option<&'static str>,
+    },
+    Summary(String),
+    Review(&'static str),
+}
+
+fn parse_team(args: &[String]) -> Result<Board, &'static str> {
+    let mut words = Vec::new();
+    let (mut goals, mut summary) = (None, None);
+    let mut iter = args.iter().map(String::as_str);
+    while let Some(arg) = iter.next() {
+        match arg {
+            "--" => {
+                words.extend(iter);
+                break;
+            }
+            "--help" | "-h" => return Ok(Board::Help),
+            "--goals" if goals.is_none() => {
+                goals = Some(iter.next().ok_or("--goals needs a comma list")?.to_string());
+            }
+            "--summary" if summary.is_none() => {
+                summary = Some(match iter.next() {
+                    Some("never") => "never",
+                    Some("ask") => "ask",
+                    Some("allow") => "allow",
+                    _ => return Err("--summary must be never, ask or allow"),
+                });
+            }
+            x if x.starts_with('-') => return Err("unknown option; use -- before literal text"),
+            x => words.push(x),
+        }
+    }
+    let (room, rest) = words.split_first().ok_or("which room? see pigeon rooms")?;
+    let action = match rest {
+        [] => Team::Show,
+        ["share", level] => Team::Share {
+            level: match *level {
+                "off" => "off",
+                "counts" => "counts",
+                "items" => "items",
+                _ => return Err("share level must be off, counts or items"),
+            },
+            goals: goals.take(),
+            summary: summary.take(),
+        },
+        ["summary", text] => Team::Summary(text.to_string()),
+        ["approve"] => Team::Review("approve"),
+        ["decline"] => Team::Review("decline"),
+        _ => return Err("invalid board team command; see pigeon board --help"),
+    };
+    if goals.is_some() || summary.is_some() {
+        return Err("--goals and --summary go with share");
+    }
+    Ok(Board::Team {
+        room: room.to_string(),
+        action,
+    })
 }
 
 #[derive(Debug, PartialEq)]
@@ -127,6 +201,9 @@ fn parse_agent(args: &[String]) -> Result<Board, &'static str> {
 pub fn parse(args: &[String]) -> Result<Board, &'static str> {
     if args.first().is_some_and(|a| a == "agent") {
         return parse_agent(&args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "team") {
+        return parse_team(&args[1..]);
     }
     let mut words = Vec::new();
     let mut name = None;
@@ -396,6 +473,9 @@ fn bar(percent: u64) -> String {
 pub fn render(view: &Value, which: &str) -> String {
     if which == "agent" {
         return render_agent(view);
+    }
+    if which == "team" {
+        return render_team(view);
     }
     let mut out = String::new();
     let mut line = |s: String| {
@@ -668,6 +748,156 @@ fn render_agent(view: &Value) -> String {
     out
 }
 
+fn run_team(room: &str, action: Team) -> Result<Value, String> {
+    let room = json!(room);
+    match action {
+        Team::Show => {}
+        Team::Share {
+            level,
+            goals,
+            summary,
+        } => {
+            let mut req = json!({"op":"team_share","room":room,"level":level});
+            if let Some(list) = goals {
+                let view = ipc::request(&json!({"op":"board"}))?;
+                let ids = list
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|g| !g.is_empty())
+                    .map(|g| find_goal(&view, g))
+                    .collect::<Result<Vec<_>, _>>()?;
+                req["goals"] = json!(ids.join(","));
+            }
+            if let Some(mode) = summary {
+                req["summary"] = json!(mode);
+            }
+            ipc::request(&req)?;
+        }
+        Team::Summary(text) => {
+            ipc::request(&json!({"op":"team_summary","room":room,"text":text}))?;
+        }
+        Team::Review(decision) => {
+            ipc::request(&json!({"op":"team_summary_review","room":room,"decision":decision}))?;
+        }
+    }
+    Ok(json!({
+        "share": ipc::request(&json!({"op":"team_share_view","room":room}))?,
+        "team": ipc::request(&json!({"op":"team_board","room":room}))?,
+    }))
+}
+
+fn render_team(view: &Value) -> String {
+    let mut out = String::new();
+    let mut line = |s: String| {
+        out.push_str(&s);
+        out.push('\n');
+    };
+    let s = |v: &Value| clean(v.as_str().unwrap_or(""));
+    let share = &view["share"];
+    let names: Vec<String> = share["goals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|id| {
+            share["available"]
+                .as_array()?
+                .iter()
+                .find(|g| g["id"] == *id)
+                .map(|g| s(&g["name"]))
+        })
+        .collect();
+    match share["level"].as_str() {
+        Some("counts") | Some("items") if !names.is_empty() => line(format!(
+            "You share {} for: {}",
+            if share["level"] == "items" {
+                "counts and open item titles"
+            } else {
+                "counts only"
+            },
+            names.join(", ")
+        )),
+        _ => line("You share nothing with this room.".into()),
+    }
+    line(format!(
+        "Summary: {}",
+        match share["summary_mode"].as_str() {
+            Some("ask") => "your agent's notes wait for your approval",
+            Some("allow") => "your agent's notes go out as written",
+            _ => "never",
+        }
+    ));
+    if !share["summary"].is_null() {
+        line(format!("  Current: {}", s(&share["summary"])));
+    }
+    if !share["proposed"].is_null() {
+        line(format!(
+            "  Waiting for you: {} (approve or decline)",
+            s(&share["proposed"]["text"])
+        ));
+    }
+    let update = &share["preview"]["update"];
+    if !update.is_null() {
+        line(format!(
+            "Next update is {} bytes:",
+            share["preview"]["bytes"]
+        ));
+        for g in update["goals"].as_array().into_iter().flatten() {
+            line(format!(
+                "  {}: {} of {} done, {} in progress, {} blocked",
+                s(&g["name"]),
+                g["done"],
+                g["total"],
+                g["doing"],
+                g["blocked"]
+            ));
+            for item in g["items"].as_array().into_iter().flatten() {
+                line(format!("    - {}", s(&item["t"])));
+            }
+            if g["more"].as_u64().unwrap_or(0) > 0 {
+                line(format!("    and {} more", g["more"]));
+            }
+        }
+    }
+    let team = &view["team"];
+    let people = team["people"].as_array().cloned().unwrap_or_default();
+    line(String::new());
+    if people.is_empty() {
+        line("No teammate has shared a board here yet.".into());
+        return out;
+    }
+    let t = &team["totals"];
+    line(format!(
+        "Team: {} of {} done, {} in progress, {} blocked (fresh updates only)",
+        t["done"], t["total"], t["doing"], t["blocked"]
+    ));
+    for p in &people {
+        let mins = p["age_secs"].as_u64().unwrap_or(0) / 60;
+        line(format!(
+            "\n{}, {}{}",
+            s(&p["name"]),
+            if mins < 1 {
+                "just now".to_string()
+            } else {
+                format!("{mins} min ago")
+            },
+            if p["stale"] == true { " (stale)" } else { "" }
+        ));
+        for g in p["goals"].as_array().into_iter().flatten() {
+            line(format!(
+                "  {}: {} of {} done, {} blocked",
+                s(&g["name"]),
+                g["done"],
+                g["total"],
+                g["blocked"]
+            ));
+        }
+        if !p["summary"].is_null() {
+            line(format!("  \"{}\"", s(&p["summary"])));
+        }
+    }
+    out
+}
+
 pub fn run(action: Board) -> Result<Value, String> {
     if action == Board::Help {
         return Ok(json!({"help":HELP}));
@@ -718,6 +948,7 @@ pub fn run(action: Board) -> Result<Value, String> {
             ipc::request(&json!({"op":"board_guess","goal":goal,"text":text}))?
         }
         Board::Agent(agent) => run_agent(agent)?,
+        Board::Team { room, action } => run_team(&room, action)?,
     };
     Ok(view)
 }
@@ -728,6 +959,48 @@ mod tests {
     fn p(a: &[&str]) -> Result<Board, &'static str> {
         parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
     }
+    #[test]
+    fn parse_team_board() {
+        assert_eq!(
+            p(&["team", "abc"]),
+            Ok(Board::Team {
+                room: "abc".into(),
+                action: Team::Show
+            })
+        );
+        assert_eq!(
+            p(&[
+                "team",
+                "abc",
+                "share",
+                "items",
+                "--goals",
+                "1,Launch",
+                "--summary",
+                "ask"
+            ]),
+            Ok(Board::Team {
+                room: "abc".into(),
+                action: Team::Share {
+                    level: "items",
+                    goals: Some("1,Launch".into()),
+                    summary: Some("ask")
+                }
+            })
+        );
+        assert!(p(&["team"]).is_err());
+        assert!(p(&["team", "abc", "share", "all"]).is_err());
+        assert!(p(&["team", "abc", "approve", "--goals", "1"]).is_err());
+        assert!(p(&["team", "abc", "share", "counts", "--summary", "yes"]).is_err());
+        assert_eq!(
+            p(&["team", "abc", "summary", "--", "--two left"]),
+            Ok(Board::Team {
+                room: "abc".into(),
+                action: Team::Summary("--two left".into())
+            })
+        );
+    }
+
     #[test]
     fn parse_agent_board() {
         assert_eq!(p(&["agent"]), Ok(Board::Agent(Agent::Show)));

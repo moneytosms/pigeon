@@ -121,6 +121,18 @@ Off by default. The owner's own provider designs a board from a bounded summary 
 
 Timed runs happen only while the daemon runs, skip when the board's fingerprint is unchanged, stop while asks are globally paused, and use only providers cleared for unattended use; an approval-only provider leaves `pending` set for the owner. Three failures in a row turn the schedule off (`paused: failed_3_times`). This is the one opt-in exception to SPEC section 9's no idle model polling.
 
+### Team board
+
+Per room, and nothing is shared until the owner picks goals. Settings and received updates are stored in `team-board.json` in the Pigeon home, readable only by the owner.
+
+- `team_share_view` (`room`): the room's `level` (`off`, `counts` or `items`), picked `goals`, `summary_mode` (`never`, `ask` or `allow`), the approved `summary`, any `proposed` summary waiting for the owner, the board's `available` goals, and `preview`: the exact `update` this room would get and its size in `bytes`.
+- `team_share` (`room`, any of `level`, `goals` as a comma list of goal ids, at most 10, and `summary`). Setting `summary` to `never` clears any summary.
+- `team_summary` (`room`, `text` up to 280 characters; empty clears). Needs summaries on for the room.
+- `team_summary_review` (`room`, `decision` `approve` or `decline`): the agent board's notes, held when the room's mode is `ask`. With `allow` they replace the summary directly.
+- `team_board` (`room`): teammates' updates, newest first, with `age_secs` and `stale` after an hour, and `totals` from fresh updates only.
+
+An update holds, per picked goal, its name and counts (total, done, in progress, blocked), with `items` also the open item titles and states (at most 20 per goal, the rest counted in `more`). It has no links, numbers, labels, assignees or paths, and stays under 3800 bytes by dropping titles first. Making it calls no model.
+
 The estimated finish is a range, never one date. It uses the items closed in the last 21 days and needs at least 10 of them, otherwise its `status` is `not_enough_history`. The weekly rate is spread by ±1.5/√n, and items with a `size:` or `points:` label count by size. A range past two years reads `beyond_horizon`. Nothing here calls a model.
 
 A roadmap file uses headings as lanes and checklist lines as items: `- [ ]` open, `- [/]` or `- [~]` in progress, `- [x]` done. An open GitHub issue counts as in progress when it has an assignee or a label such as `in progress`, `wip` or `in review`. The board is stored in `board.json` and `board-cache.json` in the Pigeon home, readable only by the owner.
