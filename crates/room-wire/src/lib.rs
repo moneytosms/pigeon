@@ -193,6 +193,10 @@ pub struct Request {
     pub nonce: Option<String>,
     pub after: u64,
     pub post: Option<Signed>,
+    /// A member asks the host to remove it. Absent on ordinary syncs, so the
+    /// encoding older hosts accept is unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leave: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -200,6 +204,8 @@ pub enum Response {
     Pending,
     Declined,
     Removed,
+    /// The host ended the room or its scheduled end passed. Final.
+    Ended,
     Rejected {
         id: String,
     },
@@ -208,6 +214,10 @@ pub enum Response {
         members: Vec<Member>,
         events: Vec<(u64, Signed)>,
         accepted: Option<String>,
+        /// Scheduled end in Unix seconds, set by the host. Absent when the
+        /// room lasts until the host ends it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ends: Option<u64>,
     },
 }
 impl Response {
@@ -216,12 +226,14 @@ impl Response {
             name,
             members,
             events,
+            ends,
             ..
         } = self
         else {
             return true;
         };
         if !valid_name(name)
+            || ends.is_some_and(|t| t == 0 || t >= i64::MAX as u64)
             || members.len() > MAX_MEMBERS
             || events.len() > PAGE
             || !members.iter().any(|m| m.id == host && !m.guest)
@@ -245,5 +257,25 @@ impl Response {
             cursor = *seq;
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lifetime_fields_keep_the_old_encoding() {
+        let old = r#"{"room":"r","name":"Ada","guest":false,"nonce":null,"after":3,"post":null}"#;
+        let req: Request = serde_json::from_str(old).unwrap();
+        assert!(!req.leave);
+        assert_eq!(serde_json::to_string(&req).unwrap(), old);
+        let open = r#"{"status":"open","name":"Team","members":[],"events":[],"accepted":null}"#;
+        let resp: Response = serde_json::from_str(open).unwrap();
+        assert!(matches!(resp, Response::Open { ends: None, .. }));
+        assert_eq!(serde_json::to_string(&resp).unwrap(), open);
+        assert_eq!(
+            serde_json::to_string(&Response::Ended).unwrap(),
+            r#"{"status":"ended"}"#
+        );
     }
 }

@@ -58,12 +58,24 @@ Every request includes `op`. A question mark after a field below marks it option
 | `tail` | `room?,limit?` | Messages oldest first, default last 50. Use 1 to 100. |
 | `subscribe` | `room?` | Continuous events, described below. |
 | `rooms` | none | Shared room summaries. |
-| `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending}`; mine is the local device ID. |
-| `invite` | `room?,name?` | `{room,link}`. Omit room to create a room. Treat the link as private. |
+| `members` | `room` | One summary: `{id,name,state,owner,ends,mine,members,pending}`; mine is the local device ID. |
+| `invite` | `room?,name?,ends?` | `{room,link}`. Omit room to create a room. `ends` is `24h`, `48h`, `7d` or `none` (default) and is only accepted when creating. Treat the link as private. |
 | `join` | `link` | `{room,state}`; pending until the host approves. |
 | `approve`, `decline`, `remove` | `room,member` | Host action: `{room,member,state}`. Use the member ID, not the display name. |
+| `room_rename` | `room,name` | Host action: rename for every member. Returns the summary. |
+| `room_extend` | `room,ends` | Host action, before the end passes: move a scheduled end later by `24h`, `48h` or `7d`, or remove it with `none`. Returns the summary. |
+| `room_end` | `room` | Host action: end the room now. Final. Returns the summary with state `ended`. |
+| `room_leave` | `room` | Member action: delete this device's copy and tell the host. Returns the summary with state `leaving`, then `left`. |
 
 Omitting the room for a message selects `local`, a private notebook outside all peer outboxes. Notes persist in SQLite, with a 32 KiB body limit. Shared room messages have a 4096-byte limit and fewer than 16 newlines. IDs and authors are opaque strings; times are Unix seconds. Never supply `kind`, `reply_to`, `author`, `local_name`, `mine` or `delivered`. A shared message can carry `target` or `reply_to`; absent values may be null. A pigeon answer references the question ID via `reply_to`. Delivery means local persistence in the notebook or host acceptance in a shared room, **not** that someone read the message.
+
+### Room lifetime
+
+A room lasts until its host ends it unless the host chose `ends` when creating it. `ends` in a summary is a Unix time, or null for no scheduled end; members learn it, renames and the end from the host on their next sync. The host enforces the end by its own clock: once it passes, or after `room_end`, the host answers every request for the room with a final `ended` status and accepts no posts, invites or extensions. A member refuses new sends once its own clock passes the end, and deletes its copy five minutes later (or as soon as the host says `ended`), so that an extension made just before the end can still arrive.
+
+Ending, expiring and leaving delete the room's messages, private receipts, roster and invites from this device. The room stays listed as a tombstone with its ID, name, host and state (`ended` or `left`, briefly `leaving` while the member tries to reach the host for up to a minute). A member that left is marked removed at the host and cannot rejoin with a new link. Deletion cannot reach other devices that are offline, backups, or messages already copied elsewhere.
+
+Summary states: `open`, `pending`, `offline` (member view, no recent host contact), `declined`, `removed`, `leaving`, `left` and `ended`.
 
 ### Live events
 

@@ -116,7 +116,7 @@ impl Guest {
                 }
                 self.pending = None;
             }
-            Response::Declined | Response::Removed => {
+            Response::Declined | Response::Removed | Response::Ended => {
                 self.open = false;
                 self.pending = None;
                 self.conn = None;
@@ -170,6 +170,7 @@ impl Guest {
             nonce: (!self.open).then(|| self.invite.nonce.clone()),
             after: self.after,
             post: self.pending.clone(),
+            leave: false,
         };
         let packet = serde_json::to_vec(&request).map_err(|_| ())?;
         if packet.len() > MAX_REQUEST {

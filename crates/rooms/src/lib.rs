@@ -63,7 +63,7 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
     let needed = db
         .db
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM rooms WHERE state IN ('open','pending'))",
+            "SELECT EXISTS(SELECT 1 FROM rooms WHERE state IN ('open','pending','leaving'))",
             [],
             |r| r.get::<_, bool>(0),
         )

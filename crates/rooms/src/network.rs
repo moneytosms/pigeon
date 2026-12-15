@@ -102,7 +102,7 @@ pub(super) async fn serve(service: Arc<Service>) {
                     service.relay.store(n as u8,Ordering::Relaxed);
                 }
                 jobs.retain(|_,j|!j.is_finished());
-                if let Ok(rooms)=service.state().and_then(|s|s.remote_rooms()){
+                if let Ok(rooms)=service.state().and_then(|mut s|{s.expire()?;s.remote_rooms()}){
                     for (room,host,relay) in rooms{
                         jobs.entry(room.clone()).or_insert_with(||tokio::spawn(follow(service.clone(),ep.clone(),host,room,relay)));
                     }

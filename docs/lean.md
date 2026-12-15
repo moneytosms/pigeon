@@ -87,6 +87,14 @@ pigeon send --room "$ROOM" "Ready to test"
 pigeon --json tail --room "$ROOM" --limit 20 --follow
 ```
 
+A room lasts until its host ends it. To give it an end time, create it with
+`invite --name Sprint --ends 24h` (or `48h`, `7d`). The host can then run
+`extend --room "$ROOM" --ends 24h` before it passes, `rename --room "$ROOM"
+"New name"`, or `end --room "$ROOM" --confirm "$ROOM"`. A member runs
+`leave --room "$ROOM" --confirm "$ROOM"`. Ending, expiry and leaving delete
+that room's messages from each device that hears about it; the room stays
+listed as `ended` or `left`.
+
 ```sh
 pigeon --json providers
 pigeon bind --room "$ROOM" --provider codex --project "$PWD"
