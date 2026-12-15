@@ -88,6 +88,7 @@ pigeon --json members --room "$ROOM"
 pigeon approve --room "$ROOM" "$MEMBER"              # host
 pigeon send --room "$ROOM" "Ready to test"
 pigeon --json tail --room "$ROOM" --limit 20 --follow
+pigeon search friday lunch                          # notes and rooms, newest first
 ```
 
 ```sh
@@ -121,7 +122,8 @@ with a dash. See `pigeon --help` for the complete command list.
 
 - Exit **0**: success. With `--json`, stdout is one line
   `{"ok":true,"data":...}`. Send returns a message; tail returns an array of
-  messages (oldest first, limit 1 to 100); providers and sessions return arrays;
+  messages (oldest first, limit 1 to 100); search returns matching messages
+  newest first, each with `room_name` (limit 1 to 50, default 20); providers and sessions return arrays;
   a completed provider question has an `answer` field.
 - Exit **1**: operation failed, for example when a provider is unavailable.
   Exit **2**: usage error. With `--json`, errors use stderr:

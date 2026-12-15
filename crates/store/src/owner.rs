@@ -153,6 +153,43 @@ impl Store {
         Ok(rows)
     }
 }
+impl Store {
+    /// Notes whose text or author name holds every term, newest first. Terms
+    /// come from `pigeon_core::search::terms`.
+    pub fn search_owner_notes(&self, terms: &[String], n: usize) -> Result<Vec<OwnerNote>> {
+        use pigeon_core::search::{like, matches};
+        let n = limit(n)? as usize;
+        let mut sql = String::from("SELECT id,name,body,at FROM owner_notes WHERE 1");
+        let mut args = Vec::new();
+        // LIKE folds ASCII only, so it narrows by the ASCII terms and the
+        // full check below handles the rest.
+        for t in terms.iter().filter(|t| t.is_ascii()) {
+            sql.push_str(" AND (body LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\')");
+            args.push(like(t));
+            args.push(like(t));
+        }
+        sql.push_str(" ORDER BY id DESC");
+        let mut q = self.0.prepare(&sql)?;
+        let mut rows = q.query(rusqlite::params_from_iter(args.iter()))?;
+        let mut out = Vec::new();
+        while out.len() < n {
+            let Some(row) = rows.next()? else { break };
+            let note = OwnerNote {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                text: row.get(2)?,
+                at: row
+                    .get::<_, i64>(3)?
+                    .try_into()
+                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
+            };
+            if matches(terms, &[&note.text, &note.name]) {
+                out.push(note);
+            }
+        }
+        Ok(out)
+    }
+}
 #[cfg(all(unix, test))]
 mod tests {
     use super::*;
@@ -206,5 +243,41 @@ mod tests {
         }
         assert!(db.set_muted("one more", true).is_err());
         assert!(db.set_muted("onemore", true).is_err());
+    }
+
+    #[test]
+    fn note_search_needs_every_word_and_ignores_case() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut db = Store::owner_store(&tmp.path().join("data")).unwrap();
+        db.set_owner_name("Mira").unwrap();
+        for (i, text) in [
+            "Lunch on Friday",
+            "friday standup",
+            "50% off_today",
+            "Rendez-vous à l'ÉCOLE",
+        ]
+        .iter()
+        .enumerate()
+        {
+            db.save_owner_note(text, 10 + i as u64).unwrap();
+        }
+        let find = |q: &str| -> Vec<String> {
+            let terms = pigeon_core::search::terms(q).unwrap();
+            db.search_owner_notes(&terms, 20)
+                .unwrap()
+                .into_iter()
+                .map(|n| n.text)
+                .collect()
+        };
+        assert_eq!(find("FRIDAY"), ["friday standup", "Lunch on Friday"]);
+        assert_eq!(find("friday lunch"), ["Lunch on Friday"]);
+        assert_eq!(find("mira standup"), ["friday standup"]);
+        assert_eq!(find("50%"), ["50% off_today"]);
+        assert!(find("5_%").is_empty());
+        assert_eq!(find("école"), ["Rendez-vous à l'ÉCOLE"]);
+        assert!(find("nothing").is_empty());
+        let terms = pigeon_core::search::terms("friday").unwrap();
+        assert_eq!(db.search_owner_notes(&terms, 1).unwrap().len(), 1);
+        assert!(db.search_owner_notes(&terms, 0).is_err());
     }
 }

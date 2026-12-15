@@ -8,6 +8,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("tail") => &["room", "limit"],
         Some("read") => &["room", "through"],
         Some("notify_settings") => &["enabled", "preview", "room", "muted"],
+        Some("search") => &["query", "room", "limit"],
         Some("ask") => &["provider", "project", "question", "request_id"],
         Some("query") => &[
             "provider",
@@ -69,5 +70,12 @@ mod tests {
         ));
         assert!(!allowed(&json!({"op":"notify_settings","preview":"yes"})));
         assert!(!allowed(&json!({"op":"notify_settings","sound":"/tmp/x"})));
+        assert!(allowed(
+            &json!({"op":"search","query":"lunch","room":"r","limit":20})
+        ));
+        assert!(!allowed(
+            &json!({"op":"search","query":"lunch","target":"m"})
+        ));
+        assert!(!allowed(&json!({"op":"search","query":["lunch"]})));
     }
 }

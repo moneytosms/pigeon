@@ -101,6 +101,49 @@ impl Server {
         }
         Ok(status)
     }
+    /// Local search over owner notes and shared room history. Terms never
+    /// leave this device.
+    fn search(&self, req: &Value) -> Out<Value> {
+        let query = req["query"].as_str().ok_or("invalid")?;
+        let terms = pigeon_core::search::terms(query).ok_or("invalid")?;
+        let limit = match req.get("limit") {
+            None => 20,
+            Some(n) => n
+                .as_u64()
+                .filter(|n| (1..=50).contains(n))
+                .ok_or("invalid")?,
+        };
+        let only = req.get("room").map(|_| room(req)).transpose()?;
+        let mut hits = Vec::new();
+        if only.is_none_or(|r| r == "local") {
+            for note in self
+                .store()?
+                .search_owner_notes(&terms, limit as usize)
+                .map_err(storage)?
+            {
+                let mut v = local(note);
+                v["room_name"] = json!("Local");
+                hits.push(v);
+            }
+        }
+        if only != Some("local") {
+            let named = !NAME.lock().map_err(|_| "unavailable")?.is_empty();
+            let mut forward = json!({"op":"search","query":query,"limit":limit});
+            if let Some(r) = only {
+                forward["room"] = json!(r);
+            }
+            match rooms(&self.home, &forward) {
+                Ok(Value::Array(found)) => hits.extend(found),
+                Ok(_) => return Err("room_unavailable".into()),
+                // Without a name there are no shared rooms to search yet.
+                Err(_) if !named && only.is_none() => {}
+                Err(e) => return Err(e),
+            }
+        }
+        hits.sort_by_key(|v| std::cmp::Reverse(v["at"].as_u64().unwrap_or(0)));
+        hits.truncate(limit as usize);
+        Ok(Value::Array(hits))
+    }
     fn dispatch(&self, req: &Value) -> Out<Value> {
         if self.stop.load(Ordering::SeqCst) {
             return Err("stopping".into());
@@ -189,6 +232,7 @@ impl Server {
             "read" if room(req)? == "local" => {
                 Ok(json!({"room":"local","unread":0,"mentions":0,"first_unread":null}))
             }
+            "search" => self.search(req),
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
             | "ask_settings" => crate::asks::owner_request(&self.home, req),

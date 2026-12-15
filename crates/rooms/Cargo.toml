@@ -5,6 +5,7 @@ version = "0.1.0"
 publish = false
 
 [dependencies]
+pigeon-core = { path = "../core" }
 pigeon-room-wire = { path = "../room-wire" }
 pigeon-keychain = { path = "../keychain" }
 serde_json = "1"
