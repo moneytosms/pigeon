@@ -14,8 +14,8 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   tui [--room ID]                    Terminal chat (F1 for keyboard help)
   web                                Open the local browser UI (desktop package)
   name NAME                          Set your public display name
-  send [--room ID] TEXT              Default: local room
-  tail [--room ID] [--limit N] [--follow]
+  send [--room ID] [--channel CH] TEXT   Default: local room, #general
+  tail [--room ID] [--channel CH] [--limit N] [--follow]
   providers                          Check installed providers
   ask --provider ID --project PATH QUESTION
   sessions --provider ID --project PATH
@@ -40,6 +40,10 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   approve | decline | remove --room ID MEMBER_ID
   send --room ID --target MEMBER_ID QUESTION
   send --room ID --reply-to MESSAGE_ID TEXT
+  channels --room ID                 List channels in display order
+  channel create --room ID [--category LABEL] NAME   Host only
+  channel rename --room ID CH NAME | archive|unarchive --room ID CH
+  channel move --room ID CH POSITION | category --room ID CH [LABEL]
   bind --room ID --provider ID --project PATH
   settings --room ID                 Show binding, trust and pause state
   inbox | log [--room ID]            Private requests or sent log
@@ -50,6 +54,7 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   update [--check]                   Install the newest release (install.py installs)
 
 Use -- before text starting with '-'. --request-id ID names an ask/query.
+CH is a channel ID or name (#general, frontend). Only the host edits channels.
 See docs/lean.md for JSON and exit codes. Legacy offline sample: pigeon demo."#;
 
 pub fn clean(s: &str) -> String {
@@ -125,6 +130,13 @@ fn print_item(out: &mut impl Write, item: &Value) -> io::Result<()> {
         writeln!(out, "#{} · {}", clean(room), message(item))
     } else if item["text"].is_string() && item["author"].is_string() {
         writeln!(out, "{}", message(item))
+    } else if let Some(list) = item["channels"].as_array() {
+        for c in list {
+            writeln!(out, "{}", channel(c))?;
+        }
+        Ok(())
+    } else if item["position"].is_u64() && item["general"].is_boolean() {
+        writeln!(out, "{}", channel(item))
     } else {
         writeln!(out, "{}", clean(&item.to_string()))?;
         // A room summary also says in words when versions stand in the way.
@@ -176,6 +188,25 @@ pub fn update_hint(status: &Value) -> Option<String> {
     None
 }
 
+fn channel(c: &Value) -> String {
+    let category = c["category"]
+        .as_str()
+        .map_or(String::new(), |l| format!(" [{}]", clean(l)));
+    let archived = if c["archived"] == true {
+        " (archived)"
+    } else {
+        ""
+    };
+    format!(
+        "{}. #{}{}{}  {}",
+        c["position"],
+        clean(c["name"].as_str().unwrap_or("?")),
+        category,
+        archived,
+        clean(c["id"].as_str().unwrap_or(""))
+    )
+}
+
 #[derive(Debug, PartialEq)]
 enum Action {
     Help,
@@ -221,7 +252,8 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
             "--follow" | "-f" if !follow => follow = true,
             "--check" if !check => check = true,
             "--limit" | "--provider" | "--project" | "--request-id" | "--session-id" | "--room"
-            | "--name" | "--target" | "--expires" | "--ends" | "--confirm" | "--reply-to" => {
+            | "--name" | "--target" | "--expires" | "--ends" | "--confirm" | "--reply-to"
+            | "--channel" | "--category" => {
                 let key = arg[2..].replace('-', "_");
                 let value = iter
                     .next()
@@ -281,8 +313,27 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         ["daemon", op @ ("status" | "stop")]
         | [
             op @ ("status" | "stop" | "providers" | "rooms" | "members" | "invite" | "tail"
-            | "sessions"),
+            | "sessions" | "channels"),
         ] => json!({"op":op}),
+        ["channel", "create", name] => json!({"op":"channel_create","name":name}),
+        ["channel", "rename", ch, name] => {
+            json!({"op":"channel_rename","channel":ch,"name":name})
+        }
+        ["channel", a @ ("archive" | "unarchive"), ch] => {
+            json!({"op":"channel_archive","channel":ch,"archived":*a=="archive"})
+        }
+        ["channel", "move", ch, position] => {
+            let position = position
+                .parse::<u32>()
+                .ok()
+                .filter(|n| (1..=32).contains(n))
+                .ok_or("expected position 1 to 32")?;
+            json!({"op":"channel_move","channel":ch,"position":position})
+        }
+        ["channel", "category", ch] => json!({"op":"channel_move","channel":ch,"category":""}),
+        ["channel", "category", ch, label] => {
+            json!({"op":"channel_move","channel":ch,"category":label})
+        }
         ["name" | "profile", name] => json!({"op":"profile","name":name}),
         ["send", text] => json!({"op":"send","text":text}),
         ["search", query @ ..] if !query.is_empty() => {
@@ -324,8 +375,11 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
     };
     let op = req["op"].as_str().unwrap().to_string();
     let (required, allowed): (&[&str], &[&str]) = match op.as_str() {
-        "send" => (&[], &["room", "target", "reply_to"]),
-        "tail" | "search" => (&[], &["room", "limit"]),
+        "send" => (&[], &["room", "target", "reply_to", "channel"]),
+        "tail" => (&[], &["room", "limit", "channel"]),
+        "search" => (&[], &["room", "limit"]),
+        "channels" | "channel_rename" | "channel_archive" | "channel_move" => (&["room"], &[]),
+        "channel_create" => (&["room"], &["category"]),
         "invite" => (&[], &["room", "name", "expires", "ends"]),
         "room_rename" => (&["room"], &[]),
         "room_extend" => (&["room", "ends"], &[]),
@@ -380,6 +434,9 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
     }
     if opts.contains_key("reply_to") && !opts.contains_key("room") {
         return Err("--reply-to requires --room");
+    }
+    if opts.contains_key("channel") && !opts.contains_key("room") {
+        return Err("--channel requires --room");
     }
     if let Some(path) = opts.get_mut("project") {
         let canonical = std::fs::canonicalize(path.as_str().ok_or("invalid project")?)
@@ -456,6 +513,11 @@ fn run(action: Action, machine: bool) -> Result<(), String> {
                 ensure()?;
             }
             if follow {
+                // The room stream carries every channel; keep only the one asked for.
+                let channel = match req["channel"].as_str() {
+                    Some(key) => Some(resolve_channel(req["room"].as_str().unwrap(), key)?),
+                    None => None,
+                };
                 let mut events = ipc::subscribe(req["room"].as_str().unwrap())?;
                 // Initial status is the server's subscription barrier. Read it
                 // before taking the history snapshot so no message falls in between.
@@ -474,6 +536,12 @@ fn run(action: Action, machine: bool) -> Result<(), String> {
                         && v["message"]["id"]
                             .as_str()
                             .is_some_and(|id| seen.contains(id))
+                    {
+                        continue;
+                    }
+                    if let Some(id) = &channel
+                        && v["message"].is_object()
+                        && v["message"]["channel"] != id.as_str()
                     {
                         continue;
                     }
@@ -570,6 +638,21 @@ fn update(check: bool, machine: bool) -> Result<(), String> {
     }
 }
 
+fn resolve_channel(room: &str, key: &str) -> Result<String, String> {
+    let list = ipc::request(&json!({"op":"channels","room":room}))?;
+    let name = key.strip_prefix('#').unwrap_or(key).to_lowercase();
+    let rows = list["channels"].as_array().ok_or("room_unavailable")?;
+    rows.iter()
+        .find(|c| c["id"] == key)
+        .or_else(|| {
+            rows.iter()
+                .find(|c| c["name"].as_str().map(str::to_lowercase) == Some(name.clone()))
+        })
+        .and_then(|c| c["id"].as_str())
+        .map(str::to_owned)
+        .ok_or_else(|| "unknown_channel".to_string())
+}
+
 pub fn main(mut args: Vec<String>) -> ExitCode {
     let machine = args
         .iter()
@@ -656,6 +739,73 @@ mod tests {
         );
         assert!(req(&["send", "--reply-to", "q", "hi"]).is_err());
         assert!(req(&["tail", "--room", "a", "--reply-to", "q"]).is_err());
+        assert_eq!(
+            req(&["send", "--room", "a", "--channel", "#frontend", "hi"]),
+            Ok(Action::Request(
+                json!({"op":"send","room":"a","channel":"#frontend","text":"hi"}),
+                false
+            ))
+        );
+        assert!(req(&["send", "--channel", "frontend", "hi"]).is_err());
+        assert_eq!(
+            req(&["tail", "--room", "a", "--channel", "ops", "-f"]),
+            Ok(Action::Request(
+                json!({"op":"tail","room":"a","channel":"ops"}),
+                true
+            ))
+        );
+        assert_eq!(
+            req(&[
+                "channel",
+                "create",
+                "--room",
+                "a",
+                "--category",
+                "Build",
+                "web"
+            ]),
+            Ok(Action::Request(
+                json!({"op":"channel_create","room":"a","name":"web","category":"Build"}),
+                false
+            ))
+        );
+        assert_eq!(
+            req(&["channel", "unarchive", "--room", "a", "web"]),
+            Ok(Action::Request(
+                json!({"op":"channel_archive","room":"a","channel":"web","archived":false}),
+                false
+            ))
+        );
+        assert_eq!(
+            req(&["channel", "move", "--room", "a", "web", "2"]),
+            Ok(Action::Request(
+                json!({"op":"channel_move","room":"a","channel":"web","position":2}),
+                false
+            ))
+        );
+        assert_eq!(
+            req(&["channel", "category", "--room", "a", "web"]),
+            Ok(Action::Request(
+                json!({"op":"channel_move","room":"a","channel":"web","category":""}),
+                false
+            ))
+        );
+        assert!(req(&["channel", "move", "--room", "a", "web", "0"]).is_err());
+        assert!(req(&["channel", "create", "web"]).is_err());
+        assert!(
+            req(&[
+                "channel",
+                "rename",
+                "--room",
+                "a",
+                "--category",
+                "x",
+                "web",
+                "w"
+            ])
+            .is_err()
+        );
+        assert!(req(&["channels", "--room", "a", "--channel", "web"]).is_err());
         assert!(req(&["send", "--room", "x", "--room", "y", "hi"]).is_err());
         assert!(req(&["tail", "--limit", "10000"]).is_err());
         assert!(req(&["review", "id", "decline", "message"]).is_err());

@@ -20,6 +20,7 @@ fn approved_browser_can_ask_but_never_host_a_pigeon() {
         app: Some(APP_VERSION.into()),
         relay: None,
         leave: false,
+        channels: Some(0),
     };
     assert!(matches!(
         host.accept(&browser.me, req.clone()),
@@ -58,6 +59,7 @@ fn approved_browser_can_ask_but_never_host_a_pigeon() {
         kind: "human".into(),
         target: Some(host.me.clone()),
         reply_to: None,
+        channel: None,
     };
     req.post = Some(msg.clone().sign(&browser.key).unwrap());
     let response = host.accept(&browser.me, req.clone()).unwrap();

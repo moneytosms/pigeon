@@ -4,11 +4,16 @@ pub fn allowed(req: &serde_json::Value) -> bool {
     let keys: &[&str] = match req["op"].as_str() {
         Some("status" | "providers" | "rooms" | "ask_inbox") => &[],
         Some("profile") => &["name"],
-        Some("send") => &["text", "room", "target", "reply_to"],
-        Some("tail") => &["room", "limit"],
+        Some("send") => &["text", "room", "target", "reply_to", "channel"],
+        Some("tail") => &["room", "limit", "channel"],
         Some("read") => &["room", "through"],
         Some("notify_settings") => &["enabled", "preview", "room", "muted"],
         Some("search") => &["query", "room", "limit"],
+        Some("channels") => &["room"],
+        Some("channel_create") => &["room", "name", "category"],
+        Some("channel_rename") => &["room", "channel", "name"],
+        Some("channel_archive") => &["room", "channel", "archived"],
+        Some("channel_move") => &["room", "channel", "position", "category"],
         Some("ask") => &["provider", "project", "question", "request_id"],
         Some("query") => &[
             "provider",
@@ -37,10 +42,11 @@ pub fn allowed(req: &serde_json::Value) -> bool {
             (k == "op" || keys.contains(&k.as_str()))
                 && match k.as_str() {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
-                    "enabled" | "paused" | "preview" | "muted" => v.is_boolean(),
+                    "enabled" | "paused" | "preview" | "muted" | "archived" => v.is_boolean(),
                     // Same bounds as pigeon_room_wire::INVITE_{MIN,MAX}_SECS. The
                     // desktop shell compiles this file without that crate.
                     "expires" => v.as_u64().is_some_and(|n| (300..=604_800).contains(&n)),
+                    "position" => v.as_u64().is_some_and(|n| (1..=32).contains(&n)),
                     _ => v
                         .as_str()
                         .is_some_and(|s| s.len() <= 8192 && !s.contains('\0')),
@@ -71,6 +77,9 @@ mod tests {
             json!({"op":"room_end","room":"r","ends":"24h"}),
             json!({"op":"room_leave","room":"r","name":"x"}),
             json!({"op":"room_extend","room":"r","ends":7}),
+            json!({"op":"channel_archive","room":"r","channel":"c","archived":"yes"}),
+            json!({"op":"channel_move","room":"r","channel":"c","position":"1"}),
+            json!({"op":"channel_create","room":"r","name":"n","id":"chosen"}),
         ] {
             assert!(!allowed(&request));
         }
@@ -113,5 +122,11 @@ mod tests {
             &json!({"op":"send","text":"Same","room":"r","reply_to":"q"})
         ));
         assert!(!allowed(&json!({"op":"tail","room":"r","reply_to":"q"})));
+        assert!(allowed(
+            &json!({"op":"channel_move","room":"r","channel":"c","position":2})
+        ));
+        assert!(allowed(
+            &json!({"op":"send","text":"Hi","room":"r","channel":"frontend"})
+        ));
     }
 }

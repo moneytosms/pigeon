@@ -51,6 +51,11 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
     let mut trusted = req.clone();
     trusted["local_name"] = json!(&*name);
     pigeon_rooms::request(home, &trusted).map_err(|e| {
+        // Channel refusals already carry a stable code such as not_owner.
+        if !e.is_empty() && e.len() <= 32 && e.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        {
+            return e;
+        }
         match req["op"].as_str() {
             Some("join") if e == pigeon_rooms::INVITE_NEEDS_UPDATE => "invite_needs_update",
             _ if e == pigeon_rooms::DEVICE_KEY_ERROR => pigeon_rooms::DEVICE_KEY_ERROR,
@@ -191,7 +196,10 @@ impl Server {
                 self.status()
             }
             "send" if room(req)? == "local" => {
-                if req.get("kind").is_some() || req.get("target").is_some() {
+                if req.get("kind").is_some()
+                    || req.get("target").is_some()
+                    || req.get("channel").is_some()
+                {
                     return Err("invalid".into());
                 }
                 let text = req["text"].as_str().ok_or("invalid")?;
@@ -201,6 +209,9 @@ impl Server {
                 ))
             }
             "tail" if room(req)? == "local" => {
+                if req.get("channel").is_some() {
+                    return Err("invalid".into());
+                }
                 let limit = match req.get("limit") {
                     None => 50,
                     Some(n) => n
@@ -255,9 +266,9 @@ impl Server {
                 Ok(sent)
             }
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
-            | "tail" | "read" | "room_rename" | "room_extend" | "room_end" | "room_leave" => {
-                rooms(&self.home, req)
-            }
+            | "tail" | "read" | "room_rename" | "room_extend" | "room_end" | "room_leave"
+            | "channels" | "channel_create" | "channel_rename" | "channel_archive"
+            | "channel_move" => rooms(&self.home, req),
             _ => Err("unsupported".into()),
         }
     }

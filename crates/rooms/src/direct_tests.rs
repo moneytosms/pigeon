@@ -249,6 +249,7 @@ fn forged_rosters_relayed_posts_and_misrouted_receipts_are_refused() {
         kind: "human".into(),
         target: None,
         reply_to: None,
+        channel: None,
     }
     .sign(&x.key)
     .unwrap();
@@ -324,6 +325,7 @@ fn guests_get_no_roster_and_conflicting_rosters_fail_closed() {
         protocol: Some(PROTOCOL),
         app: Some(APP_VERSION.into()),
         relay: None,
+        channels: None,
         leave: false,
     };
     h.accept(&browser.me, req.clone()).unwrap();

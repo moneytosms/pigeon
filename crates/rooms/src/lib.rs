@@ -92,15 +92,21 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
     let mut db = service.state().map_err(|_| "Room storage unavailable")?;
     let data = db
         .local(req, service.relay.load(Ordering::Relaxed))
-        .map_err(|e| match req["op"].as_str() {
-            Some("join") if e.to_string() == db::NEEDS_UPDATE => INVITE_NEEDS_UPDATE,
-            _ if e.to_string() == INVITE_EXPIRED => INVITE_EXPIRED,
-            _ if e.to_string() == INVALID_EXPIRY => INVALID_EXPIRY,
-            Some("join") => {
-                "Invalid invite or already joined. Check your rooms or ask for a new link."
+        .map_err(|e| {
+            // Channel refusals carry a stable code the daemon passes through.
+            if let Some(refused) = e.downcast_ref::<db::Refused>() {
+                return refused.0;
             }
-            Some("send") => "Message refused. Check room membership, text, and recipient.",
-            _ => "Room unavailable or action not permitted.",
+            match req["op"].as_str() {
+                Some("join") if e.to_string() == db::NEEDS_UPDATE => INVITE_NEEDS_UPDATE,
+                _ if e.to_string() == INVITE_EXPIRED => INVITE_EXPIRED,
+                _ if e.to_string() == INVALID_EXPIRY => INVALID_EXPIRY,
+                Some("join") => {
+                    "Invalid invite or already joined. Check your rooms or ask for a new link."
+                }
+                Some("send") => "Message refused. Check room membership, text, and recipient.",
+                _ => "Room unavailable or action not permitted.",
+            }
         })?;
     let needed = db
         .db

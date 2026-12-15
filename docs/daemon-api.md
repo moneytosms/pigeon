@@ -64,8 +64,8 @@ Every request includes `op`. A question mark after a field below marks it option
 | `profile` | `name?` | Read or set the display name; returns status. |
 | `notify_settings` | `enabled?,preview?,room?,muted?` | `{enabled,preview,muted}`. Alerts are on and previews off by default. `room` and `muted` go together to mute or unmute one room. The desktop app reads this to decide when to alert; the daemon itself never shows notifications. |
 | `stop` | none | `{stopping:true}`. The Rust client waits for socket retirement. |
-| `send` | `room?,text,target?,reply_to?` | Stored message. Only shared rooms allow a target member ID or a `reply_to` message ID. |
-| `tail` | `room?,limit?` | Messages oldest first, default last 50. Use 1 to 100. |
+| `send` | `room?,text,target?,reply_to?,channel?` | Stored message. Only shared rooms allow a target member ID, a `reply_to` message ID or a channel. A reply stays in its parent's channel. |
+| `tail` | `room?,limit?,channel?` | Messages oldest first, default last 50. Use 1 to 100. With `channel`, only that channel. |
 | `search` | `query,room?,limit?` | Messages whose text or author name contains every word of `query`, newest first, each with `room_name`. Covers the local room and every shared room unless `room` narrows it. Up to 8 words and 200 characters; limit 1 to 50, default 20. Matching ignores case and treats `%` and `_` as plain text. Search runs on this device only. |
 | `subscribe` | `room?` | Continuous events, described below. |
 | `rooms` | none | Shared room summaries. |
@@ -78,6 +78,11 @@ Every request includes `op`. A question mark after a field below marks it option
 | `room_extend` | `room,ends` | Host action, before the end passes: move a scheduled end later by `24h`, `48h` or `7d` (a room with no end gets one counted from now), or remove it with `none`. Returns the summary. |
 | `room_end` | `room` | Host action: end the room now. Final. Returns the summary with state `ended`. |
 | `room_leave` | `room` | Member action: delete this device's copy and tell the host. Returns the summary with state `leaving`, then `left`. |
+| `channels` | `room` | `{room,owner,version,channels}` in display order, described below. |
+| `channel_create` | `room,name,category?` | Host action: the new channel. |
+| `channel_rename` | `room,channel,name` | Host action: the channel, same ID. |
+| `channel_archive` | `room,channel,archived?` | Host action. `archived` defaults to true; false reopens it. |
+| `channel_move` | `room,channel,position?,category?` | Host action. Position 1 is the top. An empty category clears it. |
 
 Unread state is a private cursor on this device. It is never sent to peers and other members can't see what you've read. `unread` counts messages from others after the cursor, `mentions` the subset that target you, and `first_unread` is the oldest of them or null. Your own messages and request receipts never count. The cursor never moves backwards; a message from another room, or another member's private receipt, is refused. The local notebook always reports zero.
 
@@ -111,6 +116,16 @@ Shared rooms speak a numbered room protocol (currently 2, QUIC ALPN `pigeon/team
 
 `app` and `protocol` describe this build. `update` appears only when an authenticated room peer (a pinned host, or an approved or pending member of a room this device hosts) announced a newer release, compared by semver, or the same release with a newer protocol. `seen` is when it was recorded, in Unix seconds. Malformed or older strings are ignored. The value is persisted, so it survives a restart, and it disappears once this build catches up. It is a hint from peers, not a verified release: fetch and check the actual release before installing anything. The daemon makes no network call for it.
 
+### Channels
+
+Every shared room starts with `#general`, whose ID equals the room ID. A channel row is `{id,name,category,archived,general,position}`. Wherever a request takes `channel`, pass the stable ID or the current name, with or without `#`, ignoring case; prefer IDs, because names can change. Without `channel`, `send` posts to `#general`, and messages from older peers that carry no channel belong to `#general`. Every message reply includes its resolved `channel` ID. A pigeon reply or request receipt always stays in its question's channel.
+
+Only the room host changes channels. Names are 1 to 32 visible characters without spaces or a leading `#`, unique in the room ignoring case, archived channels included. A category is an optional label of up to 40 characters. A room holds at most 32 channels. `#general` can be renamed but not archived. An archived channel stays readable; the host refuses new posts to it, including posts queued before a member learned of the archive (they appear with `failed:true`).
+
+Each change produces a new version of the room's channel list, signed by the host. Members receive the whole list during their normal sync whenever their version is older, and verify it against the host key in their invite. A member admitted later therefore sees every channel, even though it receives no messages from before its admission. Until a member's first sync, it sees `#general` only. All channels have the same membership; a channel is not private.
+
+Channel errors use these codes: `not_owner`, `unknown_channel`, `channel_exists`, `channel_limit`, `channel_archived`, `general_channel`, `invalid_name`, `invalid_category`, `invalid_position` and `invalid_channel`. The `local` notebook has no channels; passing `channel` there is `invalid`.
+
 ### Live events
 
 1. Send `{"op":"subscribe","room":"local"}`. Wait for the first status frame to establish the subscription.
@@ -122,7 +137,7 @@ Shared rooms speak a numbered room protocol (currently 2, QUIC ALPN `pigeon/team
 {"event":"message","message":{"id":"2","room":"local","text":"Next","at":1800000001,"mine":true,"delivered":true,"kind":"human","author":"local","name":"Mina"}}
 ```
 
-A shared-room status contains `room,state,members,pending`; a `delivery` event updates an existing message by ID. Status repeats roughly every ten seconds. A final `stopping` status, EOF or an error ends the subscription. On reconnect, repeat the snapshot procedure. If a burst outruns the shared stream's 200-row comparison window, `resync_required` signals lost overlap; this stream is not an archive.
+A shared-room status contains `room,state,members,pending`; a `delivery` event updates an existing message by ID. The stream carries every channel of the room; filter message events by `message.channel`. Status repeats roughly every ten seconds. A final `stopping` status, EOF or an error ends the subscription. On reconnect, repeat the snapshot procedure. If a burst outruns the shared stream's 200-row comparison window, `resync_required` signals lost overlap; this stream is not an archive.
 
 ## Providers and sessions
 

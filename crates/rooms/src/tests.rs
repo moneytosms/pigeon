@@ -9,9 +9,12 @@ fn peer(name: &str) -> State {
 fn local(s: &mut State, v: Value) -> Value {
     s.local(&v, 0).unwrap()
 }
+// Round-trip both frames through JSON, as the network does.
 fn exchange(h: &mut State, c: &mut State, room: &str) {
     let req = c.sync_request(room).unwrap();
+    let req: Request = serde_json::from_slice(&serde_json::to_vec(&req).unwrap()).unwrap();
     let response = h.accept(&c.me, req.clone()).unwrap();
+    let response = serde_json::from_slice(&serde_json::to_vec(&response).unwrap()).unwrap();
     c.sync_apply(&h.me, &req, response).unwrap();
 }
 fn invite(h: &mut State, guest: &mut State, room: &str) {
@@ -433,6 +436,7 @@ fn update_hint_tracks_only_newer_releases_from_real_peers() {
         protocol: Some(PROTOCOL),
         app: Some("50.0.0".into()),
         relay: None,
+        channels: None,
         leave: false,
     };
     assert!(matches!(
@@ -1144,6 +1148,7 @@ fn leaving_tells_the_host_and_deletes_local_data() {
         kind: "human".into(),
         target: None,
         reply_to: None,
+        channel: None,
     }
     .sign(&a.key);
     assert!(smuggled.post.is_some());
@@ -1291,6 +1296,7 @@ fn people_reply_to_messages_in_the_same_room_only() {
             kind: "human".into(),
             target: None,
             reply_to: parent.as_str().map(str::to_owned),
+            channel: None,
         };
         req.post = Some(msg.sign(&a.key).unwrap());
         assert!(matches!(
@@ -1343,6 +1349,7 @@ fn answers_and_receipts_stay_one_per_question() {
         kind: "pigeon".into(),
         target: None,
         reply_to: q["id"].as_str().map(str::to_owned),
+        channel: None,
     };
     req.post = Some(msg.sign(&b.key).unwrap());
     assert!(matches!(
@@ -1465,4 +1472,344 @@ fn old_databases_migrate_to_many_replies() {
     let State { db, .. } = h;
     let mut h = State::initialize(db, "Mina").unwrap();
     assert_eq!(tail(&mut h, &room).as_array().unwrap().len(), 4);
+}
+
+fn refused(s: &mut State, v: Value) -> String {
+    let err = s.local(&v, 0).unwrap_err();
+    err.downcast_ref::<crate::db::Refused>()
+        .map_or_else(|| err.to_string(), |r| r.0.to_owned())
+}
+fn names(s: &mut State, room: &str) -> Vec<String> {
+    local(s, json!({"op":"channels","room":room}))["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn host_signed_channels_reach_every_member_including_late_joiners() {
+    let (mut h, mut a) = (peer("Host"), peer("Ada"));
+    let room = local(&mut h, json!({"op":"invite","name":"Hack"}))["room"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let start = local(&mut h, json!({"op":"channels","room":room}));
+    assert_eq!(start["channels"][0]["id"], room.as_str());
+    assert_eq!(start["channels"][0]["general"], true);
+    let front = local(
+        &mut h,
+        json!({"op":"channel_create","room":room,"name":"Frontend","category":"Build"}),
+    );
+    let back = local(
+        &mut h,
+        json!({"op":"channel_create","room":room,"name":"backend"}),
+    );
+    // Names are unique ignoring case, against every channel.
+    for name in ["frontend", "FRONTEND", "General", "#general"] {
+        let req = json!({"op":"channel_create","room":room,"name":name});
+        assert!(h.local(&req, 0).is_err(), "{name}");
+    }
+    assert_eq!(
+        refused(
+            &mut h,
+            json!({"op":"channel_create","room":room,"name":"Backend"})
+        ),
+        "channel_exists"
+    );
+    assert_eq!(
+        refused(
+            &mut h,
+            json!({"op":"channel_create","room":room,"name":"two words"})
+        ),
+        "invalid_name"
+    );
+    assert_eq!(
+        refused(
+            &mut h,
+            json!({"op":"channel_rename","room":room,"channel":"backend","name":"FRONTEND"})
+        ),
+        "channel_exists"
+    );
+    // Rename keeps the ID; a case-only rename of itself is allowed.
+    let renamed = local(
+        &mut h,
+        json!({"op":"channel_rename","room":room,"channel":front["id"],"name":"frontend"}),
+    );
+    assert_eq!(renamed["id"], front["id"]);
+    let moved = local(
+        &mut h,
+        json!({"op":"channel_move","room":room,"channel":"#backend","position":1,"category":"Build"}),
+    );
+    assert_eq!(moved["position"], 1);
+    assert_eq!(names(&mut h, &room), ["backend", "general", "frontend"]);
+    let ui = local(
+        &mut h,
+        json!({"op":"channel_create","room":room,"name":"ui"}),
+    );
+    local(
+        &mut h,
+        json!({"op":"channel_archive","room":room,"channel":ui["id"]}),
+    );
+    assert_eq!(
+        refused(
+            &mut h,
+            json!({"op":"channel_archive","room":room,"channel":room})
+        ),
+        "general_channel"
+    );
+    assert_eq!(
+        refused(
+            &mut h,
+            json!({"op":"channel_move","room":room,"channel":"ui","position":9})
+        ),
+        "invalid_position"
+    );
+
+    // Ada is admitted after every change, so she receives no channel events,
+    // yet the signed list brings her the full, ordered list.
+    invite(&mut h, &mut a, &room);
+    let host_view = local(&mut h, json!({"op":"channels","room":room}));
+    let ada_view = local(&mut a, json!({"op":"channels","room":room}));
+    assert_eq!(ada_view["channels"], host_view["channels"]);
+    assert_eq!(ada_view["version"], host_view["version"]);
+    assert_eq!(ada_view["owner"], false);
+    assert_eq!(ada_view["channels"][3]["archived"], true);
+    assert_eq!(ada_view["channels"][0]["category"], "Build");
+
+    // Only the host may change channels.
+    for op in [
+        json!({"op":"channel_create","room":room,"name":"mine"}),
+        json!({"op":"channel_rename","room":room,"channel":"backend","name":"x"}),
+        json!({"op":"channel_archive","room":room,"channel":"backend"}),
+        json!({"op":"channel_move","room":room,"channel":"backend","position":2}),
+    ] {
+        assert_eq!(refused(&mut a, op), "not_owner");
+    }
+    assert_eq!(
+        names(&mut a, &room),
+        ["backend", "general", "frontend", "ui"]
+    );
+
+    // A list signed by anyone but the pinned host is refused whole.
+    let mut list = Channels::initial(&room);
+    list.version = 99;
+    let forged = list.sign(&a.key).unwrap();
+    let req = a.sync_request(&room).unwrap();
+    let Response::Open {
+        name,
+        members,
+        events,
+        accepted,
+        ..
+    } = h.accept(&a.me, req.clone()).unwrap()
+    else {
+        panic!("open");
+    };
+    let fake = Response::Open {
+        name,
+        members,
+        events,
+        accepted,
+        protocol: None,
+        app: None,
+        roster: None,
+        ends: None,
+        channels: Some(forged),
+    };
+    assert!(a.sync_apply(&h.me, &req, fake).is_err());
+    assert_eq!(names(&mut a, &room).len(), 4);
+
+    // The list rides along only when the member's version is stale.
+    let req = a.sync_request(&room).unwrap();
+    assert!(matches!(
+        h.accept(&a.me, req).unwrap(),
+        Response::Open { channels: None, .. }
+    ));
+    // A peer that predates channels never receives a list it cannot parse.
+    let mut old = a.sync_request(&room).unwrap();
+    old.channels = None;
+    old.after = 0;
+    let Response::Open { channels, .. } = h.accept(&a.me, old).unwrap() else {
+        panic!("open")
+    };
+    assert!(channels.is_none());
+    let _ = back;
+}
+
+#[test]
+fn messages_belong_to_one_channel_and_archived_channels_are_read_only() {
+    let (mut h, mut a) = (peer("Host"), peer("Ada"));
+    let room = local(&mut h, json!({"op":"invite"}))["room"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let front = local(
+        &mut h,
+        json!({"op":"channel_create","room":room,"name":"frontend"}),
+    );
+    invite(&mut h, &mut a, &room);
+    let plain = local(&mut a, json!({"op":"send","room":room,"text":"hi all"}));
+    assert_eq!(plain["channel"], room.as_str());
+    let scoped = local(
+        &mut a,
+        json!({"op":"send","room":room,"channel":"#Frontend","text":"login ready?","target":h.me}),
+    );
+    assert_eq!(scoped["channel"], front["id"]);
+    exchange(&mut h, &mut a, &room);
+    exchange(&mut h, &mut a, &room);
+    assert_eq!(
+        refused(
+            &mut a,
+            json!({"op":"send","room":room,"channel":"nope","text":"x"})
+        ),
+        "unknown_channel"
+    );
+    assert_eq!(
+        refused(&mut a, json!({"op":"tail","room":room,"channel":"nope"})),
+        "unknown_channel"
+    );
+
+    // A pigeon reply stays in the question's channel.
+    let reply = local(
+        &mut h,
+        json!({"op":"send","room":room,"kind":"pigeon","reply_to":scoped["id"],"text":"yes"}),
+    );
+    assert_eq!(reply["channel"], front["id"]);
+    exchange(&mut h, &mut a, &room);
+    for s in [&mut h, &mut a] {
+        let general = local(s, json!({"op":"tail","room":room,"channel":"general"}));
+        assert_eq!(general.as_array().unwrap().len(), 1);
+        assert_eq!(general[0]["text"], "hi all");
+        let frontend = local(s, json!({"op":"tail","room":room,"channel":front["id"]}));
+        let texts: Vec<_> = frontend
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| &m["text"])
+            .collect();
+        assert_eq!(texts, ["login ready?", "yes"]);
+        assert_eq!(tail(s, &room).as_array().unwrap().len(), 3);
+    }
+
+    // Archive while Ada's list is stale: her local send passes, the host refuses it.
+    local(
+        &mut h,
+        json!({"op":"channel_archive","room":room,"channel":"frontend"}),
+    );
+    let late = local(
+        &mut a,
+        json!({"op":"send","room":room,"channel":"frontend","text":"too late"}),
+    );
+    let req = a.sync_request(&room).unwrap();
+    assert!(matches!(
+        h.accept(&a.me, req.clone()),
+        Ok(Response::Rejected { .. })
+    ));
+    exchange(&mut h, &mut a, &room);
+    let mine = local(
+        &mut a,
+        json!({"op":"tail","room":room,"channel":"frontend"}),
+    );
+    assert_eq!(mine[2]["id"], late["id"]);
+    assert_eq!(mine[2]["failed"], true);
+    exchange(&mut h, &mut a, &room);
+    // With the new list, Ada and the host both refuse before signing.
+    for s in [&mut a, &mut h] {
+        assert_eq!(
+            refused(
+                s,
+                json!({"op":"send","room":room,"channel":"frontend","text":"x"})
+            ),
+            "channel_archived"
+        );
+    }
+    assert!(!tail(&mut h, &room).to_string().contains("too late"));
+    // Unarchiving reopens it.
+    local(
+        &mut h,
+        json!({"op":"channel_archive","room":room,"channel":"frontend","archived":false}),
+    );
+    exchange(&mut h, &mut a, &room);
+    local(
+        &mut a,
+        json!({"op":"send","room":room,"channel":"frontend","text":"back"}),
+    );
+    exchange(&mut h, &mut a, &room);
+    assert_eq!(
+        local(
+            &mut h,
+            json!({"op":"tail","room":room,"channel":"frontend"})
+        )[2]["text"],
+        "back"
+    );
+}
+
+#[test]
+fn rooms_from_before_channels_open_with_general() {
+    // The schema and rows exactly as a pre-channel build wrote them.
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("
+        CREATE TABLE identity(id INTEGER PRIMARY KEY CHECK(id=1),seed BLOB NOT NULL);
+        CREATE TABLE rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,host TEXT NOT NULL,relay INTEGER NOT NULL,state TEXT NOT NULL,nonce TEXT,cursor INTEGER NOT NULL DEFAULT 0,seen INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE members(room TEXT,device TEXT,name TEXT NOT NULL,guest INTEGER NOT NULL,seen INTEGER NOT NULL,state TEXT NOT NULL,first_seq INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(room,device));
+        CREATE TABLE invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL);
+        CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id),UNIQUE(room,reply_to));
+        CREATE TABLE private_receipts(seq INTEGER PRIMARY KEY,recipient TEXT NOT NULL);
+        CREATE INDEX by_room ON events(room,seq);
+    ").unwrap();
+    let key = SigningKey::from_bytes(&[3; 32]);
+    let me = hex(&key.verifying_key().to_bytes());
+    let room = "ab".repeat(16);
+    db.execute("INSERT INTO identity VALUES(1,?)", [&[3u8; 32][..]])
+        .unwrap();
+    db.execute(
+        "INSERT INTO rooms(id,name,host,relay,state) VALUES(?,'Old',?,0,'open')",
+        params![room, me],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO members VALUES(?,?,'Host',0,0,'open',0)",
+        params![room, me],
+    )
+    .unwrap();
+    // A packet signed before the channel field existed.
+    let packet = format!(
+        r#"{{"message":{{"room":"{room}","id":"{id}","author":"{me}","name":"Host","text":"old news","at":1800000000,"kind":"human","target":null,"reply_to":null}},"signature":"{sig}"}}"#,
+        id = "cd".repeat(16),
+        sig = {
+            let m = Message {
+                room: room.clone(),
+                id: "cd".repeat(16),
+                author: me.clone(),
+                name: "Host".into(),
+                text: "old news".into(),
+                at: 1_800_000_000,
+                kind: "human".into(),
+                target: None,
+                reply_to: None,
+                channel: None,
+            };
+            m.sign(&key).unwrap().signature
+        }
+    );
+    db.execute(
+        "INSERT INTO events(room,id,author,packet,delivered) VALUES(?,?,?,?,1)",
+        params![room, "cd".repeat(16), me, packet],
+    )
+    .unwrap();
+    let mut h = State::initialize(db, "Host").unwrap();
+    assert_eq!(h.me, me);
+    assert_eq!(names(&mut h, &room), ["general"]);
+    let general = local(&mut h, json!({"op":"tail","room":room,"channel":"general"}));
+    assert_eq!(general[0]["text"], "old news");
+    assert_eq!(general[0]["channel"], room.as_str());
+    local(
+        &mut h,
+        json!({"op":"channel_create","room":room,"name":"ops"}),
+    );
+    let mut a = peer("Ada");
+    invite(&mut h, &mut a, &room);
+    assert_eq!(names(&mut a, &room), ["general", "ops"]);
 }

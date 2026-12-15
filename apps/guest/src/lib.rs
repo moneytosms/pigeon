@@ -22,6 +22,8 @@ pub struct Guest {
     conn: Option<Connection>,
     relay: usize,
     after: u64,
+    /// Version of the host-signed channel list already received.
+    channels: u64,
     open: bool,
     pending: Option<Signed>,
 }
@@ -58,6 +60,7 @@ impl Guest {
             conn: None,
             relay,
             after: 0,
+            channels: 0,
             open: false,
             pending: None,
         })
@@ -83,6 +86,7 @@ impl Guest {
             text,
             target,
             reply_to: None,
+            channel: None,
         };
         self.pending = Some(
             message
@@ -114,6 +118,7 @@ impl Guest {
                 members,
                 events,
                 accepted,
+                channels,
                 ..
             } => {
                 if !members.iter().any(|m| m.id == self.me && m.guest)
@@ -125,6 +130,9 @@ impl Guest {
                 self.pending = None;
                 if let Some((last, _)) = events.last() {
                     self.after = *last;
+                }
+                if let Some(list) = channels {
+                    self.channels = self.channels.max(list.channels.version);
                 }
             }
             Response::Rejected { id } => {
@@ -224,6 +232,7 @@ impl Guest {
             app: Some(APP_VERSION.into()),
             relay: None,
             leave: false,
+            channels: Some(self.channels),
         };
         let packet = serde_json::to_vec(&request).map_err(|_| ())?;
         if packet.len() > MAX_REQUEST {

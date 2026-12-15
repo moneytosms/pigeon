@@ -96,6 +96,7 @@ An invite works once and expires after 24 hours unless `--expires` sets
 another lifetime from 5 minutes to 7 days. Creating a new invite for a room
 replaces the previous one. The host declines an expired invite like a wrong
 one; `join` refuses a clearly stale link with `invite_expired`.
+
 A room lasts until its host ends it. To give it an end time, create it with
 `invite --name Sprint --ends 24h` (or `48h`, `7d`). The host can then run
 `extend --room "$ROOM" --ends 24h` before it passes, `rename --room "$ROOM"
@@ -103,6 +104,23 @@ A room lasts until its host ends it. To give it an end time, create it with
 `leave --room "$ROOM" --confirm "$ROOM"`. Ending, expiry and leaving delete
 that room's messages from each device that hears about it; the room stays
 listed as `ended` or `left`.
+
+Channels (the host edits; everyone reads and posts):
+
+```sh
+pigeon channels --room "$ROOM"
+pigeon --json channel create --room "$ROOM" --category Build frontend   # host
+pigeon channel rename --room "$ROOM" frontend web                       # host, same ID
+pigeon channel move --room "$ROOM" web 1                                # host, 1 = top
+pigeon channel category --room "$ROOM" web                              # host, clear label
+pigeon send --room "$ROOM" --channel web "Login page is up"
+pigeon --json tail --room "$ROOM" --channel "#web" --limit 20
+pigeon channel archive --room "$ROOM" web                               # host, read-only
+```
+
+`--channel` takes a channel ID or name. Without it, send and tail use
+`#general` and every channel respectively. A member sees the host's latest
+channel list after its next sync.
 
 ```sh
 pigeon --json providers
