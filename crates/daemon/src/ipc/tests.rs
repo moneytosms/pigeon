@@ -78,7 +78,12 @@ fn scratch_room_persists_but_cannot_impersonate_a_reply() {
     assert_eq!(sent["name"], "Mina");
     drop(s);
     let s = open(&home);
-    assert_eq!(s.dispatch(&json!({"op":"status"})).unwrap()["name"], "Mina");
+    let status = s.dispatch(&json!({"op":"status"})).unwrap();
+    assert_eq!(status["name"], "Mina");
+    // This build's own versions; no update hint without a newer peer.
+    assert_eq!(status["app"], pigeon_room_wire::APP_VERSION);
+    assert_eq!(status["protocol"], pigeon_room_wire::PROTOCOL);
+    assert!(status.get("update").is_none());
     assert_eq!(
         s.dispatch(&json!({"op":"tail","room":"local","limit":1}))
             .unwrap(),
@@ -87,6 +92,28 @@ fn scratch_room_persists_but_cannot_impersonate_a_reply() {
     for limit in [json!(0), json!(101), json!(-1), json!("1")] {
         assert!(s.dispatch(&json!({"op":"tail","limit":limit})).is_err());
     }
+    let quiet = s.dispatch(&json!({"op":"notify_settings"})).unwrap();
+    assert_eq!(quiet, json!({"enabled":true,"preview":false,"muted":[]}));
+    let muted = s
+        .dispatch(&json!({"op":"notify_settings","room":"abc","muted":true,"preview":true}))
+        .unwrap();
+    assert_eq!(
+        muted,
+        json!({"enabled":true,"preview":true,"muted":["abc"]})
+    );
+    for bad in [
+        json!({"op":"notify_settings","enabled":"no"}),
+        json!({"op":"notify_settings","room":"abc"}),
+        json!({"op":"notify_settings","muted":true}),
+        json!({"op":"notify_settings","room":"a/b","muted":true}),
+    ] {
+        assert!(s.dispatch(&bad).is_err());
+    }
+    // Your own notebook never has unread messages.
+    assert_eq!(
+        s.dispatch(&json!({"op":"read","room":"local"})).unwrap()["unread"],
+        0
+    );
 }
 
 #[test]

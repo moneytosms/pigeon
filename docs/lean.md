@@ -28,8 +28,10 @@ explicitly. Reopen with `pigeon-desktop`, `pigeon tui` or, with Desktop installe
 `pigeon web` for a local browser window. Ctrl+C in the launching terminal stops
 the web server. Never forward its private browser URL as an invite.
 
-Close your clients, then run from the extracted **new** artifact to upgrade or
-from either artifact to uninstall:
+A copy installed from a published release updates itself with
+`pigeon update` (`pigeon update --check` only reports). For a CI artifact, close
+your clients, then run from the extracted **new** artifact to upgrade or from
+either artifact to uninstall:
 
 ```sh
 python3 install.py upgrade --from-dir .
@@ -49,6 +51,7 @@ checksum is a hard failure.
 1. Run `pigeon tui` and choose your name. The initial **local** timeline stays
    on this machine. Use **F9** there to create a shared room and display a
    private invitation. Share it with one friend and keep the host daemon online.
+   If it goes offline, members [deliver directly](host-offline.md) for up to an hour.
 2. Your friend opens **F3** and pastes the link. In that shared room, use
    **F7** to inspect the request, then **A** to approve or **D** to decline.
    Check the short member ID with the person, especially for duplicate names.

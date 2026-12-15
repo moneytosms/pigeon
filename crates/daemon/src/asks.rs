@@ -690,7 +690,8 @@ pub(crate) fn start(home: PathBuf) {
                         let Some(mine) = room["mine"].as_str().filter(|id| !id.is_empty()) else {
                             continue;
                         };
-                        if room["state"] != "open" {
+                        // Asks still arrive directly from members while the host is away.
+                        if room["state"] != "open" && room["direct"] != true {
                             continue;
                         }
                         let through = clock();

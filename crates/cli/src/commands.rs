@@ -22,7 +22,11 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   cancel REQUEST_ID                  Cancel your own request
   search [--room ID] [--limit N] WORDS
                                      Find messages with every word, newest first
-  rooms | members --room ID
+  rooms | members --room ID          Rooms with unread and mention counts
+  read --room ID                     Mark a room read on this device
+  notify [on|off]                    Mention and request notifications
+  notify preview on|off              Show message text in notifications
+  notify mute|unmute --room ID       Silence one room's notifications
   invite [--room ID] [--name NAME]   Create a room or another one-use link
   join LINK                          Request access; wait for host approval
   approve | decline | remove --room ID MEMBER_ID
@@ -33,6 +37,7 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   review REQUEST_ID prepare|decline | review REQUEST_ID approve [EDITED_TEXT]
   trust --room ID MEMBER_ID on|off
   pause on|off                       Pause or resume trusted auto-replies
+  update [--check]                   Install the newest release (install.py installs)
 
 Use -- before text starting with '-'. --request-id ID names an ask/query.
 See docs/lean.md for JSON and exit codes. Legacy offline sample: pigeon demo."#;
@@ -72,6 +77,16 @@ pub fn message(m: &Value) -> String {
     )
 }
 
+/// Plain words for a version problem on a room summary or a member row.
+pub fn version_note(v: &Value) -> &'static str {
+    match v["compat"].as_str() {
+        Some("host_outdated") => "The host's Pigeon is out of date",
+        Some("update_required") => "Update Pigeon to keep syncing this room",
+        _ if v["outdated"] == true => "Pigeon out of date",
+        _ => "",
+    }
+}
+
 fn print_data(data: &Value, machine: bool) -> io::Result<()> {
     let mut out = io::stdout().lock();
     if machine {
@@ -101,13 +116,60 @@ fn print_item(out: &mut impl Write, item: &Value) -> io::Result<()> {
     } else if item["text"].is_string() && item["author"].is_string() {
         writeln!(out, "{}", message(item))
     } else {
-        writeln!(out, "{}", clean(&item.to_string()))
+        writeln!(out, "{}", clean(&item.to_string()))?;
+        // A room summary also says in words when versions stand in the way.
+        let room = version_note(item);
+        if !room.is_empty() {
+            writeln!(out, "{room}.")?;
+        }
+        let rows = [&item["members"], &item["pending"]];
+        for m in rows.into_iter().filter_map(Value::as_array).flatten() {
+            if !version_note(m).is_empty() {
+                let name = clean(m["name"].as_str().unwrap_or("A member"));
+                writeln!(
+                    out,
+                    "{name}'s Pigeon is out of date. Ask them to update it."
+                )?;
+            }
+        }
+        Ok(())
     }
+}
+
+/// One quiet line when the daemon knows of a newer Pigeon: a published
+/// release (`release`) or a teammate's newer build (`update`, from the
+/// protocol check). Never shown for an older or unparseable version.
+pub fn update_hint(status: &Value) -> Option<String> {
+    use pigeon_daemon::update::{newer, parse_tag};
+    let mine = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let tag = |v: &Value| {
+        v.as_str()
+            .map(|s| {
+                if s.starts_with('v') {
+                    s.to_owned()
+                } else {
+                    format!("v{s}")
+                }
+            })
+            .filter(|t| parse_tag(t).is_some())
+    };
+    if let Some(latest) = tag(&status["release"]["latest"]).filter(|t| newer(&mine, t)) {
+        return Some(format!(
+            "Pigeon {latest} is available. Run `pigeon update`."
+        ));
+    }
+    if let Some(seen) = tag(&status["update"]["app"]).filter(|t| newer(&mine, t)) {
+        return Some(format!(
+            "A teammate is on Pigeon {seen}. Run `pigeon update` to stay compatible."
+        ));
+    }
+    None
 }
 
 #[derive(Debug, PartialEq)]
 enum Action {
     Help,
+    Update(bool),
     Start,
     Serve,
     Web,
@@ -119,6 +181,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
     let mut words = Vec::new();
     let mut opts = serde_json::Map::new();
     let mut follow = false;
+    let mut check = false;
     let mut iter = args.iter().map(String::as_str);
     while let Some(arg) = iter.next() {
         match arg {
@@ -128,6 +191,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
             }
             "--help" | "-h" => return Ok(Action::Help),
             "--follow" | "-f" if !follow => follow = true,
+            "--check" if !check => check = true,
             "--limit" | "--provider" | "--project" | "--request-id" | "--session-id" | "--room"
             | "--name" | "--target" => {
                 let key = arg[2..].replace('-', "_");
@@ -156,6 +220,9 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
     if follow && words.first() != Some(&"tail") {
         return Err("--follow is only available with tail");
     }
+    if check && words.as_slice() != ["update"] {
+        return Err("--check is only available with update");
+    }
     let mut req = match words.as_slice() {
         [] if opts.is_empty() => return Ok(Action::Help),
         ["tui"] if opts.keys().all(|k| k == "room") => {
@@ -167,6 +234,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
             ));
         }
         ["web"] if opts.is_empty() => return Ok(Action::Web),
+        ["update"] if opts.is_empty() => return Ok(Action::Update(check)),
         ["daemon", "run"] if opts.is_empty() => return Ok(Action::Serve),
         ["daemon", "start"] if opts.is_empty() => return Ok(Action::Start),
         ["daemon", op @ ("status" | "stop")]
@@ -186,6 +254,15 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         ["bind"] => json!({"op":"ask_binding"}),
         ["settings"] => json!({"op":"ask_settings"}),
         ["inbox"] => json!({"op":"ask_inbox"}),
+        ["read"] => json!({"op":"read"}),
+        ["notify"] => json!({"op":"notify_settings"}),
+        ["notify", v @ ("on" | "off")] => json!({"op":"notify_settings","enabled":*v=="on"}),
+        ["notify", "preview", v @ ("on" | "off")] => {
+            json!({"op":"notify_settings","preview":*v=="on"})
+        }
+        ["notify", v @ ("mute" | "unmute")] => {
+            json!({"op":"notify_settings","muted":*v=="mute"})
+        }
         ["log"] => json!({"op":"ask_log"}),
         ["review", id, d @ ("prepare" | "approve" | "decline")] => {
             json!({"op":"ask_review","request_id":id,"decision":d})
@@ -204,10 +281,11 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         "send" => (&[], &["room", "target"]),
         "tail" | "search" => (&[], &["room", "limit"]),
         "invite" => (&[], &["room", "name"]),
-        "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" => {
+        "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" | "read" => {
             (&["room"], &[])
         }
         "ask_inbox" | "ask_log" => (&[], &["room"]),
+        "notify_settings" if req.get("muted").is_some() => (&["room"], &[]),
         "ask_binding" => (&["room", "provider", "project"], &[]),
         "ask" => (&["provider", "project"], &["request_id"]),
         "query" => (&["provider", "project", "session_id"], &["request_id"]),
@@ -269,6 +347,7 @@ fn run(action: Action, machine: bool) -> Result<(), String> {
             }
         }
         Action::Tui(room) => super::terminal::run(room),
+        Action::Update(check) => update(check, machine),
         Action::Web => {
             ensure()?;
             pigeon_daemon::web::serve()
@@ -276,7 +355,9 @@ fn run(action: Action, machine: bool) -> Result<(), String> {
         Action::Serve => ipc::serve(),
         Action::Start => {
             ensure()?;
-            print(&ipc::request(&json!({"op":"status"}))?)
+            let status = ipc::request(&json!({"op":"status"}))?;
+            hint(&status, machine);
+            print(&status)
         }
         Action::Request(req, follow) => {
             if req["op"] != "stop" && req["op"] != "status" {
@@ -309,6 +390,9 @@ fn run(action: Action, machine: bool) -> Result<(), String> {
                 Ok(())
             } else {
                 let data = ipc::request(&req)?;
+                if req["op"] == "status" {
+                    hint(&data, machine);
+                }
                 if !machine && req["op"] == "search" && data.as_array().is_some_and(Vec::is_empty) {
                     println!("No matches.");
                     return Ok(());
@@ -316,6 +400,81 @@ fn run(action: Action, machine: bool) -> Result<(), String> {
                 print(&data)
             }
         }
+    }
+}
+
+fn hint(status: &Value, machine: bool) {
+    if !machine && let Some(line) = update_hint(status) {
+        eprintln!("{line}");
+    }
+}
+
+/// Upgrade the install.py-managed copy that holds this binary, using the
+/// installer embedded in it. Restarts the daemon if it was running.
+fn update(check: bool, machine: bool) -> Result<(), String> {
+    use pigeon_daemon::update::{managed, newer, run_installer};
+    use std::time::Duration;
+    let exe = env::current_exe().map_err(|_| "cannot locate pigeon")?;
+    let home = env::home_dir().ok_or("cannot locate your home directory")?;
+    let (root, current) = managed(&exe, &home).ok_or(
+        "pigeon update only updates copies installed with install.py. Update this one the way you installed it.",
+    )?;
+    let current = current.unwrap_or_else(|| "a local build".into());
+    if check {
+        let latest =
+            run_installer(&["check"], true, Duration::from_secs(90)).map_err(|e| clean(&e))?;
+        let latest = latest.trim();
+        let available = newer(&current, latest);
+        return if machine {
+            print_data(
+                &json!({"current":current,"latest":latest,"available":available}),
+                true,
+            )
+            .map_err(|_| "output closed".into())
+        } else {
+            match available {
+                true => println!(
+                    "Pigeon {latest} is available (you have {current}). Run `pigeon update`."
+                ),
+                false => println!("Pigeon {current} is up to date."),
+            }
+            Ok(())
+        };
+    }
+    let running = ipc::request(&json!({"op":"status"})).is_ok();
+    let out = run_installer(&["upgrade"], machine, Duration::from_secs(15 * 60)).map_err(|e| {
+        match machine {
+            // The installer already printed its reason in human mode.
+            true => clean(&e),
+            false => "update failed; your current version is unchanged".into(),
+        }
+    })?;
+    let updated = !out.contains("already up to date");
+    if running {
+        let pigeon = home.join(".local/bin/pigeon");
+        let restarted = std::process::Command::new(&pigeon)
+            .args(["--json", "daemon", "start"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !restarted && !machine {
+            eprintln!("Run `pigeon daemon start` to bring rooms back online.");
+        }
+    }
+    let desktop =
+        std::fs::read_to_string(root.join(".pigeon-install")).is_ok_and(|f| f.trim() == "desktop");
+    if machine {
+        print_data(
+            &json!({"updated":updated,"restart_desktop":updated && desktop}),
+            true,
+        )
+        .map_err(|_| "output closed".into())
+    } else {
+        if updated && desktop {
+            println!("Restart the Pigeon desktop app to use the new version.");
+        }
+        Ok(())
     }
 }
 
@@ -355,6 +514,31 @@ mod tests {
         parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
     }
     #[test]
+    fn update_hint_is_quiet_unless_newer() {
+        let next = format!(
+            "v{}.0.0",
+            env!("CARGO_PKG_VERSION")
+                .split('.')
+                .next()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+                + 1
+        );
+        let mine = format!("v{}", env!("CARGO_PKG_VERSION"));
+        assert!(update_hint(&json!({"name":"a"})).is_none());
+        assert!(update_hint(&json!({"release":{"latest":mine}})).is_none());
+        assert!(update_hint(&json!({"release":{"latest":"v0.0.1"}})).is_none());
+        assert!(update_hint(&json!({"release":{"latest":"v9.9.9\u{1b}[2J"}})).is_none());
+        assert!(
+            update_hint(&json!({"release":{"latest":next}}))
+                .unwrap()
+                .contains(&next)
+        );
+        let peer = update_hint(&json!({"update":{"app":next[1..].to_string()}})).unwrap();
+        assert!(peer.contains("teammate") && peer.contains(&next));
+    }
+    #[test]
     fn parse_operations() {
         assert_eq!(
             req(&["send", "--", "--name"]),
@@ -376,12 +560,38 @@ mod tests {
         assert!(req(&["review", "id", "decline", "message"]).is_err());
         assert!(req(&["bind", "--room", "abc"]).is_err());
         assert_eq!(req(&["web"]), Ok(Action::Web));
+        assert_eq!(req(&["update"]), Ok(Action::Update(false)));
+        assert_eq!(req(&["update", "--check"]), Ok(Action::Update(true)));
+        assert!(req(&["update", "--check", "--check"]).is_err());
+        assert!(req(&["update", "--room", "x"]).is_err());
+        assert!(req(&["status", "--check"]).is_err());
+        assert!(req(&["read"]).is_err());
+        assert_eq!(
+            req(&["notify", "mute", "--room", "abc"]),
+            Ok(Action::Request(
+                json!({"op":"notify_settings","muted":true,"room":"abc"}),
+                false
+            ))
+        );
+        assert!(req(&["notify", "mute"]).is_err());
+        assert!(req(&["notify", "on", "--room", "abc"]).is_err());
+        assert_eq!(
+            req(&["notify", "preview", "off"]),
+            Ok(Action::Request(
+                json!({"op":"notify_settings","preview":false}),
+                false
+            ))
+        );
         assert_eq!(
             req(&["search", "--room", "abc", "--limit", "5", "lunch", "friday"]),
             Ok(Action::Request(
                 json!({"op":"search","query":"lunch friday","room":"abc","limit":5}),
                 false
             ))
+        );
+        assert_eq!(
+            req(&["read", "--room", "abc"]),
+            Ok(Action::Request(json!({"op":"read","room":"abc"}), false))
         );
         assert_eq!(
             req(&["search", "--", "-rf"]),
@@ -402,5 +612,28 @@ mod tests {
     #[test]
     fn render_inert() {
         assert_eq!(clean("Hi\x1b[1m\u{202e}\n👋"), "Hi�[1m�↵👋");
+    }
+    #[test]
+    fn version_problems_read_as_words() {
+        let mut out = Vec::new();
+        let room = json!({"name":"Sprint","state":"open","compat":"update_required",
+            "members":[{"name":"Ada\u{202e}","outdated":true},{"name":"Bo"}],"pending":[]});
+        print_item(&mut out, &room).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let lines: Vec<_> = text.lines().skip(1).collect();
+        assert_eq!(
+            lines,
+            [
+                "Update Pigeon to keep syncing this room.",
+                "Ada�'s Pigeon is out of date. Ask them to update it."
+            ]
+        );
+        let mut out = Vec::new();
+        print_item(
+            &mut out,
+            &json!({"name":"Sprint","state":"open","members":[]}),
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(out).unwrap().lines().count(), 1);
     }
 }
