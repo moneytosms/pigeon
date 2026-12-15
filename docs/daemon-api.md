@@ -110,7 +110,7 @@ Summary states: `open`, `pending`, `offline` (member view, no recent host contac
 
 ### Versions and updates
 
-Shared rooms speak a numbered room protocol (currently 2, QUIC ALPN `pigeon/team/2`). Every handshake carries the sender's protocol and Pigeon release, and new invite links carry the protocol too. When two builds can't talk, both sides say so instead of the room going quiet:
+Shared rooms speak a numbered room protocol (currently 3, QUIC ALPN `pigeon/team/2`). Protocol 3 adds shared team boards; they travel only between peers that both announce 3 or later, so a host still serves protocol 2 members as before and the ALPN is unchanged. Every handshake carries the sender's protocol and Pigeon release, and new invite links carry the protocol too. When two builds can't talk, both sides say so instead of the room going quiet:
 
 - **Room summary (joiner):** `compat` is `"host_outdated"` when the host was confirmed to speak only the first protocol (`pigeon/team/1`), or `"update_required"` when the host answered that this build is too old. It is absent otherwise, including when the host is simply offline. `state` keeps its usual value, and the mark clears after the next successful sync.
 - **Room summary (host):** a member or pending row has `outdated:true` when that device last connected with a protocol this host no longer serves. The old device receives no roster or messages, only a connection close with a short reason. The mark clears when it reconnects on a current build. It is never sent to other members.
@@ -119,7 +119,7 @@ Shared rooms speak a numbered room protocol (currently 2, QUIC ALPN `pigeon/team
 `status` is the input for an "update available" hint:
 
 ```json
-{"pid":4271,"name":"Mina","app":"0.9.0","protocol":2,"update":{"app":"0.10.0","protocol":2,"seen":1800000000}}
+{"pid":4271,"name":"Mina","app":"0.9.0","protocol":3,"update":{"app":"0.10.0","protocol":3,"seen":1800000000}}
 ```
 
 `app` and `protocol` describe this build. `update` appears only when an authenticated room peer (a pinned host, or an approved or pending member of a room this device hosts) announced a newer release, compared by semver, or the same release with a newer protocol. `seen` is when it was recorded, in Unix seconds. Malformed or older strings are ignored. The value is persisted, so it survives a restart, and it disappears once this build catches up. It is a hint from peers, not a verified release: fetch and check the actual release before installing anything. The daemon makes no network call for it.
@@ -201,13 +201,15 @@ Timed runs happen only while the daemon runs, skip when the board's fingerprint 
 
 ### Team board
 
-Per room, and nothing is shared until the owner picks goals. Settings and received updates are stored in `team-board.json` in the Pigeon home, readable only by the owner.
+Per room, and nothing is shared until the owner picks goals. Settings and what was last posted are stored in `team-board.json` in the Pigeon home, readable only by the owner.
 
 - `team_share_view` (`room`): the room's `level` (`off`, `counts` or `items`), picked `goals`, `summary_mode` (`never`, `ask` or `allow`), the approved `summary`, any `proposed` summary waiting for the owner, the board's `available` goals, and `preview`: the exact `update` this room would get and its size in `bytes`.
 - `team_share` (`room`, any of `level`, `goals` as a comma list of goal ids, at most 10, and `summary`). Setting `summary` to `never` clears any summary.
 - `team_summary` (`room`, `text` up to 280 characters; empty clears). Needs summaries on for the room.
 - `team_summary_review` (`room`, `decision` `approve` or `decline`): the agent board's notes, held when the room's mode is `ask`. With `allow` they replace the summary directly.
 - `team_board` (`room`): teammates' updates, newest first, with `age_secs` and `stale` after an hour, and `totals` from fresh updates only.
+
+Posting: when a room's update changes, the daemon hands it to the room store within a minute (at once after a share change). An unchanged board is posted again after 30 minutes so teammates can tell quiet from stale. Turning sharing off posts one withdrawal (no goals), which hides you from teammates' boards. Each post is signed with this device's room key and rides along with the room sync to the host, which keeps only each member's newest post and passes it on to other native members. Board posts never enter the chat history, never wake a pigeon, and are not sent to browser guests or to peers on protocol 2. A removed member's board is no longer served. While the host is offline, boards wait for it; members do not pass them to each other directly.
 
 An update holds, per picked goal, its name and counts (total, done, in progress, blocked), with `items` also the open item titles and states (at most 20 per goal, the rest counted in `more`). It has no links, numbers, labels, assignees or paths, and stays under 3800 bytes by dropping titles first. Making it calls no model.
 

@@ -201,14 +201,32 @@ pub fn encode(update: &Update) -> Option<String> {
 }
 
 /// Reads a teammate's update. Anything outside the format is refused.
+/// What a room gets when its owner stops sharing: nothing but the time.
+pub fn withdrawn(at: u64) -> String {
+    format!(r#"{{"v":1,"at":{at},"goals":[]}}"#)
+}
+
+/// Whether two encoded updates say the same thing, ignoring when they
+/// were built. Used to post only when something changed.
+pub fn same_content(a: &str, b: &str) -> bool {
+    let strip = |t: &str| {
+        serde_json::from_str::<Update>(t).ok().map(|mut u| {
+            u.at = 0;
+            u
+        })
+    };
+    matches!((strip(a), strip(b)), (Some(x), Some(y)) if x == y)
+}
+
 pub fn decode(text: &str) -> Result<Update, &'static str> {
     if text.len() > MAX_ENCODED || text.contains('\n') {
         return Err("invalid_update");
     }
     let u: Update = serde_json::from_str(text).map_err(|_| "invalid_update")?;
+    // No goals and no summary means the sender stopped sharing.
     let fits = u.v == 1
         && u.at > 0
-        && !u.goals.is_empty()
+        && (!u.goals.is_empty() || u.summary.is_none())
         && u.goals.len() <= MAX_SHARED_GOALS
         && u.summary
             .as_ref()
@@ -277,7 +295,11 @@ pub fn keep_newest(all: &mut Vec<Received>, new: Received) -> bool {
 /// The room's combined board: one card per teammate, newest first, each
 /// with its age and a stale flag, plus totals across fresh updates.
 pub fn combine(received: &[Received], now: u64) -> Value {
-    let mut rows: Vec<&Received> = received.iter().collect();
+    // A withdrawn update hides that teammate.
+    let mut rows: Vec<&Received> = received
+        .iter()
+        .filter(|r| !r.update.goals.is_empty() || r.update.summary.is_some())
+        .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.update.at));
     let (mut total, mut done, mut doing, mut blocked) = (0_u64, 0_u64, 0_u64, 0_u64);
     let people: Vec<Value> = rows
@@ -441,7 +463,7 @@ mod tests {
             "",
             "not json",
             r#"{"v":2,"at":1,"goals":[{"name":"a","total":1,"done":0,"doing":0,"blocked":0}]}"#,
-            r#"{"v":1,"at":1,"goals":[]}"#,
+            r#"{"v":1,"at":1,"goals":[],"summary":"x"}"#,
             r#"{"v":1,"at":1,"goals":[{"name":"a","total":1,"done":2,"doing":0,"blocked":0}]}"#,
             r#"{"v":1,"at":1,"goals":[{"name":"a","total":1,"done":0,"doing":0,"blocked":0,"items":[{"t":"x","s":"z"}]}]}"#,
             r#"{"v":1,"at":1,"goals":[{"name":"a","total":1,"done":0,"doing":0,"blocked":0}],"html":"<b>"}"#,
@@ -493,5 +515,37 @@ mod tests {
             v["totals"]["total"], 5,
             "stale updates are left out of totals"
         );
+    }
+
+    #[test]
+    fn withdrawn_updates_hide_a_teammate_and_time_alone_is_no_change() {
+        let gone = withdrawn(20);
+        let u = decode(&gone).unwrap();
+        assert!(u.goals.is_empty() && u.summary.is_none());
+        // Empty goals with a summary is not a withdrawal and is refused.
+        assert!(decode(r#"{"v":1,"at":5,"goals":[],"summary":"hi"}"#).is_err());
+        let one =
+            r#"{"v":1,"at":10,"goals":[{"name":"G","total":2,"done":1,"doing":0,"blocked":0}]}"#;
+        let later = one.replace("\"at\":10", "\"at\":99");
+        assert!(same_content(one, &later));
+        assert!(!same_content(one, &gone));
+        assert!(!same_content(one, "not json"));
+        let rows = vec![
+            Received {
+                member: "a".into(),
+                name: "Ada".into(),
+                received_at: 30,
+                update: decode(one).unwrap(),
+            },
+            Received {
+                member: "b".into(),
+                name: "Ivy".into(),
+                received_at: 30,
+                update: u,
+            },
+        ];
+        let v = combine(&rows, 30);
+        assert_eq!(v["people"].as_array().unwrap().len(), 1);
+        assert_eq!(v["people"][0]["name"], "Ada");
     }
 }

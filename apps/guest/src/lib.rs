@@ -249,6 +249,8 @@ impl Guest {
             relay: None,
             leave: false,
             channels: Some(self.channels),
+            board: None,
+            boards: None,
         };
         let packet = serde_json::to_vec(&request).map_err(|_| ())?;
         if packet.len() > MAX_REQUEST {

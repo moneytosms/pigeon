@@ -512,6 +512,7 @@ pub fn serve() -> Out<()> {
     crate::asks::start(home.clone());
     crate::usage::start(home.clone());
     crate::agent_board::start(home.clone());
+    crate::team_board::start(home.clone());
     crate::update::start(home.clone());
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {

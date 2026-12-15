@@ -1,6 +1,7 @@
 //! Team board (#78), the owner's side: per-room share rules, the exact
-//! update a room would get, written summaries waiting for approval, and the
-//! teammates' updates this app has received. Nothing is stored on a relay.
+//! update a room would get, written summaries waiting for approval, posting
+//! that update to the room when it changes, and the teammates' updates the
+//! room store holds. Nothing is stored on a relay.
 use crate::board::{read_private, snapshot, write_private};
 use pigeon_board::{
     clean,
@@ -13,12 +14,17 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::Mutex,
-    time::{SystemTime, UNIX_EPOCH},
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 type Out<T> = Result<T, String>;
 const MAX_ROOMS: usize = 50;
-const MAX_MEMBERS: usize = 100;
+/// How often the board is checked for a change to post.
+const TICK: Duration = Duration::from_secs(60);
+/// An unchanged board is posted again after this long, so teammates can
+/// tell a quiet board from a stale one (shown stale after an hour).
+const REPOST_SECS: u64 = 30 * 60;
 
 static EDIT: Mutex<()> = Mutex::new(());
 
@@ -40,12 +46,19 @@ struct RoomShare {
     proposed: Option<Proposed>,
 }
 
+/// The last update posted to a room.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Sent {
+    text: String,
+    at: u64,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
     #[serde(default)]
     rooms: BTreeMap<String, RoomShare>,
     #[serde(default)]
-    received: BTreeMap<String, Vec<Received>>,
+    sent: BTreeMap<String, Sent>,
 }
 
 fn now() -> u64 {
@@ -207,41 +220,135 @@ pub(crate) fn propose(home: &Path, notes: &[String]) {
     });
 }
 
-/// Stores a teammate's update for a room, newest per member. The room
-/// layer calls this only for a signed message from an admitted member.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn ingest(
-    home: &Path,
-    room_id: &str,
-    member: &str,
-    name: &str,
-    text: &str,
-) -> Out<bool> {
-    if !valid_id(room_id, 32) || !valid_id(member, 64) {
-        return Err("invalid".into());
+/// What the room should get now: the update built from its share rules, the
+/// withdrawn marker once sharing stops after something was posted, or
+/// nothing at all.
+fn outgoing(
+    rs: Option<&RoomShare>,
+    last: Option<&Sent>,
+    goals: &[pigeon_board::Goal],
+    lanes: &[pigeon_board::Lane],
+    at: u64,
+) -> Option<String> {
+    let built = rs.and_then(|rs| {
+        team::build(goals, lanes, &rs.share, rs.summary.as_deref(), at)
+            .filter(|u| !u.goals.is_empty())
+            .and_then(|u| team::encode(&u))
+    });
+    match built {
+        Some(text) => Some(text),
+        // Withdraw once; never post a withdrawal to a room never told anything.
+        None => last
+            .filter(|l| !team::same_content(&l.text, &team::withdrawn(0)))
+            .map(|_| team::withdrawn(at)),
     }
-    let update = team::decode(text)?;
-    edit(home, |s| {
-        if !s.received.contains_key(room_id) && s.received.len() >= MAX_ROOMS {
-            return Err("too_many_rooms".into());
+}
+
+/// Whether `text` is worth posting after `last`: it says something new, or
+/// a shared board has been quiet for half an hour.
+fn due(text: &str, last: Option<&Sent>, at: u64) -> bool {
+    let Some(last) = last else {
+        return true;
+    };
+    if !team::same_content(text, &last.text) {
+        return true;
+    }
+    !team::same_content(text, &team::withdrawn(0)) && at.saturating_sub(last.at) >= REPOST_SECS
+}
+
+/// Posts each room's update when it changed. `post` hands the text to the
+/// room store, which signs it with this device's room key and sends it with
+/// the next sync. Only text built from the owner's own share rules is posted.
+fn publish_with(home: &Path, mut post: impl FnMut(&str, &str) -> Out<()>) {
+    let saved: Saved = read_private(&path(home));
+    if saved.rooms.is_empty() && saved.sent.is_empty() {
+        return;
+    }
+    let Ok((board, lanes)) = snapshot(home, false) else {
+        return;
+    };
+    let at = now();
+    let rooms: Vec<&String> = saved.rooms.keys().chain(saved.sent.keys()).collect();
+    let mut posted = Vec::new();
+    for room_id in rooms {
+        if posted.iter().any(|(r, _): &(String, String)| r == room_id) {
+            continue;
         }
-        let all = s.received.entry(room_id.to_owned()).or_default();
-        if all.len() >= MAX_MEMBERS && !all.iter().any(|r| r.member == member) {
-            return Err("too_many_members".into());
+        let last = saved.sent.get(room_id);
+        let Some(text) = outgoing(saved.rooms.get(room_id), last, &board.goals, &lanes, at) else {
+            continue;
+        };
+        if due(&text, last, at) && post(room_id, &text).is_ok() {
+            posted.push((room_id.clone(), text));
         }
-        Ok(team::keep_newest(
-            all,
-            Received {
-                member: member.to_owned(),
-                name: clean(name, 40),
-                received_at: now(),
+    }
+    if posted.is_empty() {
+        return;
+    }
+    let _ = edit(home, |s| {
+        for (room_id, text) in posted {
+            s.sent.insert(room_id, Sent { text, at });
+        }
+        Ok(())
+    });
+}
+
+fn publish(home: &Path) {
+    publish_with(home, |room_id, text| {
+        crate::ipc::rooms(home, &json!({"op":"board_post","room":room_id,"text":text})).map(|_| ())
+    });
+}
+
+/// Checks every minute for a board change to post. Does nothing until the
+/// owner shares something with a room.
+pub(crate) fn start(home: PathBuf) {
+    let _ = thread::Builder::new()
+        .name("team-board".into())
+        .spawn(move || {
+            loop {
+                thread::sleep(TICK);
+                publish(&home);
+            }
+        });
+}
+
+/// The combined team board from teammates' posts the room store holds.
+/// Each text is decoded strictly and shown as data, never as instructions.
+fn combined(room_id: &str, posts: &[Value], at: u64) -> Value {
+    let received: Vec<Received> = posts
+        .iter()
+        .filter_map(|p| {
+            let update = team::decode(p["text"].as_str()?).ok()?;
+            Some(Received {
+                member: p["member"].as_str().filter(|m| valid_id(m, 64))?.to_owned(),
+                name: clean(p["name"].as_str()?, 40),
+                received_at: at,
                 update,
-            },
-        ))
-    })
+            })
+        })
+        .collect();
+    let mut v = team::combine(&received, at);
+    v["room"] = json!(room_id);
+    v
 }
 
 pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
+    let out = answer(home, req);
+    // A changed share reaches the room now rather than on the next tick.
+    let changed = matches!(
+        req["op"].as_str(),
+        Some("team_share" | "team_summary" | "team_summary_review")
+    );
+    if changed && out.is_ok() && cfg!(not(test)) {
+        let home = home.to_path_buf();
+        let _ = thread::Builder::new()
+            .name("team-board-post".into())
+            .spawn(move || publish(&home));
+    }
+    out
+}
+
+fn answer(home: &Path, req: &Value) -> Out<Value> {
     match req["op"].as_str() {
         Some("team_share_view") => view(home, &room(req)?),
         Some("team_share") => share(home, req),
@@ -281,13 +388,12 @@ pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
         }
         Some("team_board") => {
             let room_id = room(req)?;
-            let saved: Saved = read_private(&path(home));
-            let mut v = team::combine(
-                saved.received.get(&room_id).map_or(&[][..], Vec::as_slice),
-                now(),
-            );
-            v["room"] = json!(room_id);
-            Ok(v)
+            // No name yet or no such room: nobody has shared anything.
+            let posts = crate::ipc::rooms(home, &json!({"op":"boards","room":room_id}))
+                .ok()
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default();
+            Ok(combined(&room_id, &posts, now()))
         }
         _ => Err("invalid".into()),
     }
@@ -414,18 +520,100 @@ mod tests {
     }
 
     #[test]
-    fn received_updates_combine_per_room() {
-        let h = home();
+    fn teammates_posts_combine_and_bad_ones_are_dropped() {
         let text =
             r#"{"v":1,"at":10,"goals":[{"name":"G","total":4,"done":1,"doing":1,"blocked":0}]}"#;
-        assert!(ingest(h.path(), ROOM, MEMBER, "Ada", text).unwrap());
-        assert!(!ingest(h.path(), ROOM, MEMBER, "Ada", text).unwrap());
-        assert!(ingest(h.path(), ROOM, MEMBER, "Ada", "{}").is_err());
-        let v = request(h.path(), &json!({"op":"team_board","room":ROOM})).unwrap();
+        let posts = vec![
+            json!({"member":MEMBER,"name":"Ada","text":text,"at":10}),
+            json!({"member":MEMBER.replace("01","02"),"name":"Ivy","text":"{}","at":10}),
+            json!({"member":"x","name":"Bad id","text":text,"at":10}),
+            json!({"member":MEMBER.replace("01","03"),"name":"Gone","text":team::withdrawn(9),"at":9}),
+        ];
+        let v = combined(ROOM, &posts, 10_000);
+        assert_eq!(v["room"], ROOM);
+        assert_eq!(v["people"].as_array().unwrap().len(), 1);
         assert_eq!(v["people"][0]["name"], "Ada");
         assert_eq!(v["people"][0]["stale"], true);
+        assert_eq!(combined(ROOM, &[], 1)["people"], json!([]));
+    }
+
+    #[test]
+    fn posts_only_changes_and_withdraws_once() {
+        let h = home();
+        let goal = add_list(h.path());
+        let posted = std::cell::RefCell::new(Vec::<(String, String)>::new());
+        let run = || {
+            publish_with(h.path(), |r, t| {
+                posted.borrow_mut().push((r.to_owned(), t.to_owned()));
+                Ok(())
+            })
+        };
+        // Nothing is shared: nothing is posted.
+        run();
+        assert!(posted.borrow().is_empty());
+        request(
+            h.path(),
+            &json!({"op":"team_share","room":ROOM,"level":"counts","goals":goal}),
+        )
+        .unwrap();
+        run();
+        assert_eq!(posted.borrow().len(), 1);
+        assert_eq!(posted.borrow()[0].0, ROOM);
+        assert!(team::decode(&posted.borrow()[0].1).is_ok());
+        // Unchanged: not posted again until it has been quiet a while.
+        run();
+        assert_eq!(posted.borrow().len(), 1);
+        crate::board::request(
+            h.path(),
+            &json!({"op":"board_item","goal":goal,"text":"Ship it"}),
+        )
+        .unwrap();
+        run();
+        assert_eq!(posted.borrow().len(), 2);
+        // Turning sharing off posts the withdrawal once, then nothing.
+        request(
+            h.path(),
+            &json!({"op":"team_share","room":ROOM,"level":"off"}),
+        )
+        .unwrap();
+        run();
+        run();
+        let all = posted.borrow();
+        assert_eq!(all.len(), 3);
+        assert!(team::decode(&all[2].1).unwrap().goals.is_empty());
+        // A failed post is retried on the next tick.
+        drop(all);
         let other = "fedcba9876543210fedcba9876543210";
-        let v = request(h.path(), &json!({"op":"team_board","room":other})).unwrap();
-        assert_eq!(v["people"].as_array().unwrap().len(), 0);
+        request(
+            h.path(),
+            &json!({"op":"team_share","room":other,"level":"items","goals":goal}),
+        )
+        .unwrap();
+        publish_with(h.path(), |_, _| Err("room_unavailable".into()));
+        run();
+        assert_eq!(posted.borrow().len(), 4);
+        assert_eq!(posted.borrow()[3].0, other);
+    }
+
+    #[test]
+    fn a_quiet_board_is_reposted_after_half_an_hour() {
+        let text =
+            r#"{"v":1,"at":10,"goals":[{"name":"G","total":4,"done":1,"doing":1,"blocked":0}]}"#;
+        let last = Sent {
+            text: text.into(),
+            at: 100,
+        };
+        assert!(!due(text, Some(&last), 100 + REPOST_SECS - 1));
+        assert!(due(text, Some(&last), 100 + REPOST_SECS));
+        let gone = Sent {
+            text: team::withdrawn(5),
+            at: 100,
+        };
+        assert!(!due(
+            &team::withdrawn(9),
+            Some(&gone),
+            100 + REPOST_SECS * 9
+        ));
+        assert!(due(text, None, 0));
     }
 }

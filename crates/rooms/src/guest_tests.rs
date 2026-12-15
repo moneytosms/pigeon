@@ -21,6 +21,8 @@ fn approved_browser_can_ask_but_never_host_a_pigeon() {
         relay: None,
         leave: false,
         channels: Some(0),
+        board: None,
+        boards: None,
     };
     assert!(matches!(
         host.accept(&browser.me, req.clone()),
