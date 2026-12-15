@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  ago,
+  doing,
+  errorText,
+  hiddenFinished,
+  labelRequest,
+  layout,
+  sections,
+  stateLabel,
+} from "../src/watch-model.ts";
+
+const base = {
+  provider: "claude",
+  session: "s",
+  parent: null,
+  sub: null,
+  folder: "/w/sva",
+  place: "w/sva",
+  branch: "main",
+  why: null,
+  tool: null,
+  detail: null,
+  first_at: 1,
+  last_at: 100,
+  state_at: 1,
+  tools: 0,
+  failures: 0,
+  quiet: false,
+  looping: false,
+  fresh: "live",
+  needs_you: false,
+  steps: [],
+  sprite: "owl",
+  color: "teal",
+  task: null,
+  named: false,
+};
+const agent = (key, extra) => ({ ...base, key, name: key, ...extra });
+
+function view(agents) {
+  return {
+    agents,
+    folders: [{ folder: "/w/sva", place: "w/sva", agents: agents.map((a) => a.key) }],
+    timeline: [],
+    counts: {},
+    needs_you: agents.filter((a) => a.needs_you).length,
+    sprites: [],
+    colors: [],
+    now: 200,
+  };
+}
+
+test("needs-you comes first and subagents follow their parent", () => {
+  const v = view([
+    agent("a", { state: "working", tool: "Edit", detail: "x.rs" }),
+    agent("b", { state: "waiting", needs_you: true, why: "Permission to use Bash" }),
+    agent("a/1", { state: "working", parent: "a", sub: "Explore" }),
+    agent("c", { state: "idle" }),
+    agent("d", { state: "done" }),
+  ]);
+  const s = sections(v, false);
+  assert.deepEqual(
+    s.map((x) => [x.title, x.agents.map((a) => a.key)]),
+    [
+      ["Needs you", ["b"]],
+      ["Working", ["a", "a/1"]],
+      ["Your turn", ["c"]],
+    ],
+  );
+  assert.equal(hiddenFinished(v), 1);
+  assert.equal(sections(v, true).at(-1).title, "Finished");
+  // A parent whose subagent needs the owner moves up with it.
+  v.agents[2] = { ...v.agents[2], state: "waiting", needs_you: true };
+  const first = sections(v, false)[0].agents.map((a) => a.key);
+  assert.deepEqual([...first].sort(), ["a", "a/1", "b"]);
+  assert.equal(first.indexOf("a/1"), first.indexOf("a") + 1);
+});
+
+test("plain lines for each state", () => {
+  assert.equal(doing(agent("a", { state: "working", tool: "Edit", detail: "x.rs" })), "Edit · x.rs");
+  assert.equal(doing(agent("a", { state: "waiting" })), "Waiting for your answer");
+  assert.equal(doing(agent("a", { state: "working", looping: true, tool: "Bash" })), "Repeating the same Bash call");
+  assert.equal(doing(agent("a", { state: "idle" })), "Ready for your next message");
+  assert.equal(stateLabel(agent("a", { state: "working", quiet: true })), "Quiet");
+  assert.equal(ago(200, 100), "1m");
+  assert.equal(ago(200, 250), "now");
+});
+
+test("label requests carry only allowed values", () => {
+  assert.deepEqual(
+    labelRequest("claude:s", { name: " Docs bot ", task: "", sprite: "owl", color: "teal" }),
+    { op: "watch_label", key: "claude:s", scope: "agent", name: "Docs bot", task: "", sprite: "owl", color: "teal" },
+  );
+  assert.equal(labelRequest("/w", { name: "Crew", task: "", sprite: "", color: "" }, "folder").scope, "folder");
+  assert.throws(() => labelRequest("k", { name: "x".repeat(41), task: "", sprite: "", color: "" }));
+  assert.throws(() => labelRequest("k", { name: "", task: "", sprite: "dragon", color: "" }));
+  assert.throws(() => labelRequest("k", { name: "", task: "", sprite: "", color: "red" }));
+  assert.equal(errorText(new Error("unknown_agent")), "That agent is no longer in the watch list.");
+});
+
+test("graph puts folders, agents and subagents in columns with active edges", () => {
+  const v = view([
+    agent("a", { state: "working" }),
+    agent("a/1", { state: "working", parent: "a" }),
+    agent("a/1/x", { state: "idle", parent: "a/1" }),
+    agent("d", { state: "done" }),
+  ]);
+  const g = layout(v, false);
+  const x = Object.fromEntries(g.nodes.map((n) => [n.id, n.x]));
+  assert.ok(x["folder:/w/sva"] < x.a && x.a < x["a/1"] && x["a/1"] < x["a/1/x"]);
+  assert.equal(x.d, undefined);
+  assert.deepEqual(
+    g.edges.map((e) => [e.from, e.to, e.active]),
+    [
+      ["folder:/w/sva", "a", true],
+      ["a", "a/1", true],
+      ["a/1", "a/1/x", false],
+    ],
+  );
+  assert.ok(g.width > x["a/1/x"]);
+  assert.equal(layout(v, true).nodes.length, 5);
+  assert.equal(layout(view([]), false).nodes.length, 0);
+});

@@ -1,0 +1,260 @@
+/* Agent watch (owner only). Uses the workspace tokens. */
+.workspace .agents-home {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.workspace .agents-home > .owner-panel {
+  overflow: visible;
+}
+.workspace .watch {
+  padding: clamp(16px, 4vw, 60px) clamp(16px, 4vw, 60px) 0;
+  width: min(1100px, 100%);
+  margin-inline: auto;
+}
+.workspace .watch h2 {
+  margin: 0;
+  gap: 8px;
+}
+.workspace .watch ul,
+.workspace .watch ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.workspace .watch-counts {
+  color: var(--muted);
+}
+.workspace .watch-counts b {
+  color: var(--text);
+}
+.workspace .watch-empty code,
+.workspace .watch code {
+  background: var(--raised);
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+.workspace .watch-section h3 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  color: var(--subtle);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.workspace .watch-section ul {
+  display: grid;
+  gap: 8px;
+}
+.workspace .watch-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--sidebar);
+}
+.workspace .watch-card.child {
+  margin-left: 28px;
+}
+.workspace .watch-card.needs {
+  border-color: var(--warning);
+}
+.workspace .watch-card.state-done,
+.workspace .watch-card.state-failed:not(.needs) {
+  opacity: 0.7;
+}
+.workspace .watch-head {
+  gap: 10px;
+}
+.workspace .watch-name {
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start !important;
+  gap: 0 !important;
+  padding: 2px 6px !important;
+  min-height: 0 !important;
+  text-align: start;
+}
+.workspace .watch-name small,
+.workspace .watch-age,
+.workspace .watch-task,
+.workspace .watch-facts {
+  color: var(--subtle);
+  font-weight: 400;
+}
+.workspace .watch-chip {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--raised);
+  white-space: nowrap;
+}
+.workspace .watch-card.needs .watch-chip {
+  background: var(--warning);
+  color: #1b1d24;
+}
+.workspace .state-working .watch-chip {
+  color: var(--accent);
+}
+.workspace .watch-doing,
+.workspace .watch-task {
+  margin: 4px 0 0 46px;
+}
+.workspace .watch-avatar {
+  display: inline-flex;
+  border-radius: 10px;
+  padding: 2px;
+  background: var(--chat);
+}
+.workspace .watch-avatar.stale {
+  filter: grayscale(0.8);
+}
+.workspace .state-working .watch-avatar .sprite {
+  animation: watch-bob 1.2s steps(2) infinite;
+}
+.workspace .watch-card.needs .watch-avatar {
+  box-shadow: 0 0 0 2px var(--warning);
+  animation: watch-pulse 1.6s ease-in-out infinite;
+}
+@keyframes watch-bob {
+  50% {
+    transform: translateY(-2px);
+  }
+}
+@keyframes watch-pulse {
+  50% {
+    box-shadow: 0 0 0 5px rgb(230 188 120 / 0.25);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace .watch * {
+    animation: none !important;
+  }
+}
+.workspace .watch-more {
+  margin: 8px 0 0 46px;
+  display: grid;
+  gap: 8px;
+}
+.workspace .watch-facts {
+  flex-wrap: wrap;
+  gap: 14px !important;
+  font-size: 13px;
+}
+.workspace .watch-facts svg {
+  width: 14px;
+  height: 14px;
+}
+.workspace .watch-steps,
+.workspace .watch-timeline {
+  font-size: 13px;
+  display: grid;
+  gap: 2px;
+}
+.workspace .watch-steps small,
+.workspace .watch-timeline small {
+  color: var(--subtle);
+  min-width: 34px;
+  display: inline-block;
+}
+.workspace .watch-timeline {
+  margin-top: 14px !important;
+}
+.workspace .watch-timeline li {
+  gap: 8px;
+}
+.workspace .watch-editor {
+  display: grid;
+  gap: 10px;
+  max-width: 460px;
+}
+.workspace .watch-editor label:not(.row) {
+  display: grid;
+  gap: 4px;
+}
+.workspace .watch-editor input:not([type="checkbox"]) {
+  border: 1px solid var(--border);
+  padding: 7px 10px;
+  background: var(--chat);
+}
+.workspace .watch-editor fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+.workspace .watch-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.workspace .watch-picks button {
+  padding: 4px;
+  min-height: 0;
+  border: 1px solid var(--border);
+}
+.workspace .watch-picks button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.workspace .swatch {
+  width: 30px;
+  height: 30px;
+}
+.workspace .swatch-coral { background: #ff8a7a !important; }
+.workspace .swatch-amber { background: #f2c14e !important; }
+.workspace .swatch-lime { background: #a3d977 !important; }
+.workspace .swatch-teal { background: #4fd1c5 !important; }
+.workspace .swatch-sky { background: #7cc4ff !important; }
+.workspace .swatch-violet { background: #b39dff !important; }
+.workspace .swatch-rose { background: #ff8fc2 !important; }
+.workspace .swatch-slate { background: #9aa7bd !important; }
+.workspace .watch-graph {
+  overflow: auto;
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--rail);
+  padding: 10px;
+}
+.workspace .watch-graph text {
+  fill: var(--text);
+  font-size: 13px;
+}
+.workspace .watch-graph text.sub {
+  fill: var(--subtle);
+  font-size: 11px;
+}
+.workspace .watch-graph .node rect {
+  fill: var(--sidebar);
+  stroke: var(--border);
+}
+.workspace .watch-graph .node.folder rect {
+  fill: var(--raised);
+}
+.workspace .watch-graph .node.agent {
+  cursor: pointer;
+}
+.workspace .watch-graph .node.agent:focus-visible rect,
+.workspace .watch-graph .node.picked rect {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.workspace .watch-graph .node.needs rect {
+  stroke: var(--warning);
+  stroke-width: 2;
+}
+.workspace .watch-graph .node.state-done {
+  opacity: 0.6;
+}
+.workspace .watch-graph .edge {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 2;
+}
+.workspace .watch-graph .edge.active {
+  stroke: var(--accent);
+  stroke-dasharray: 6 4;
+  animation: watch-flow 0.9s linear infinite;
+}
+@keyframes watch-flow {
+  to {
+    stroke-dashoffset: -10;
+  }
+}

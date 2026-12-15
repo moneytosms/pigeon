@@ -1,0 +1,57 @@
+# Agent watch
+
+The watch is a private view of the coding agents running on your machine: which one needs you, which are working, which are waiting for your next message, and how they relate. It lives under **Your agents** in the app and in `pigeon watch` in a terminal. Nothing in it is sent to a room.
+
+## Connect an agent
+
+Agents report through their own hook settings. Pigeon prints the setup; it never edits an agent's configuration.
+
+```sh
+pigeon watch setup claude    # JSON to merge into ~/.claude/settings.json "hooks"
+pigeon watch setup codex     # a notify line for ~/.codex/config.toml
+pigeon watch setup generic   # the JSON any script, plugin or agent can pipe in
+```
+
+Each hook runs `pigeon watch hook PROVIDER`. It reads the event, prints nothing, always exits 0, gives up after two seconds and never starts the daemon, so a stopped Pigeon never slows or changes an agent. Agents whose hooks copy Claude Code's schema can use `pigeon watch hook codex|opencode|agy|gemini|qwen|cursor` with the same JSON.
+
+Codex `notify` only reports finished turns, so Codex sessions show as *your turn* rather than live tool steps.
+
+## What is kept
+
+For each agent: provider, session id, subagent id and type, folder, branch (read from `.git/HEAD` without running Git), state, the tool name, a file name or web host, counts, and the last 40 steps. A short hash of each tool call notices repeats.
+
+Prompts, shell commands, tool input and output, edits and answers are dropped inside the hook process. The registry is `watch.json` in the daemon home, mode 0600, at most 200 agents. Hooks can only report over the owner socket; the web and desktop views can read, rename and forget, not report.
+
+States: **needs you** (permission prompt or question, a failure, the same tool call five times in a row, or a working agent silent for ten minutes), **working**, **your turn** (finished a turn), **finished**. Freshness is *live* (under 2 minutes), *recent* (under an hour) or *stale*: a report is evidence, not proof the process still runs.
+
+## Names and sprites
+
+Every agent gets a stable bird name (`Hazel Egret`) and a pixel sprite and color from its id. Subagents take their parent's look and are named `Parent · Explore`.
+
+```sh
+pigeon --json watch                                    # keys such as claude:SESSION
+pigeon watch name claude:SESSION Docs bot --sprite owl --color teal --task "Write the guide"
+pigeon watch name --folder ~/Projects/sva Sva crew     # every agent that starts there: Sva crew, Sva crew 2…
+pigeon watch forget finished
+```
+
+Sprites: pigeon, owl, crow, parrot, robot, ghost, slime, cat. Colors: coral, amber, lime, teal, sky, violet, rose, slate. In the app, open an agent and choose **Name and look**.
+
+## Views
+
+- **Agents:** needs you first, then working, your turn and finished, with subagents under their parent. Open one for its branch, counts and recent steps.
+- **Graph:** folders on the left, agents in the middle, subagents (and their subagents) to the right. Edges to working agents move.
+- **Timeline:** the latest steps of every agent, newest first.
+
+The **Your agents** button shows how many agents need you.
+
+## Owner API
+
+| Operation | Fields | Reply data |
+|---|---|---|
+| `watch` | none | `{agents,folders,timeline,counts,needs_you,sprites,colors,now}` |
+| `watch_label` | `key,scope?,name?,sprite?,color?,task?` | The watch view. `scope` is `agent` (default, key is the agent key) or `folder` (key is the folder). An empty field clears it. |
+| `watch_forget` | `key` | The watch view. `finished` drops every finished agent. |
+| `watch_event` | Owner socket only: `provider,session,event,agent?,sub?,tool?,detail?,fingerprint?,why?,folder?,branch?,title?,parent?` | `{ok:true}` |
+
+Events: `start prompt tool tool_done tool_failed waiting idle done failed end sub_start sub_stop`.

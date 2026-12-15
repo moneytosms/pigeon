@@ -61,6 +61,10 @@ try {
             case "cancel":
               window.privateRequests.push(q);
               return {};
+            case "watch": return {
+              agents: [], folders: [], timeline: [], counts: {}, needs_you: 0,
+              sprites: [], colors: [], now: sampleTime,
+            };
 
             case "rooms": return ["First", "Second"].map(id =>
               ({ name: id, id, state: "open", owner: true, members, pending: [] }));

@@ -2500,6 +2500,7 @@ dependencies = [
  "pigeon-daemon",
  "pigeon-room-wire",
  "pigeon-snapshot",
+ "pigeon-watch",
  "serde_json",
  "tempfile",
  "unicode-width",
@@ -2524,6 +2525,7 @@ dependencies = [
  "pigeon-rooms",
  "pigeon-store",
  "pigeon-usage",
+ "pigeon-watch",
  "rustix",
  "serde",
  "serde_json",
@@ -2619,6 +2621,14 @@ dependencies = [
  "serde",
  "serde_json",
  "time",
+]
+
+[[package]]
+name = "pigeon-watch"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

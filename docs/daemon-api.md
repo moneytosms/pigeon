@@ -161,6 +161,8 @@ A shared-room status contains `room,state,members,pending`; a `delivery` event u
 
 Use `claude`, `codex`, `opencode` or `agy`. Installation is not proof of authentication. Display sign-in guidance as text, never execute it. A missing capability is an error, not permission to choose a less restricted mode. Only the test adapter allows omitting the project. Pass the absolute path of an existing project directory, not the filesystem root. Questions must contain 1 to 8192 bytes of nonblank text. The daemon admits up to eight concurrent asks/queries and rejects duplicate in-flight IDs. For cancellation, choose a unique 1 to 128 character ID using letters, digits, dot, hyphen or underscore, and keep the original request open. On a **second** connection send `{"op":"cancel","request_id":"example-1"}`. Cancellation applies to Pigeon work, never the user's existing interactive session.
 
+The [agent watch](watch.md) adds `watch`, `watch_label`, `watch_forget` and the socket-only `watch_event`.
+
 ## Teammate requests
 
 A client resolves an explicit mention to a roster member and sends a human message with `room`, `target` (member ID) and `text` (question). Do not treat arbitrary occurrences of @ in prose or code as intent. The following operations run on the **recipient's private socket**. Neither a local project path nor a draft belongs in public room traffic.

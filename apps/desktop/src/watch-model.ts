@@ -1,0 +1,257 @@
+// Agent watch (owner only). Pure helpers so the view and tests agree on what
+// needs attention, how agents are labelled and where they sit in the graph.
+export type WatchState = "working" | "waiting" | "idle" | "done" | "failed";
+export type WatchStep = {
+  at: number;
+  event: string;
+  tool?: string;
+  detail?: string;
+};
+export type WatchAgent = {
+  key: string;
+  provider: string;
+  session: string;
+  parent: string | null;
+  sub: string | null;
+  folder: string;
+  place: string;
+  branch: string | null;
+  state: WatchState;
+  why: string | null;
+  tool: string | null;
+  detail: string | null;
+  first_at: number;
+  last_at: number;
+  state_at: number;
+  tools: number;
+  failures: number;
+  quiet: boolean;
+  looping: boolean;
+  fresh: "live" | "recent" | "stale";
+  needs_you: boolean;
+  steps: WatchStep[];
+  name: string;
+  sprite: string;
+  color: string;
+  task: string | null;
+  named: boolean;
+};
+export type WatchFolder = {
+  folder: string;
+  place: string;
+  agents: string[];
+  label?: { name?: string; sprite?: string; color?: string; task?: string };
+};
+export type WatchView = {
+  agents: WatchAgent[];
+  folders: WatchFolder[];
+  timeline: (WatchStep & { key: string })[];
+  counts: Partial<Record<WatchState, number>>;
+  needs_you: number;
+  sprites: string[];
+  colors: string[];
+  now: number;
+};
+
+export const SPRITES = [
+  "pigeon",
+  "owl",
+  "crow",
+  "parrot",
+  "robot",
+  "ghost",
+  "slime",
+  "cat",
+] as const;
+export const COLORS = [
+  "coral",
+  "amber",
+  "lime",
+  "teal",
+  "sky",
+  "violet",
+  "rose",
+  "slate",
+] as const;
+export const MAX_NAME = 40;
+export const MAX_TASK = 120;
+
+export function ago(now: number, at: number) {
+  const s = Math.max(0, now - at);
+  if (s < 60) return "now";
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
+/** One plain line on what the agent is doing or waiting for. */
+export function doing(a: WatchAgent) {
+  if (a.state === "waiting") return a.why ?? "Waiting for your answer";
+  if (a.state === "failed") return a.why ?? "Stopped with an error";
+  if (a.looping) return `Repeating the same ${a.tool ?? "tool"} call`;
+  if (a.quiet) return "No report for 10 minutes";
+  if (a.state === "working") {
+    if (!a.tool) return a.sub ? `Working as ${a.sub}` : "Working";
+    return a.detail ? `${a.tool} · ${a.detail}` : a.tool;
+  }
+  if (a.state === "idle") return a.why ?? "Ready for your next message";
+  return "Finished";
+}
+
+export function stateLabel(a: WatchAgent) {
+  if (a.state === "waiting") return "Needs you";
+  if (a.state === "failed") return "Failed";
+  if (a.looping) return "Looping?";
+  if (a.quiet) return "Quiet";
+  if (a.state === "working") return "Working";
+  if (a.state === "idle") return "Your turn";
+  return "Done";
+}
+
+export type Section = { title: string; agents: WatchAgent[] };
+
+/** Needs-you first, then working, your turn and finished. Subagents follow
+ * their parent inside the same section as the parent. */
+export function sections(view: WatchView, finished: boolean): Section[] {
+  const roots = view.agents.filter(
+    (a) => !a.parent || !view.agents.some((p) => p.key === a.parent),
+  );
+  const children = (key: string) =>
+    view.agents.filter((a) => a.parent === key);
+  const groups: [string, (a: WatchAgent) => boolean][] = [
+    ["Needs you", (a) => a.needs_you || children(a.key).some((c) => c.needs_you)],
+    ["Working", (a) => a.state === "working"],
+    ["Your turn", (a) => a.state === "idle"],
+    ["Finished", () => true],
+  ];
+  const seen = new Set<string>();
+  const out: Section[] = [];
+  for (const [title, test] of groups) {
+    if (title === "Finished" && !finished) continue;
+    const list: WatchAgent[] = [];
+    for (const a of roots) {
+      if (seen.has(a.key) || !test(a)) continue;
+      seen.add(a.key);
+      list.push(a, ...children(a.key));
+    }
+    if (list.length) out.push({ title, agents: list });
+  }
+  return out;
+}
+
+export function hiddenFinished(view: WatchView) {
+  return view.agents.filter(
+    (a) => !a.parent && (a.state === "done" || a.state === "failed") && !a.needs_you,
+  ).length;
+}
+
+export type LabelForm = {
+  name: string;
+  task: string;
+  sprite: string;
+  color: string;
+};
+
+/** Build a `watch_label` request; only the view's allowed keys and values. */
+export function labelRequest(
+  key: string,
+  form: LabelForm,
+  scope: "agent" | "folder" = "agent",
+) {
+  const name = form.name.trim();
+  const task = form.task.trim();
+  if ([...name].length > MAX_NAME) throw Error("Use a name of 40 characters or fewer.");
+  if ([...task].length > MAX_TASK) throw Error("Use a task of 120 characters or fewer.");
+  if (form.sprite && !(SPRITES as readonly string[]).includes(form.sprite))
+    throw Error("Pick one of the sprites shown.");
+  if (form.color && !(COLORS as readonly string[]).includes(form.color))
+    throw Error("Pick one of the colors shown.");
+  return {
+    op: "watch_label",
+    key,
+    scope,
+    name,
+    task,
+    sprite: form.sprite,
+    color: form.color,
+  };
+}
+
+export type GraphNode = {
+  id: string;
+  kind: "folder" | "agent";
+  x: number;
+  y: number;
+  agent?: WatchAgent;
+  label: string;
+};
+export type GraphEdge = { from: string; to: string; active: boolean };
+export type Graph = {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  width: number;
+  height: number;
+};
+
+export const ROW = 64;
+const COLUMNS = [20, 250, 500];
+
+/** Folders on the left, their agents in the middle, subagents on the right.
+ * A deeper chain keeps stepping right. */
+export function layout(view: WatchView, finished: boolean): Graph {
+  const shown = view.agents.filter(
+    (a) => finished || a.needs_you || (a.state !== "done" && a.state !== "failed"),
+  );
+  const byKey = new Map(shown.map((a) => [a.key, a]));
+  const kids = (key: string) => shown.filter((a) => a.parent === key);
+  const nodes: GraphNode[] = [];
+  const edges: GraphEdge[] = [];
+  let row = 0;
+  let depthMax = 1;
+  const folders = [...new Set(shown.map((a) => a.folder))].sort();
+  for (const folder of folders) {
+    const roots = shown.filter(
+      (a) => a.folder === folder && (!a.parent || !byKey.has(a.parent)),
+    );
+    if (!roots.length) continue;
+    const start = row;
+    const place = (a: WatchAgent, depth: number) => {
+      depthMax = Math.max(depthMax, depth);
+      const x = depth < COLUMNS.length ? COLUMNS[depth] : COLUMNS[2] + (depth - 2) * 230;
+      nodes.push({ id: a.key, kind: "agent", x, y: row * ROW + ROW / 2, agent: a, label: a.name });
+      row += 1;
+      for (const c of kids(a.key)) {
+        edges.push({ from: a.key, to: c.key, active: c.state === "working" });
+        place(c, depth + 1);
+      }
+    };
+    for (const r of roots) {
+      edges.push({ from: `folder:${folder}`, to: r.key, active: r.state === "working" });
+      place(r, 1);
+    }
+    const f = view.folders.find((x) => x.folder === folder);
+    nodes.push({
+      id: `folder:${folder}`,
+      kind: "folder",
+      x: COLUMNS[0],
+      y: ((start + row) / 2) * ROW,
+      label: f?.label?.name ?? (folder ? f?.place ?? folder : "Unknown folder"),
+    });
+  }
+  const width = (depthMax < COLUMNS.length ? COLUMNS[depthMax] : COLUMNS[2] + (depthMax - 2) * 230) + 230;
+  return { nodes, edges, width, height: Math.max(row, 1) * ROW };
+}
+
+export function errorText(e: unknown) {
+  const code = e instanceof Error ? e.message : String(e);
+  const known: Record<string, string> = {
+    unknown_agent: "That agent is no longer in the watch list.",
+    invalid_name: "Use a shorter name without special characters.",
+    invalid_task: "Use a shorter task.",
+    invalid_sprite: "Pick one of the sprites shown.",
+    invalid_color: "Pick one of the colors shown.",
+    too_many_labels: "Too many saved names. Forget some finished agents first.",
+    unavailable: "Pigeon isn't running. Start it and try again.",
+  };
+  return known[code] ?? (code.length < 120 ? code : "Something went wrong.");
+}

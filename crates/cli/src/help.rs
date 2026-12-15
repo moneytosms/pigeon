@@ -60,6 +60,7 @@ Your own agents (private)
   sessions --provider ID --project PATH
   query --provider ID --project PATH --session-id ID QUESTION
   cancel REQUEST_ID              Cancel an ask or query you named with --request-id
+  watch [name | forget | setup]  Your running agents, names and sprites (pigeon watch --help)
 
 Roadmap board (private to you)
   board [progress | kanban | lanes | activity | metrics]   See pigeon board --help
@@ -355,6 +356,12 @@ pub const COMMANDS: &[Command] = &[
         "pigeon usage [on | off | otel on | off]",
         "Show token use, an estimated cost and limits for your local agents. Read from their own local logs; nothing is sent to a room. Run pigeon usage --help for limits and OpenTelemetry export.",
         "pigeon usage",
+    ),
+    cmd(
+        "watch",
+        "pigeon watch [name KEY NAME | forget KEY|finished | setup claude|codex|generic]",
+        "See the agents on this computer: who needs you, who is working and who is done, with a name and sprite for each. Hooks report only events and ids, never prompts or output. Run pigeon watch --help for naming and setup.",
+        "pigeon watch setup claude",
     ),
     cmd(
         "help",

@@ -1418,6 +1418,9 @@ pub fn main(mut args: Vec<String>) -> ExitCode {
         args.remove(i);
     }
     let machine = machine.is_some();
+    if args.first().is_some_and(|a| a == "watch") {
+        return super::watch::main(&args[1..], machine);
+    }
     let outcome = match parse(&args) {
         Ok(Action::Tui(_) | Action::Serve | Action::Web) if machine => {
             Err(ours(2, "this command is interactive".to_string()))

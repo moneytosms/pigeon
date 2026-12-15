@@ -313,6 +313,10 @@ mod automatic_capability_tests {
         for id in ["claude", "codex", "opencode", "agy"] {
             assert!(!automatic_provider_ready(id, &none));
         }
+        for agent in acp::CATALOG {
+            assert!(!agent.supports_automatic());
+            assert!(!automatic_provider_ready(agent.id, &none));
+        }
         assert!(automatic_ready("fake", &fake::Adapter, &none));
     }
 

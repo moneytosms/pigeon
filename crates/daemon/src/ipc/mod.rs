@@ -259,6 +259,9 @@ impl Server {
             }
             "search" => self.search(req),
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
+            "watch" | "watch_event" | "watch_label" | "watch_forget" => {
+                crate::watch::request(&self.home, req)
+            }
             "board" | "board_refresh" | "board_add" | "board_remove" | "board_item"
             | "board_check" | "board_metrics" | "board_guess" => {
                 crate::board::request(&self.home, req)
@@ -512,6 +515,7 @@ pub fn serve() -> Out<()> {
     crate::usage::start(home.clone());
     crate::agent_board::start(home.clone());
     crate::team_board::start(home.clone());
+    crate::watch::start(home.clone());
     crate::update::start(home.clone());
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {

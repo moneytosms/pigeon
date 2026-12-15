@@ -21,6 +21,7 @@ pub(crate) mod team_board;
 pub mod update;
 #[cfg(unix)]
 pub(crate) mod usage;
+pub(crate) mod watch;
 #[cfg(unix)]
 pub mod web;
 use pigeon_core::{Event, Lease, MAX_LEASE_SECONDS, Role, Room, SigningKey};
