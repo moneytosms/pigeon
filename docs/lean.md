@@ -112,7 +112,18 @@ pigeon --json ask --provider codex --project "$PWD" "How are tests run?"
 Provider availability, login and session support depend on the installed
 provider. Use `--request-id ID` with ask or query to cancel from another
 terminal using `pigeon cancel ID`. Use `--` before literal text beginning
-with a dash. See `pigeon --help` for the complete command list.
+with a dash. See `pigeon help` for the complete command list and
+`pigeon help COMMAND` (or `pigeon COMMAND --help`) for one command's usage and
+an example. `pigeon --version` prints the version.
+
+`--room` takes a full room ID, a unique ID prefix of at least four characters
+or an exact room name (case-insensitive), so `pigeon tail --room Sprint` works.
+An unknown or ambiguous name is a usage error that lists the matches. Scripts
+should keep passing full IDs. Member IDs are always exact.
+
+Without `--json`, common commands print short readable summaries, and known
+daemon error codes are explained with a next step. The JSON output below is
+unchanged.
 
 ### Output contract
 
