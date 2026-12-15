@@ -136,6 +136,8 @@ struct View {
     notice: String,
     target: Option<(String, String)>,
     review: Option<Value>,
+    /// Quiet update hint from the daemon's status, if any.
+    update: Option<String>,
 }
 impl View {
     fn new(room: String) -> Self {
@@ -153,6 +155,7 @@ impl View {
             notice: String::new(),
             target: None,
             review: None,
+            update: None,
         }
     }
     fn reset(&mut self, mode: Mode) {
@@ -191,6 +194,9 @@ impl View {
         let n = self.roster["pending"].as_array().map_or(0, Vec::len);
         if n > 0 {
             title.push_str(&format!(" · F7 Join requests: {n}"));
+        }
+        if self.update.is_some() {
+            title.push_str(" · Update available: pigeon update");
         }
         title
     }
@@ -641,6 +647,7 @@ pub fn run(room: String) -> Result<(), String> {
     if status["name"] == "" {
         view.reset(Mode::Name);
     }
+    view.update = super::commands::update_hint(&status);
     terminal::enable_raw_mode().map_err(|_| "terminal unavailable")?;
     let _guard = Screen;
     execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)

@@ -19,7 +19,8 @@ curl -fsSLO https://github.com/moneytosms/pigeon/releases/latest/download/instal
 python3 install.py desktop --launch   # or: lean
 ```
 
-`python3 install.py upgrade` later moves you to the newest release. Before the
+Later, `pigeon update` moves you to the newest release (Pigeon shows a quiet
+hint when one is out). Before the
 first release is published, use a CI candidate instead:
 
 Use an unsigned Linux or Apple silicon macOS candidate from the

@@ -13,8 +13,9 @@ a finished release: see [what still needs field evidence](https://github.com/mon
 
 - **Desktop app and lean CLI/TUI** for Linux (x64, arm64) and macOS (Apple
   silicon, Intel), installed per user with `install.py` and verified by SHA-256.
-  `install.py upgrade` fetches the newest release and does nothing if you are
-  already on it.
+  `pigeon update` (or `install.py upgrade`) fetches the newest release and does
+  nothing if you are already on it. Each client shows a quiet hint when a new
+  release is out; `PIGEON_UPDATE_CHECK=0` turns the once-a-day check off.
 - **Named rooms over Iroh** with signed admission: create a room, share one
   invite, approve who joins, and chat with display names and delivery receipts.
 - **Ask a teammate's Pigeon:** mention a teammate, their Pigeon drafts an answer

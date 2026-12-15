@@ -94,6 +94,10 @@ impl Server {
         if let Some(update) = pigeon_rooms::update_hint(&self.home) {
             status["update"] = update;
         }
+        // Present only when a newer release is published. See update.rs.
+        if let Some(release) = crate::update::status() {
+            status["release"] = release;
+        }
         Ok(status)
     }
     fn dispatch(&self, req: &Value) -> Out<Value> {
@@ -374,6 +378,7 @@ pub fn serve() -> Out<()> {
     let _cleanup = Cleanup(home.join("daemon.sock"));
     rooms(&home, &json!({"op":"rooms"}))?;
     crate::asks::start(home.clone());
+    crate::update::start(home.clone());
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((socket, _)) => {

@@ -69,3 +69,11 @@ python3 install.py upgrade            # no-op when already on the newest release
 `install.py` pins every download in one run to a single tag, verifies the
 SHA-256 of each package and records the installed tag in
 `~/.local/opt/pigeon/current/.pigeon-version`.
+
+Once installed, `pigeon update` does the same upgrade with the installer that
+shipped inside the running binary, then restarts the daemon if it was running.
+`pigeon update --check` only reports. A release install's daemon asks GitHub for
+the newest tag at most once a day (cached in `~/.pigeon/update.json`) and the
+CLI, terminal UI, web and desktop views show a one-line hint when a newer tag
+exists. Development builds and `--from-dir` installs never make that request;
+`PIGEON_UPDATE_CHECK=0` turns it off.
