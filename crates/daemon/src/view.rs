@@ -32,10 +32,9 @@ pub fn allowed(req: &serde_json::Value) -> bool {
                 && match k.as_str() {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
                     "enabled" | "paused" => v.is_boolean(),
-                    "expires" => v.as_u64().is_some_and(|n| {
-                        (pigeon_room_wire::INVITE_MIN_SECS..=pigeon_room_wire::INVITE_MAX_SECS)
-                            .contains(&n)
-                    }),
+                    // Same bounds as pigeon_room_wire::INVITE_{MIN,MAX}_SECS. The
+                    // desktop shell compiles this file without that crate.
+                    "expires" => v.as_u64().is_some_and(|n| (300..=604_800).contains(&n)),
                     _ => v
                         .as_str()
                         .is_some_and(|s| s.len() <= 8192 && !s.contains('\0')),
