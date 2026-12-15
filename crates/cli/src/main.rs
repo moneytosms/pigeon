@@ -197,6 +197,7 @@ mod help;
 mod terminal;
 #[cfg(unix)]
 mod usage;
+#[cfg(unix)]
 mod watch;
 
 fn main() -> ExitCode {

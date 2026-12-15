@@ -21,6 +21,7 @@ pub(crate) mod team_board;
 pub mod update;
 #[cfg(unix)]
 pub(crate) mod usage;
+#[cfg(unix)]
 pub(crate) mod watch;
 #[cfg(unix)]
 pub mod web;
