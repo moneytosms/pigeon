@@ -20,7 +20,8 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   sessions --provider ID --project PATH
   query --provider ID --project PATH --session-id ID QUESTION
   cancel REQUEST_ID                  Cancel your own request
-  rooms | members --room ID
+  rooms | members --room ID          Rooms with unread and mention counts
+  read --room ID                     Mark a room read on this device
   invite [--room ID] [--name NAME]   Create a room or another one-use link
   join LINK                          Request access; wait for host approval
   approve | decline | remove --room ID MEMBER_ID
@@ -240,6 +241,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         ["bind"] => json!({"op":"ask_binding"}),
         ["settings"] => json!({"op":"ask_settings"}),
         ["inbox"] => json!({"op":"ask_inbox"}),
+        ["read"] => json!({"op":"read"}),
         ["log"] => json!({"op":"ask_log"}),
         ["review", id, d @ ("prepare" | "approve" | "decline")] => {
             json!({"op":"ask_review","request_id":id,"decision":d})
@@ -258,7 +260,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         "send" => (&[], &["room", "target"]),
         "tail" => (&[], &["room", "limit"]),
         "invite" => (&[], &["room", "name"]),
-        "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" => {
+        "members" | "approve" | "decline" | "remove" | "ask_trust" | "ask_settings" | "read" => {
             (&["room"], &[])
         }
         "ask_inbox" | "ask_log" => (&[], &["room"]),
@@ -529,6 +531,11 @@ mod tests {
         assert!(req(&["update", "--check", "--check"]).is_err());
         assert!(req(&["update", "--room", "x"]).is_err());
         assert!(req(&["status", "--check"]).is_err());
+        assert!(req(&["read"]).is_err());
+        assert_eq!(
+            req(&["read", "--room", "abc"]),
+            Ok(Action::Request(json!({"op":"read","room":"abc"}), false))
+        );
         assert!(req(&["settings"]).is_err());
         assert_eq!(
             req(&["settings", "--room", "abc"]),

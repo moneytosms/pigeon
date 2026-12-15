@@ -21,6 +21,9 @@ export type Room = {
   direct?: boolean;
   members: Person[];
   pending: Person[];
+  unread?: number;
+  mentions?: number;
+  first_unread?: string | null;
 };
 export type Message = {
   id: string;

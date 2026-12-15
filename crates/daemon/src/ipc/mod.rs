@@ -166,11 +166,14 @@ impl Server {
                         .collect(),
                 ))
             }
+            "read" if room(req)? == "local" => {
+                Ok(json!({"room":"local","unread":0,"mentions":0,"first_unread":null}))
+            }
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
             | "ask_settings" => crate::asks::owner_request(&self.home, req),
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
-            | "tail" => rooms(&self.home, req),
+            | "tail" | "read" => rooms(&self.home, req),
             _ => Err("unsupported".into()),
         }
     }

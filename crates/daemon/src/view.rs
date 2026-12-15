@@ -6,6 +6,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("profile") => &["name"],
         Some("send") => &["text", "room", "target"],
         Some("tail") => &["room", "limit"],
+        Some("read") => &["room", "through"],
         Some("ask") => &["provider", "project", "question", "request_id"],
         Some("query") => &[
             "provider",
@@ -60,5 +61,7 @@ mod tests {
             assert!(!allowed(&request));
         }
         assert!(allowed(&json!({"op":"send","text":"Hello","room":"local"})));
+        assert!(allowed(&json!({"op":"read","room":"r","through":"m"})));
+        assert!(!allowed(&json!({"op":"read","room":"r","seq":0})));
     }
 }

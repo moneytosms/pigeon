@@ -58,10 +58,13 @@ Every request includes `op`. A question mark after a field below marks it option
 | `tail` | `room?,limit?` | Messages oldest first, default last 50. Use 1 to 100. |
 | `subscribe` | `room?` | Continuous events, described below. |
 | `rooms` | none | Shared room summaries. |
-| `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending,compat?}`; mine is the local device ID. |
+| `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending,unread,mentions,first_unread,compat?}`; mine is the local device ID. |
+| `read` | `room,through?` | `{room,unread,mentions,first_unread}` after moving this device's read cursor to `through` (a message ID) or the latest message. |
 | `invite` | `room?,name?` | `{room,link}`. Omit room to create a room. Treat the link as private. |
 | `join` | `link` | `{room,state}`; pending until the host approves. `invite_needs_update` means the link came from a newer Pigeon. |
 | `approve`, `decline`, `remove` | `room,member` | Host action: `{room,member,state}`. Use the member ID, not the display name. |
+
+Unread state is a private cursor on this device. It is never sent to peers and other members can't see what you've read. `unread` counts messages from others after the cursor, `mentions` the subset that target you, and `first_unread` is the oldest of them or null. Your own messages and request receipts never count. The cursor never moves backwards; a message from another room, or another member's private receipt, is refused. The local notebook always reports zero.
 
 Omitting the room for a message selects `local`, a private notebook outside all peer outboxes. Notes persist in SQLite, with a 32 KiB body limit. Shared room messages have a 4096-byte limit and fewer than 16 newlines. IDs and authors are opaque strings; times are Unix seconds. Never supply `kind`, `reply_to`, `author`, `local_name`, `mine` or `delivered`. A shared message can carry `target` or `reply_to`; absent values may be null. A pigeon answer references the question ID via `reply_to`. Delivery means local persistence in the notebook or host acceptance in a shared room, **not** that someone read the message.
 

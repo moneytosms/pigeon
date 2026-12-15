@@ -227,6 +227,13 @@ impl View {
         }
         let data = request(&json!({"op":"tail","room":self.room,"limit":100}))?;
         self.rows = data.as_array().ok_or("unexpected timeline")?.clone();
+        // The open room shows its newest messages, so it counts as read.
+        if self.mode == Mode::Chat
+            && self.roster["unread"].as_u64().is_some_and(|n| n > 0)
+            && let Some(last) = self.rows.last()
+        {
+            request(&json!({"op":"read","room":self.room,"through":last["id"]}))?;
+        }
         self.now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -586,6 +593,8 @@ impl View {
                     let name = plain(v, "name");
                     let detail = if self.mode == Mode::Inbox {
                         format!("{} · {}", plain(v, "status"), plain(v, "question"))
+                    } else if self.mode == Mode::Rooms {
+                        rooms_detail(v)
                     } else {
                         let state = plain(v, "state");
                         match version_note(v) {
@@ -637,6 +646,15 @@ impl View {
             Show
         )?;
         out.flush()
+    }
+}
+
+fn rooms_detail(v: &Value) -> String {
+    let count = |key: &str| v[key].as_u64().unwrap_or(0);
+    match (count("unread"), count("mentions")) {
+        (0, _) => plain(v, "state"),
+        (n, 0) => format!("{} · {n} unread", plain(v, "state")),
+        (n, m) => format!("{} · {n} unread, {m} for you", plain(v, "state")),
     }
 }
 
@@ -756,6 +774,15 @@ mod tests {
         assert_eq!(slot(5, "猫猫猫", false), "猫猫");
         let row = json!({"name":"N\u{1b}]","kind":"pigeon","text":"ok\r\nthere"});
         assert_eq!(message(&row), "N�] · pigeon: ok�↵there");
+        assert_eq!(rooms_detail(&json!({"state":"open"})), "open");
+        assert_eq!(
+            rooms_detail(&json!({"state":"open","unread":3,"mentions":0})),
+            "open · 3 unread"
+        );
+        assert_eq!(
+            rooms_detail(&json!({"state":"offline","unread":2,"mentions":1})),
+            "offline · 2 unread, 1 for you"
+        );
     }
     #[test]
     fn paste_never_dispatches_and_switch_clears_context() {

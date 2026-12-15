@@ -479,3 +479,99 @@ fn a_database_from_before_protocol_checks_opens_and_works() {
         "host_outdated"
     );
 }
+
+#[test]
+fn unread_counts_follow_a_private_cursor_that_never_moves_back() {
+    let (mut h, mut a) = (peer("Meera"), peer("Ada"));
+    let made = local(&mut h, json!({"op":"invite","name":"Sprint"}));
+    let room = made["room"].as_str().unwrap().to_owned();
+    invite(&mut h, &mut a, &room);
+    let count = |s: &mut State| {
+        let v = local(s, json!({"op":"members","room":room}));
+        (
+            v["unread"].clone(),
+            v["mentions"].clone(),
+            v["first_unread"].clone(),
+        )
+    };
+    assert_eq!(count(&mut h), (json!(0), json!(0), Value::Null));
+    local(&mut h, json!({"op":"send","room":room,"text":"mine"}));
+    assert_eq!(count(&mut h).0, json!(0), "own messages are never unread");
+    let first = local(&mut a, json!({"op":"send","room":room,"text":"hello"}));
+    exchange(&mut h, &mut a, &room);
+    local(
+        &mut a,
+        json!({"op":"send","room":room,"target":h.me,"text":"ready?"}),
+    );
+    exchange(&mut h, &mut a, &room);
+    assert_eq!(count(&mut h), (json!(2), json!(1), first["id"].clone()));
+    let listed = local(&mut h, json!({"op":"rooms"}));
+    assert_eq!(listed[0]["unread"], 2);
+    assert_eq!(listed[0]["mentions"], 1);
+    exchange(&mut h, &mut a, &room);
+    let hosts = tail(&mut a, &room)
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["text"] == "mine")
+        .unwrap()["id"]
+        .clone();
+    assert_eq!(count(&mut a), (json!(1), json!(0), hosts));
+
+    let partial = local(
+        &mut h,
+        json!({"op":"read","room":room,"through":first["id"]}),
+    );
+    assert_eq!(
+        (partial["unread"].clone(), partial["mentions"].clone()),
+        (json!(1), json!(1))
+    );
+    let all = local(&mut h, json!({"op":"read","room":room}));
+    assert_eq!(all["unread"], 0);
+    assert_eq!(all["first_unread"], Value::Null);
+    let back = local(
+        &mut h,
+        json!({"op":"read","room":room,"through":first["id"]}),
+    );
+    assert_eq!(back["unread"], 0, "the cursor never moves backwards");
+    assert!(
+        h.local(&json!({"op":"read","room":room,"through":"missing"}), 0)
+            .is_err()
+    );
+    assert!(h.local(&json!({"op":"read","room":"unknown"}), 0).is_err());
+    let other = local(&mut h, json!({"op":"invite","name":"Other"}));
+    assert!(
+        h.local(
+            &json!({"op":"read","room":other["room"],"through":first["id"]}),
+            0
+        )
+        .is_err(),
+        "a message from another room is refused"
+    );
+    assert_eq!(
+        count(&mut a).0,
+        json!(1),
+        "each device keeps its own cursor"
+    );
+}
+
+#[test]
+fn upgraded_history_starts_read() {
+    let (mut h, mut a) = (peer("Meera"), peer("Ada"));
+    let made = local(&mut h, json!({"op":"invite","name":"Sprint"}));
+    let room = made["room"].as_str().unwrap().to_owned();
+    invite(&mut h, &mut a, &room);
+    local(&mut a, json!({"op":"send","room":room,"text":"old news"}));
+    exchange(&mut h, &mut a, &room);
+    h.db.execute_batch("DROP TABLE reads").unwrap();
+    let State { db, .. } = h;
+    let mut h = State::initialize(db, "Meera").unwrap();
+    let summary = local(&mut h, json!({"op":"members","room":room}));
+    assert_eq!(summary["unread"], 0);
+    local(&mut a, json!({"op":"send","room":room,"text":"new"}));
+    exchange(&mut h, &mut a, &room);
+    assert_eq!(
+        local(&mut h, json!({"op":"members","room":room}))["unread"],
+        1
+    );
+}
