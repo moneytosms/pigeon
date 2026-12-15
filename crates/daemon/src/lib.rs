@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #[cfg(unix)]
 pub(crate) mod asks;
+#[cfg(unix)]
 pub(crate) mod autonomy;
 #[cfg(unix)]
 pub mod autostart;
