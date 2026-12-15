@@ -31,6 +31,7 @@ const HELP: &str = r#"pigeon [--json] COMMAND
   review REQUEST_ID prepare|decline | review REQUEST_ID approve [EDITED_TEXT]
   trust --room ID MEMBER_ID on|off
   pause on|off                       Pause or resume trusted auto-replies
+  watch [name|forget|setup]          Your local agents; pigeon watch --help
 
 Use -- before text starting with '-'. --request-id ID names an ask/query.
 See docs/lean.md for JSON and exit codes. Legacy offline sample: pigeon demo."#;
@@ -305,6 +306,9 @@ pub fn main(mut args: Vec<String>) -> ExitCode {
         args.remove(i);
     }
     let machine = machine.is_some();
+    if args.first().is_some_and(|a| a == "watch") {
+        return super::watch::main(&args[1..], machine);
+    }
     let outcome = match parse(&args) {
         Ok(Action::Tui(_) | Action::Serve | Action::Web) if machine => {
             Err((2, "this command is interactive".to_string()))

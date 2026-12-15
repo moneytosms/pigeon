@@ -24,6 +24,11 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("ask_trust") => &["room", "member", "enabled"],
         Some("ask_pause") => &["paused"],
         Some("ask_review") => &["request_id", "decision", "text"],
+        // Agent watch: read, rename and forget. Hook reports (`watch_event`)
+        // stay on the owner socket so a page can never invent an agent.
+        Some("watch") => &[],
+        Some("watch_label") => &["key", "scope", "name", "sprite", "color", "task"],
+        Some("watch_forget") => &["key"],
         _ => return false,
     };
     req.as_object().is_some_and(|map| {
@@ -56,9 +61,16 @@ mod tests {
             json!({"op":"profile","name":{"nested":true}}),
             json!({"op":"invite","relay":"https://example.org"}),
             json!({"op":"ask_trust","enabled":"true"}),
+            json!({"op":"watch_event","provider":"claude","session":"s"}),
+            json!({"op":"watch_label","key":"k","folder":"/etc"}),
         ] {
             assert!(!allowed(&request));
         }
         assert!(allowed(&json!({"op":"send","text":"Hello","room":"local"})));
+        assert!(allowed(&json!({"op":"watch"})));
+        assert!(allowed(
+            &json!({"op":"watch_label","key":"claude:s","name":"Docs bot","sprite":"owl"})
+        ));
+        assert!(allowed(&json!({"op":"watch_forget","key":"finished"})));
     }
 }

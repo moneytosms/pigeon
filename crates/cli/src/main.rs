@@ -191,6 +191,8 @@ fn execute() -> Result<(), String> {
 mod commands;
 #[cfg(unix)]
 mod terminal;
+#[cfg(unix)]
+mod watch;
 
 fn main() -> ExitCode {
     #[cfg(unix)]

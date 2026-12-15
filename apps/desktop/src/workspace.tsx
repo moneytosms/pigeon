@@ -16,6 +16,7 @@ import {
 import { Carrier } from "./carrier.tsx";
 import { ChatHistory, WriteMessage } from "./room-view.tsx";
 import { Agents, MyPigeon, RequestReview } from "./agent-view.tsx";
+import { AgentWatch, useWatchCount } from "./watch-view.tsx";
 import {
   initials,
   type API,
@@ -95,6 +96,7 @@ export function Workspace({ api }: { api: API }) {
   const [busy, pending] = useState(false);
   const [error, warn] = useState("");
   const [agents, solo] = useState(false);
+  const watching = useWatchCount(api);
   const [revision, tick] = useState(0);
   const refresh = () => tick((x) => x + 1);
   useEffect(() => {
@@ -273,6 +275,7 @@ export function Workspace({ api }: { api: API }) {
       >
         <Bird />
         Your agents
+        {watching > 0 && <b title="Agents that need you">{watching}</b>}
       </button>
       <button onClick={() => show("Requests")}>
         <LockKeyhole />
@@ -423,7 +426,10 @@ export function Workspace({ api }: { api: API }) {
         )}
         {error && !panel && <p role="alert">{error}</p>}
         {agents ? (
-          <Agents api={api} />
+          <div className="agents-home">
+            <AgentWatch api={api} />
+            <Agents api={api} />
+          </div>
         ) : (
           <>
             {local && controls}
