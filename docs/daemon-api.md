@@ -32,6 +32,15 @@ The repository pins Rust in `rust-toolchain.toml`. No GUI toolkit, Node or agent
 
 Use the same executable for `daemon start`, `daemon status`, `daemon stop` or the foreground `daemon run`. Starting twice reuses the daemon. A normal command starts it on demand. The fake adapter is enabled only when **the daemon starts** with `PIGEON_TEST_PROVIDER=1`. It echoes a question, never inspects a project and cannot prove real provider behavior.
 
+### Start at login (opt-in)
+
+Rooms only deliver while your daemon runs. `pigeon daemon autostart on` writes one per-user login entry that runs this executable with `daemon run`, carrying `PIGEON_HOME` if it is set:
+
+- Linux: a systemd user unit at `$XDG_CONFIG_HOME/systemd/user/pigeon.service` (default `~/.config`), linked into `default.target.wants`.
+- macOS: a LaunchAgent at `~/Library/LaunchAgents/dev.moneytosms.pigeon.daemon.plist` with `RunAtLoad`.
+
+Pigeon never calls `systemctl` or `launchctl`, so the change takes effect at your next login; run `pigeon daemon start` to start now. The daemon restarts only after a crash, never after `pigeon daemon stop`. `pigeon daemon autostart status` says whether the entry exists and whether it still points at this executable and home (run `on` again after moving the binary). `off` removes only files that carry Pigeon's marker line and a wants link that points at them. Paths that need quoting (`"`, `\`, `%`, `$`, backticks or control characters) are refused. With `--json` each form returns `{enabled,current,platform,file}`.
+
 ## Connect
 
 Default directory: `$HOME/.pigeon`. To isolate a profile, set `PIGEON_HOME` to a short absolute path beneath a trusted parent. Use the same value in each client. The directory is private (0700); the Unix stream socket `daemon.sock` and singleton lock `daemon.lock` are private (0600). Linux also checks the connecting UID. Directory and socket must belong to the effective user; unsafe paths are rejected, not silently repaired. Any process running as this user is inside the trust boundary. Do not expose the socket through a network proxy or forward arbitrary JSON from a renderer or peer.
@@ -43,7 +52,7 @@ Open **one connection per request**. Send a UTF-8 JSON object and one LF byte. R
 {"ok":true,"data":{"room":"local","id":"1","author":"local","name":"Mina","at":1800000000,"mine":true,"kind":"human","text":"Can we ship?","delivered":true}}
 ```
 
-An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable` and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
+An unsuccessful reply has no data: `{"ok":false,"error":"invalid"}`. Error codes include `invalid_frame`, `invalid_json`, `unsupported`, `invalid`, `too_large`, `busy`, `cancelled`, `not_found`, `name_required`, `room_unavailable`, `invalid_invite`, `invite_needs_update`, `invite_expired`, `invalid_expiry`, `device_key_unavailable` (the room key is in the OS secret store but cannot be read; see [identity.md](identity.md)) and `provider_unavailable`. Treat unknown codes as failures. The Rust helpers in `crates/daemon/src/ipc/client.rs` unwrap the envelope. Pass an absolute path to the trusted CLI binary to `ensure`.
 
 ## Messages and rooms
 
@@ -51,19 +60,42 @@ Every request includes `op`. A question mark after a field below marks it option
 
 | Operation | Fields | Reply data |
 |---|---|---|
-| `status` | none | `{pid,name}`. Empty name means setup is needed for shared rooms. |
+| `status` | none | `{pid,name,app,protocol,update?,release?}`. Empty name means setup is needed for shared rooms. `update` is a teammate's newer build, see [Versions and updates](#versions-and-updates). `release: {current,latest}` appears only when a release install knows of a newer published tag. |
 | `profile` | `name?` | Read or set the display name; returns status. |
+| `notify_settings` | `enabled?,preview?,room?,muted?` | `{enabled,preview,muted}`. Alerts are on and previews off by default. `room` and `muted` go together to mute or unmute one room. The desktop app reads this to decide when to alert; the daemon itself never shows notifications. |
 | `stop` | none | `{stopping:true}`. The Rust client waits for socket retirement. |
 | `send` | `room?,text,target?` | Stored message. Only shared rooms allow a target member ID. |
 | `tail` | `room?,limit?` | Messages oldest first, default last 50. Use 1 to 100. |
+| `search` | `query,room?,limit?` | Messages whose text or author name contains every word of `query`, newest first, each with `room_name`. Covers the local room and every shared room unless `room` narrows it. Up to 8 words and 200 characters; limit 1 to 50, default 20. Matching ignores case and treats `%` and `_` as plain text. Search runs on this device only. |
 | `subscribe` | `room?` | Continuous events, described below. |
 | `rooms` | none | Shared room summaries. |
-| `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending}`; mine is the local device ID. |
-| `invite` | `room?,name?` | `{room,link}`. Omit room to create a room. Treat the link as private. |
-| `join` | `link` | `{room,state}`; pending until the host approves. |
+| `members` | `room` | One summary: `{id,name,state,owner,mine,members,pending,unread,mentions,first_unread,compat?}`; mine is the local device ID. |
+| `read` | `room,through?` | `{room,unread,mentions,first_unread}` after moving this device's read cursor to `through` (a message ID) or the latest message. |
+| `invite` | `room?,name?,expires?` | `{room,link,expires_at}`. Omit room to create a room. `expires` is the lifetime in seconds, 300 (5 minutes) to 604800 (7 days); default 86400 (24 hours). `expires_at` is the Unix-seconds deadline, also stated in the link. Treat the link as private. |
+| `join` | `link` | `{room,state}`; pending until the host approves. `invite_needs_update` means the link came from a newer Pigeon. Fails with `invite_expired` when the link's stated deadline passed more than 5 minutes ago. |
 | `approve`, `decline`, `remove` | `room,member` | Host action: `{room,member,state}`. Use the member ID, not the display name. |
 
+Unread state is a private cursor on this device. It is never sent to peers and other members can't see what you've read. `unread` counts messages from others after the cursor, `mentions` the subset that target you, and `first_unread` is the oldest of them or null. Your own messages and request receipts never count. The cursor never moves backwards; a message from another room, or another member's private receipt, is refused. The local notebook always reports zero.
+
+An invite is single use, and a room has at most one live invite: creating another replaces the previous one. The host stores each invite's deadline and declines a redemption after it exactly as it declines a wrong secret, so the joiner cannot tell the two apart. The deadline in the link only lets a joiner refuse a clearly stale link early; the host's stored deadline decides. Links made before invites expired carry no deadline and still parse; the host gave their stored invites 24 hours from the upgrade.
+
 Omitting the room for a message selects `local`, a private notebook outside all peer outboxes. Notes persist in SQLite, with a 32 KiB body limit. Shared room messages have a 4096-byte limit and fewer than 16 newlines. IDs and authors are opaque strings; times are Unix seconds. Never supply `kind`, `reply_to`, `author`, `local_name`, `mine` or `delivered`. A shared message can carry `target` or `reply_to`; absent values may be null. A pigeon answer references the question ID via `reply_to`. Delivery means local persistence in the notebook or host acceptance in a shared room, **not** that someone read the message.
+
+### Versions and updates
+
+Shared rooms speak a numbered room protocol (currently 2, QUIC ALPN `pigeon/team/2`). Every handshake carries the sender's protocol and Pigeon release, and new invite links carry the protocol too. When two builds can't talk, both sides say so instead of the room going quiet:
+
+- **Room summary (joiner):** `compat` is `"host_outdated"` when the host was confirmed to speak only the first protocol (`pigeon/team/1`), or `"update_required"` when the host answered that this build is too old. It is absent otherwise, including when the host is simply offline. `state` keeps its usual value, and the mark clears after the next successful sync.
+- **Room summary (host):** a member or pending row has `outdated:true` when that device last connected with a protocol this host no longer serves. The old device receives no roster or messages, only a connection close with a short reason. The mark clears when it reconnects on a current build. It is never sent to other members.
+- **`join`:** an invite from a newer Pigeon fails with `invite_needs_update` rather than `invalid_invite`.
+
+`status` is the input for an "update available" hint:
+
+```json
+{"pid":4271,"name":"Mina","app":"0.9.0","protocol":2,"update":{"app":"0.10.0","protocol":2,"seen":1800000000}}
+```
+
+`app` and `protocol` describe this build. `update` appears only when an authenticated room peer (a pinned host, or an approved or pending member of a room this device hosts) announced a newer release, compared by semver, or the same release with a newer protocol. `seen` is when it was recorded, in Unix seconds. Malformed or older strings are ignored. The value is persisted, so it survives a restart, and it disappears once this build catches up. It is a hint from peers, not a verified release: fetch and check the actual release before installing anything. The daemon makes no network call for it.
 
 ### Live events
 
