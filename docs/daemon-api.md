@@ -32,6 +32,15 @@ The repository pins Rust in `rust-toolchain.toml`. No GUI toolkit, Node or agent
 
 Use the same executable for `daemon start`, `daemon status`, `daemon stop` or the foreground `daemon run`. Starting twice reuses the daemon. A normal command starts it on demand. The fake adapter is enabled only when **the daemon starts** with `PIGEON_TEST_PROVIDER=1`. It echoes a question, never inspects a project and cannot prove real provider behavior.
 
+### Start at login (opt-in)
+
+Rooms only deliver while your daemon runs. `pigeon daemon autostart on` writes one per-user login entry that runs this executable with `daemon run`, carrying `PIGEON_HOME` if it is set:
+
+- Linux: a systemd user unit at `$XDG_CONFIG_HOME/systemd/user/pigeon.service` (default `~/.config`), linked into `default.target.wants`.
+- macOS: a LaunchAgent at `~/Library/LaunchAgents/dev.moneytosms.pigeon.daemon.plist` with `RunAtLoad`.
+
+Pigeon never calls `systemctl` or `launchctl`, so the change takes effect at your next login; run `pigeon daemon start` to start now. The daemon restarts only after a crash, never after `pigeon daemon stop`. `pigeon daemon autostart status` says whether the entry exists and whether it still points at this executable and home (run `on` again after moving the binary). `off` removes only files that carry Pigeon's marker line and a wants link that points at them. Paths that need quoting (`"`, `\`, `%`, `$`, backticks or control characters) are refused. With `--json` each form returns `{enabled,current,platform,file}`.
+
 ## Connect
 
 Default directory: `$HOME/.pigeon`. To isolate a profile, set `PIGEON_HOME` to a short absolute path beneath a trusted parent. Use the same value in each client. The directory is private (0700); the Unix stream socket `daemon.sock` and singleton lock `daemon.lock` are private (0600). Linux also checks the connecting UID. Directory and socket must belong to the effective user; unsafe paths are rejected, not silently repaired. Any process running as this user is inside the trust boundary. Do not expose the socket through a network proxy or forward arbitrary JSON from a renderer or peer.
