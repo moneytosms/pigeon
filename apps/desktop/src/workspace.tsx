@@ -6,6 +6,8 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Bell,
+  BellOff,
   Bird,
   Check,
   ChevronRight,
@@ -24,6 +26,14 @@ import { ChatHistory, WriteMessage } from "./room-view.tsx";
 import { Agents, MyPigeon, RequestReview } from "./agent-view.tsx";
 import { badge, title } from "./unread.ts";
 import {
+  latestMention,
+  mentionAlert,
+  mentionRooms,
+  requestAlerts,
+  type Alert,
+  type NotifySettings,
+} from "./notify.ts";
+import {
   initials,
   type API,
   type Inbox,
@@ -31,6 +41,8 @@ import {
   type Room,
 } from "./view-api.ts";
 import "./workspace.css";
+
+const SILENT: NotifySettings = { enabled: false, preview: false, muted: [] };
 
 type Panel =
   | "New room"
@@ -76,6 +88,12 @@ function Sheet({
   );
 }
 
+function systemPermission(): NotificationPermission | "unsupported" {
+  return typeof Notification === "undefined"
+    ? "unsupported"
+    : Notification.permission;
+}
+
 function note(state: Room["state"]) {
   switch (state) {
     case "pending":
@@ -104,6 +122,13 @@ export function Workspace({ api }: { api: API }) {
   const [agents, solo] = useState(false);
   const [revision, tick] = useState(0);
   const refresh = () => tick((x) => x + 1);
+  const [notify, setNotify] = useState<NotifySettings>();
+  const [toasts, setToasts] = useState<Alert[]>([]);
+  const [permission, setPermission] = useState(systemPermission);
+  // What the person is looking at, read by the polling loop without restarting it.
+  const view = useRef({ room: "", agents: false, requests: false });
+  const before = useRef<{ rooms?: Room[]; inbox?: Inbox[] }>({});
+  const shown = useRef(new Set<string>());
   useEffect(() => {
     let live = true,
       timer = 0;
@@ -123,14 +148,18 @@ export function Workspace({ api }: { api: API }) {
             members: [{ name: current, id: "self", mine: true, online: true }],
           });
         const active = rooms.find((r) => r.id === roomId) ?? rooms[0];
-        const [rows, inbox] = await Promise.all([
+        const [rows, inbox, settings] = await Promise.all([
           current && (active.state === "open" || active.state === "offline")
             ? api<Message[]>({ op: "tail", room: active.id, limit: 100 })
             : [],
           current ? api<Inbox[]>({ op: "ask_inbox" }) : [],
+          // An older daemon may not know this op; stay quiet rather than offline.
+          api<NotifySettings>({ op: "notify_settings" }).catch(() => SILENT),
         ]);
         if (!live) return;
         set({ name: current, rooms, room: active.id, rows, inbox });
+        setNotify(settings);
+        void announce(rooms, inbox, settings, active.id, rows);
         connectionLost(false);
       } catch {
         if (live) connectionLost(true);
@@ -144,6 +173,83 @@ export function Workspace({ api }: { api: API }) {
       clearTimeout(timer);
     };
   }, [roomId, api, revision]);
+  async function announce(
+    rooms: Room[],
+    inbox: Inbox[],
+    settings: NotifySettings,
+    active: string,
+    rows: Message[],
+  ) {
+    const looking = document.visibilityState === "visible" && document.hasFocus();
+    const at = {
+      room: view.current.agents ? "" : active,
+      visible: looking,
+    };
+    const prior = before.current;
+    before.current = { rooms, inbox };
+    const alerts = requestAlerts(prior.inbox, inbox, rooms, settings, {
+      ...at,
+      requests: view.current.requests,
+    });
+    for (const id of mentionRooms(prior.rooms, rooms, settings, at)) {
+      const r = rooms.find((x) => x.id === id)!;
+      try {
+        const recent =
+          id === active
+            ? rows
+            : await api<Message[]>({ op: "tail", room: id, limit: 100 });
+        const m = latestMention(recent, r.mine);
+        if (m) alerts.push(mentionAlert(r, m, settings));
+      } catch {
+        // The badge still shows the mention.
+      }
+    }
+    for (const alert of alerts) deliver(alert);
+  }
+  function deliver(alert: Alert) {
+    if (shown.current.has(alert.key)) return;
+    shown.current.add(alert.key);
+    const open = () => {
+      window.focus();
+      if (alert.request) show("Requests");
+      else go(alert.room);
+    };
+    if (systemPermission() === "granted") {
+      try {
+        const n = new Notification(alert.title, {
+          body: alert.body,
+          tag: alert.key,
+        });
+        n.onclick = () => {
+          open();
+          n.close();
+        };
+        return;
+      } catch {
+        // Fall back to an in-window notice.
+      }
+    }
+    setToasts((all) => [...all.slice(-2), alert]);
+    window.setTimeout(
+      () => setToasts((all) => all.filter((a) => a.key !== alert.key)),
+      8000,
+    );
+  }
+  function changeNotify(change: Record<string, string | boolean>) {
+    void run(async () => {
+      setNotify(
+        await api<NotifySettings>({ op: "notify_settings", ...change }),
+      );
+    }, "Couldn’t save notification settings. Try again.");
+  }
+  async function allowSystem() {
+    if (typeof Notification === "undefined") return;
+    try {
+      await Notification.requestPermission();
+    } finally {
+      setPermission(systemPermission());
+    }
+  }
   function show(next?: Panel) {
     warn("");
     type(next === "Your profile" ? (data?.name ?? "") : "");
@@ -157,6 +263,11 @@ export function Workspace({ api }: { api: API }) {
     show();
   }
   const room = data?.rooms.find((r) => r.id === data.room);
+  view.current = {
+    room: data?.room ?? "",
+    agents,
+    requests: panel === "Requests",
+  };
   useEffect(() => {
     document.title = title(data?.rooms ?? []);
   }, [data?.rooms]);
@@ -430,6 +541,30 @@ export function Workspace({ api }: { api: API }) {
                       Invite
                     </button>
                   )}
+                  {notify && (
+                    <button
+                      title={
+                        notify.muted.includes(room.id)
+                          ? "Unmute this room"
+                          : "Mute this room’s notifications"
+                      }
+                      aria-label={
+                        notify.muted.includes(room.id)
+                          ? "Unmute this room"
+                          : "Mute this room’s notifications"
+                      }
+                      aria-pressed={notify.muted.includes(room.id)}
+                      disabled={busy}
+                      onClick={() =>
+                        changeNotify({
+                          room: room.id,
+                          muted: !notify.muted.includes(room.id),
+                        })
+                      }
+                    >
+                      {notify.muted.includes(room.id) ? <BellOff /> : <Bell />}
+                    </button>
+                  )}
                   <button
                     title="Your pigeon"
                     aria-label="Your pigeon"
@@ -519,11 +654,78 @@ export function Workspace({ api }: { api: API }) {
       {!agents && !local && room.state === "open" && (
         <aside className="members">{people}</aside>
       )}
+      <div className="toasts" role="status" aria-live="polite">
+        {toasts.map((t) => (
+          <section key={t.key} className="toast">
+            <button
+              className="toast-open"
+              onClick={() => {
+                setToasts((all) => all.filter((a) => a.key !== t.key));
+                if (t.request) show("Requests");
+                else go(t.room);
+              }}
+            >
+              <strong dir="auto">{t.title}</strong>
+              <span dir="auto">{t.body}</span>
+            </button>
+            <button
+              aria-label="Dismiss"
+              onClick={() =>
+                setToasts((all) => all.filter((a) => a.key !== t.key))
+              }
+            >
+              <X />
+            </button>
+          </section>
+        ))}
+      </div>
       {panel && (
         <Sheet title={panel} close={() => show()}>
           {panel === "Rooms" && <div className="nav">{nav}</div>}
           {panel === "Room members" && people}
           {panel === "Your profile" && nameForm}
+          {panel === "Your profile" && notify && (
+            <fieldset className="notify-settings">
+              <legend>Notifications</legend>
+              <label className="tick">
+                <input
+                  type="checkbox"
+                  checked={notify.enabled}
+                  disabled={busy}
+                  onChange={(e) => {
+                    changeNotify({ enabled: e.target.checked });
+                    if (e.target.checked && permission === "default")
+                      void allowSystem();
+                  }}
+                />
+                Notify me about mentions and requests for my pigeon
+              </label>
+              <label className="tick">
+                <input
+                  type="checkbox"
+                  checked={notify.preview}
+                  disabled={busy || !notify.enabled}
+                  onChange={(e) => changeNotify({ preview: e.target.checked })}
+                />
+                Show message text in notifications
+              </label>
+              <small>
+                {permission === "granted"
+                  ? "Shown as system notifications."
+                  : permission === "unsupported"
+                    ? "This window can’t show system notifications, so Pigeon shows them here instead."
+                    : permission === "denied"
+                      ? "System notifications are blocked for Pigeon, so they appear in this window instead."
+                      : "Pigeon shows them in this window until you allow system notifications."}
+              </small>
+              {permission === "default" && notify.enabled && (
+                <button onClick={() => void allowSystem()}>
+                  <Bell />
+                  Allow system notifications
+                </button>
+              )}
+            </fieldset>
+          )}
           {panel === "Your pigeon" && (
             <MyPigeon key={room.id} api={api} room={room} />
           )}

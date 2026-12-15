@@ -53,6 +53,7 @@ Every request includes `op`. A question mark after a field below marks it option
 |---|---|---|
 | `status` | none | `{pid,name}`. Empty name means setup is needed for shared rooms. |
 | `profile` | `name?` | Read or set the display name; returns status. |
+| `notify_settings` | `enabled?,preview?,room?,muted?` | `{enabled,preview,muted}`. Alerts are on and previews off by default. `room` and `muted` go together to mute or unmute one room. The desktop app reads this to decide when to alert; the daemon itself never shows notifications. |
 | `stop` | none | `{stopping:true}`. The Rust client waits for socket retirement. |
 | `send` | `room?,text,target?` | Stored message. Only shared rooms allow a target member ID. |
 | `tail` | `room?,limit?` | Messages oldest first, default last 50. Use 1 to 100. |

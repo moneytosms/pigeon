@@ -151,6 +151,26 @@ impl Server {
                         .collect(),
                 ))
             }
+            "notify_settings" => {
+                let flag = |key: &str| match req.get(key) {
+                    None => Ok(None),
+                    Some(Value::Bool(b)) => Ok(Some(*b)),
+                    Some(_) => Err("invalid".to_owned()),
+                };
+                let (enabled, preview, muted) =
+                    (flag("enabled")?, flag("preview")?, flag("muted")?);
+                let mut db = self.store()?;
+                match (req.get("room"), muted) {
+                    (None, None) => (),
+                    (Some(Value::String(room)), Some(muted)) => {
+                        db.set_muted(room, muted).map_err(storage)?
+                    }
+                    _ => return Err("invalid".into()),
+                }
+                db.set_notify(enabled, preview).map_err(storage)?;
+                let saved = db.notify_settings().map_err(storage)?;
+                Ok(json!({"enabled":saved.enabled,"preview":saved.preview,"muted":saved.muted}))
+            }
             "read" if room(req)? == "local" => {
                 Ok(json!({"room":"local","unread":0,"mentions":0,"first_unread":null}))
             }

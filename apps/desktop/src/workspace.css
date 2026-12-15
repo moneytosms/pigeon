@@ -614,3 +614,45 @@ body {
   margin-block-start: 0.25rem;
   font-size: 0.75rem;
 }
+
+.workspace .notify-settings {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 14px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.workspace .notify-settings small {
+  color: var(--muted);
+}
+.workspace .notify-settings button {
+  justify-self: start;
+}
+.workspace .toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  display: grid;
+  gap: 8px;
+  z-index: 10;
+  max-width: min(360px, calc(100vw - 32px));
+}
+.workspace .toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.3);
+}
+.workspace .toast-open {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  flex: 1;
+}
+.workspace .toast-open span {
+  color: var(--muted);
+}
