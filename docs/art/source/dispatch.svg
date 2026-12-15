@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1320" height="408" viewBox="0 0 1320 408" role="img" aria-labelledby="title desc">
   <title id="title">pigeon · v0.9</title>
-  <desc id="desc">A carrier pigeon crossing a globe with a letter. Temporary chat rooms for teams that build together.</desc>
+  <desc id="desc">A carrier pigeon crossing a globe with a letter. Watch your coding agents, keep your board current, and ask your team's pigeons.</desc>
   <defs>
     <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse">
       <rect width="24" height="24" fill="#FFFAEC"/>
@@ -64,8 +64,8 @@
       <text x="4" y="25" font-family="DM Mono" font-size="21" letter-spacing="2.5" fill="#41488D">V0.9  /  DEVELOPER PREVIEW</text>
       <text x="-4" y="165" font-family="Space Grotesk" font-weight="700" font-size="150" letter-spacing="-8" fill="#1C2548">pigeon</text>
       <path d="M7 204Q148 191 388 203Q241 211 117 217L142 209L10 217Z" fill="#98DDC2"/>
-      <text x="5" y="263" font-family="DM Sans" font-size="34" font-weight="700" fill="#1C2548">Temporary chat rooms for</text>
-      <text x="5" y="304" font-family="DM Sans" font-size="34" font-weight="700" fill="#1C2548">teams that build together.</text>
+      <text x="5" y="263" font-family="DM Sans" font-size="34" font-weight="700" fill="#1C2548">Your agents, your board,</text>
+      <text x="5" y="304" font-family="DM Sans" font-size="34" font-weight="700" fill="#1C2548">and your team's pigeons.</text>
     </g>
     <g transform="translate(1209 327) rotate(-13)" stroke="#1C2548">
       <circle r="54" stroke-width="3" fill="#FFFAEC"/><circle r="46" stroke-width="2" stroke-dasharray="3 5"/>

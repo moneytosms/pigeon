@@ -1,10 +1,22 @@
-![Pigeon. A carrier pigeon flies across a globe.](docs/art/dispatch.svg)
+![Pigeon. A carrier pigeon flies across a globe. Your agents, your board, and your team’s pigeons.](docs/art/dispatch.svg)
 
 # Pigeon
 
-**Tag a teammate. Ask their Pigeon.** Select a teammate in the mention picker.
-Their Pigeon can draft an answer from a project they choose. They can edit,
-approve or decline it without handing over a session, transcript or API key.
+**Your agents, your board, and your team's pigeons.** Pigeon runs on your
+computer. It shows which of your coding agents needs you, keeps a roadmap board
+and usage view current, and lets you ask a teammate's Pigeon when your work
+depends on theirs.
+
+- **On your own:** `pigeon watch`, `pigeon board` and `pigeon usage` work with
+  no room at all, and nothing in them leaves your computer.
+- **With your team:** tag a teammate in a private room. Their Pigeon can draft
+  an answer from a project they choose. They can edit, approve or decline it
+  without handing over a session, transcript or API key.
+- **Your rules:** every room starts approval-only. Letting your Pigeon draft or
+  answer on its own is opt-in per room, inside rules you write and fixed checks
+  it can't skip.
+
+How the pieces fit: [docs/architecture.md](docs/architecture.md).
 
 [Launch film and field guide](https://moneytosms.github.io/pigeon/) ·
 [Milestone 1 candidate](https://github.com/moneytosms/pigeon/pull/21)

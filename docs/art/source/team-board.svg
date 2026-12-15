@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="524" viewBox="0 0 1240 524" role="img" aria-labelledby="title desc">
+  <title id="title">Team boards: counts you pick, not your notes</title>
+  <desc id="desc">Your board stays on your computer. When you share it with a room you choose the goals, and the room gets counts for those goals. Item titles are a second opt-in, and agent notes wait for your approval. Teammates who share do the same, and you see their counts.</desc>
+  <defs>
+    <pattern id="paper" width="22" height="22" patternUnits="userSpaceOnUse"><rect width="22" height="22" fill="#FFFAEC"/><circle cx="7" cy="7" r="1.1" fill="#D6D7D3"/></pattern>
+    <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><rect width="8" height="8" fill="#FFFAEC"/><path stroke="#929FE5" stroke-width="3" d="M1 0V8"/></pattern>
+  </defs>
+  <rect width="1240" height="524" rx="20" fill="url(#paper)"/>
+  <g fill="#1C2548">
+    <text x="44" y="59" font-size="22" font-family="DM Mono" letter-spacing="1.5" fill="#41488D">05 / TEAM BOARD</text>
+    <text x="310" y="61" font-size="37" font-family="DM Sans" font-weight="700">What does a team board share?</text>
+  </g>
+  <g stroke="#1C2548" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M69 160L366 149L367 373L67 375Z" fill="url(#hatch)" stroke="none"/>
+    <path d="M57 156Q56 140 72 140Q183 138 333 137Q348 138 348 152L349 341Q350 358 333 358L74 359Q58 360 59 345Z" fill="#FFFEF9"/>
+    <path d="M55 154L60 347M65 362L341 361" stroke-width="2"/>
+    <g transform="translate(202 216) rotate(-4)">
+      <path d="M-50 -34L64 -32L66 46L-49 48Z" fill="#98DDC2" stroke-width="3"/>
+      <path d="M-64 -50L54 -52L55 32L-63 34Z" fill="#FFAC54"/>
+      <path d="M-48 -30H36M-48 -10H20M-48 10H28" stroke-width="3"/>
+      <circle cx="44" cy="26" r="23" fill="#C9D5FF"/><path d="M33 27L41 35L56 17" stroke-width="4"/>
+    </g>
+    <path d="M881 152L1163 144L1168 371L872 377Z" fill="#98DDC2" stroke="none"/>
+    <path d="M889 155Q888 138 902 139L1164 136Q1179 136 1179 149L1181 342Q1180 357 1164 359L902 356Q889 357 890 344Z" fill="#FFFEF9"/>
+    <path d="M893 158L887 343M1178 154L1184 342" stroke-width="2"/>
+    <g transform="translate(1029 216) rotate(4)">
+      <path d="M-62 50Q-60 4 -22 4Q12 4 16 50Z" fill="#C9D5FF"/>
+      <circle cx="-22" cy="-24" r="22" fill="#F4F5FF"/>
+      <path d="M8 50Q14 14 40 14Q66 14 68 50Z" fill="#FFAC54"/>
+      <circle cx="40" cy="-10" r="18" fill="#F4F5FF"/>
+      <path d="M-30 52Q10 54 60 50" stroke-width="2"/>
+    </g>
+    <path d="M392 208Q643 191 848 207L823 190M848 207L821 220"/>
+    <path d="M397 212Q660 192 838 211" stroke-width="1.7"/>
+    <path d="M849 295Q643 313 391 296L415 280M391 296L415 311" stroke="#41488D"/>
+    <path d="M844 289Q634 308 403 294" stroke-width="1.7" stroke="#41488D"/>
+    <path d="M47 414Q600 418 1190 410" stroke-width="2.5" stroke-dasharray="3 11" stroke="#8390BD"/>
+  </g>
+  <g fill="#1C2548">
+    <text x="204" y="298" font-size="31" font-family="DM Sans" font-weight="700" text-anchor="middle">Your board</text>
+    <text x="204" y="333" font-size="24" font-family="DM Sans" text-anchor="middle">Private by default</text>
+    <text x="1035" y="298" font-size="31" font-family="DM Sans" font-weight="700" text-anchor="middle">Your room</text>
+    <text x="1035" y="333" font-size="24" font-family="DM Sans" text-anchor="middle">Teammates who share</text>
+    <text x="620" y="175" font-family="DM Sans" font-weight="700" font-size="29" text-anchor="middle">1. Counts for goals you pick</text>
+    <text x="620" y="356" font-family="DM Sans" font-weight="700" font-size="29" fill="#41488D" text-anchor="middle">2. Their counts</text>
+    <text x="620" y="261" font-family="Caveat" font-weight="700" font-size="34" fill="#41488D" text-anchor="middle" transform="rotate(-3 620 261)">your notes stay home!</text>
+    <text x="45" y="476" font-family="DM Sans" font-weight="700" font-size="25">Share more?</text>
+    <text x="218" y="476" font-family="DM Sans" font-size="25">Item titles are a second opt-in. Agent notes wait for your approval.</text>
+  </g>
+</svg>

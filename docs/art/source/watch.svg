@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="524" viewBox="0 0 1240 524" role="img" aria-labelledby="title desc">
+  <title id="title">Agent watch: steps and ids, never prompts</title>
+  <desc id="desc">Coding agents on your computer report to your own Pigeon daemon through their hook settings. The hook keeps only the state, tool name, file name, branch and recent steps, and drops prompts, commands, input, output and answers before anything reaches the daemon. The watch is private to you and nothing in it is sent to a room.</desc>
+  <defs>
+    <pattern id="paper" width="22" height="22" patternUnits="userSpaceOnUse"><rect width="22" height="22" fill="#FFFAEC"/><circle cx="7" cy="7" r="1.1" fill="#D6D7D3"/></pattern>
+    <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><rect width="8" height="8" fill="#FFFAEC"/><path stroke="#929FE5" stroke-width="3" d="M1 0V8"/></pattern>
+  </defs>
+  <rect width="1240" height="524" rx="20" fill="url(#paper)"/>
+  <g fill="#1C2548">
+    <text x="44" y="59" font-size="22" font-family="DM Mono" letter-spacing="1.5" fill="#41488D">03 / WATCH</text>
+    <text x="310" y="61" font-size="37" font-family="DM Sans" font-weight="700">What does the watch keep?</text>
+  </g>
+  <g stroke="#1C2548" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M69 160L366 149L367 373L67 375Z" fill="url(#hatch)" stroke="none"/>
+    <path d="M57 156Q56 140 72 140Q183 138 333 137Q348 138 348 152L349 341Q350 358 333 358L74 359Q58 360 59 345Z" fill="#FFFEF9"/>
+    <path d="M55 154L60 347M65 362L341 361" stroke-width="2"/>
+    <g transform="translate(202 214) rotate(-4)">
+      <path d="M-50 -30L66 -28L68 40L-49 42Z" fill="#98DDC2" stroke-width="3"/>
+      <path d="M-66 -46L54 -48L55 26L-65 28Z" fill="#C9D5FF"/>
+      <path d="M-65 -28L54 -30" stroke-width="3"/>
+      <circle cx="-52" cy="-38" r="4" fill="#EA5436" stroke-width="2"/><circle cx="-38" cy="-38" r="4" fill="#FFAC54" stroke-width="2"/>
+      <path d="M-50 -14L-36 -2L-50 10M-26 12H6" stroke-width="3.5"/>
+      <circle cx="44" cy="22" r="23" fill="#FFAC54"/><path d="M33 22Q44 10 55 22Q44 34 33 22Z" stroke-width="3"/><circle cx="44" cy="22" r="4" fill="#1C2548" stroke="none"/>
+    </g>
+    <path d="M881 152L1163 144L1168 371L872 377Z" fill="#98DDC2" stroke="none"/>
+    <path d="M889 155Q888 138 902 139L1164 136Q1179 136 1179 149L1181 342Q1180 357 1164 359L902 356Q889 357 890 344Z" fill="#FFFEF9"/>
+    <path d="M893 158L887 343M1178 154L1184 342" stroke-width="2"/>
+    <g transform="translate(1029 211) rotate(4)">
+      <path d="M-51 -23L-50 31C-49 60 51 58 51 31L52 -25Z" fill="#C9D5FF"/>
+      <ellipse cy="-24" rx="51" ry="17" fill="#F4F5FF"/>
+      <path d="M-50 0C-50 22 49 22 52 -2" stroke-width="3"/>
+      <path d="M27 21L59 20L60 47L28 48Z" fill="#FFAC54" stroke-width="3.5"/><path d="M34 21L34 11Q43 0 53 11L53 21" stroke-width="3.5"/>
+    </g>
+    <path d="M392 208Q643 191 848 207L823 190M848 207L821 220"/>
+    <path d="M397 212Q660 192 838 211" stroke-width="1.7"/>
+    <path d="M47 414Q600 418 1190 410" stroke-width="2.5" stroke-dasharray="3 11" stroke="#8390BD"/>
+  </g>
+  <g fill="#1C2548">
+    <text x="204" y="298" font-size="31" font-family="DM Sans" font-weight="700" text-anchor="middle">Your agents</text>
+    <text x="204" y="333" font-size="24" font-family="DM Sans" text-anchor="middle">Any coding agent</text>
+    <text x="1035" y="298" font-size="31" font-family="DM Sans" font-weight="700" text-anchor="middle">Your daemon</text>
+    <text x="1035" y="333" font-size="24" font-family="DM Sans" text-anchor="middle">watch.json, owner only</text>
+    <text x="620" y="175" font-family="DM Sans" font-weight="700" font-size="29" text-anchor="middle">1. Hook event</text>
+    <text x="620" y="262" font-family="Caveat" font-weight="700" font-size="34" fill="#41488D" text-anchor="middle" transform="rotate(-3 620 262)">prompts dropped in the hook!</text>
+    <text x="620" y="342" font-family="DM Sans" font-weight="700" font-size="27" fill="#41488D" text-anchor="middle">State, tool, file, last 40 steps</text>
+    <text x="45" y="476" font-family="DM Sans" font-weight="700" font-size="25">Who sees it?</text>
+    <text x="218" y="476" font-family="DM Sans" font-size="25">Only you, in the app and in pigeon watch. Nothing in the watch goes to a room.</text>
+  </g>
+</svg>
