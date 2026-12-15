@@ -197,11 +197,11 @@ pub fn render(v: &Value) -> String {
     let mut out = String::new();
     let counts = &v["counts"];
     out.push_str(&format!(
-        "{} need you · {} working · {} idle · {} done\n",
+        "{} need you · {} working · {} your turn · {} finished\n",
         v["needs_you"].as_u64().unwrap_or(0),
         counts["working"].as_u64().unwrap_or(0),
         counts["idle"].as_u64().unwrap_or(0),
-        counts["done"].as_u64().unwrap_or(0),
+        counts["done"].as_u64().unwrap_or(0) + counts["failed"].as_u64().unwrap_or(0),
     ));
     let mut section = "";
     for a in &agents {
