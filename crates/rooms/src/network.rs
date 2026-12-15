@@ -26,6 +26,86 @@ async fn respond(service: &Service, conn: &Connection) -> Fallible<()> {
     Ok(())
 }
 
+/// Answer a member's direct push while the host is away.
+async fn peer_respond(service: &Service, conn: &Connection) -> Fallible<()> {
+    if conn.alpn() != PEER_ALPN {
+        return Err("protocol".into());
+    }
+    let peer = hex(conn.remote_id().as_bytes());
+    let (mut send, mut recv) = conn.accept_bi().await?;
+    let bytes = recv.read_to_end(MAX_REQUEST).await?;
+    let req: PeerRequest = serde_json::from_slice(&bytes)?;
+    let response = service.state()?.peer_accept(&peer, req)?;
+    let bytes = serde_json::to_vec(&response)?;
+    if bytes.len() > MAX_RESPONSE {
+        return Err("limit".into());
+    }
+    send.write_all(&bytes).await?;
+    send.finish()?;
+    let _ = send.stopped().await?;
+    Ok(())
+}
+
+/// Push one own message (or just the roster) to a member. Returns false when
+/// the member declined direct delivery for now.
+async fn push(service: &Service, room: &str, peer: &str, conn: &Connection) -> Fallible<bool> {
+    if conn.alpn() != PEER_ALPN || hex(conn.remote_id().as_bytes()) != peer {
+        return Err("peer".into());
+    }
+    let req = service.state()?.peer_request(room, peer)?;
+    let bytes = serde_json::to_vec(&req)?;
+    if bytes.len() > MAX_REQUEST {
+        return Err("limit".into());
+    }
+    let (mut send, mut recv) = conn.open_bi().await?;
+    send.write_all(&bytes).await?;
+    send.finish()?;
+    let bytes = recv.read_to_end(MAX_RESPONSE).await?;
+    let response: PeerResponse = serde_json::from_slice(&bytes)?;
+    let open = !matches!(response, PeerResponse::Closed { .. });
+    service.state()?.peer_apply(peer, &req, response)?;
+    Ok(open)
+}
+
+fn planned(service: &Service, room: &str, peer: &str) -> Fallible<bool> {
+    Ok(service
+        .state()?
+        .peer_plan()?
+        .iter()
+        .any(|(r, p, _)| r == room && p == peer))
+}
+
+/// Keep a direct link to one member only while the host is away and this
+/// device's roster lease is live. Stops as soon as the host answers again.
+async fn direct(
+    service: Arc<Service>,
+    ep: Endpoint,
+    room: String,
+    peer: String,
+    relay: u8,
+) -> Fallible<()> {
+    let id = EndpointId::from_bytes(&key(&peer).ok_or("invalid peer")?)?;
+    let mut idx = usize::from(relay);
+    let mut wait = 1;
+    while planned(&service, &room, &peer)? {
+        let url = RELAYS[idx % RELAYS.len()].parse()?;
+        let dest = EndpointAddr::from_parts(id, [TransportAddr::Relay(url)]);
+        if let Ok(Ok(conn)) = timeout(IO, ep.connect(dest, PEER_ALPN)).await {
+            while let Ok(Ok(true)) = timeout(IO, push(&service, &room, &peer, &conn)).await {
+                wait = 1;
+                if !planned(&service, &room, &peer)? {
+                    return Ok(());
+                }
+                sleep(Duration::from_millis(800)).await;
+            }
+        }
+        idx = idx.wrapping_add(1);
+        sleep(Duration::from_secs(wait)).await;
+        wait = (wait * 2).min(10);
+    }
+    Ok(())
+}
+
 async fn sync(service: &Service, host: &str, room: &str, conn: &Connection) -> Fallible<()> {
     if conn.alpn() != ALPN || hex(conn.remote_id().as_bytes()) != host {
         return Err("peer".into());
@@ -85,7 +165,7 @@ pub(super) async fn serve(service: Arc<Service>) {
         .relay_mode(RelayMode::Default)
         .min_relay_protocol_version(iroh::RelayProtocolVersion::V3)
         .secret_key(secret)
-        .alpns(vec![ALPN.to_vec()])
+        .alpns(vec![ALPN.to_vec(), PEER_ALPN.to_vec()])
         .bind()
         .await
     else {
@@ -100,11 +180,17 @@ pub(super) async fn serve(service: Arc<Service>) {
                 if let Some(url)=ep.addr().relay_urls().next()
                 && let Some(n)=RELAYS.iter().position(|s|s.parse::<iroh::RelayUrl>().ok().as_ref()==Some(url)){
                     service.relay.store(n as u8,Ordering::Relaxed);
+                    if let Ok(mut s)=service.state(){ s.relay=n as u8; }
                 }
                 jobs.retain(|_,j|!j.is_finished());
                 if let Ok(rooms)=service.state().and_then(|s|s.remote_rooms()){
                     for (room,host,relay) in rooms{
                         jobs.entry(room.clone()).or_insert_with(||tokio::spawn(follow(service.clone(),ep.clone(),host,room,relay)));
+                    }
+                }
+                if let Ok(plan)=service.state().and_then(|s|s.peer_plan()){
+                    for (room,peer,relay) in plan{
+                        jobs.entry(format!("{room}/{peer}")).or_insert_with(||tokio::spawn(direct(service.clone(),ep.clone(),room,peer,relay)));
                     }
                 }
             }
@@ -115,7 +201,10 @@ pub(super) async fn serve(service: Arc<Service>) {
                 tokio::spawn(async move{
                     let _permit=permit;
                     if let Ok(Ok(conn))=timeout(IO,incoming).await{
-                        while let Ok(Ok(()))=timeout(IO,respond(&service,&conn)).await {
+                        let peer=conn.alpn()==PEER_ALPN;
+                        loop{
+                            let served=if peer{timeout(IO,peer_respond(&service,&conn)).await}else{timeout(IO,respond(&service,&conn)).await};
+                            if !matches!(served,Ok(Ok(()))){break}
                             sleep(Duration::from_millis(100)).await;
                         }
                     }
@@ -140,7 +229,7 @@ mod tests {
             .bind_addr((Ipv4Addr::LOCALHOST, 0))
             .unwrap()
             .secret_key(SecretKey::from_bytes(&state.key.to_bytes()))
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(vec![ALPN.to_vec(), PEER_ALPN.to_vec()])
             .bind()
             .await
             .unwrap();
@@ -160,11 +249,14 @@ mod tests {
     }
     impl Pair {
         async fn connect(host: &Endpoint, client: &Endpoint) -> Self {
+            Self::over(host, client, ALPN).await
+        }
+        async fn over(host: &Endpoint, client: &Endpoint, alpn: &[u8]) -> Self {
             let addr =
                 EndpointAddr::from_parts(host.id(), [TransportAddr::Ip(host.bound_sockets()[0])]);
             let (incoming, outgoing) = tokio::join!(
                 async { host.accept().await.unwrap().await.unwrap() },
-                client.connect(addr, ALPN)
+                client.connect(addr, alpn)
             );
             Self {
                 host: incoming,
@@ -274,6 +366,65 @@ mod tests {
             assert_eq!(count(&host, &queued["id"]), 0);
             assert_eq!(count(&ada, &later["id"]), 0);
             assert_eq!(count(&bob, &later["id"]), 1);
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn members_deliver_directly_after_the_host_endpoint_goes_offline() {
+        timeout(Duration::from_secs(20), async {
+            let (host, h) = device("Alice").await;
+            let (ada, a) = device("Ada").await;
+            let (bob, b) = device("Bob").await;
+            let room = call(&host, json!({"op":"invite"}))["room"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let ax = Pair::connect(&h, &a).await;
+            let bx = Pair::connect(&h, &b).await;
+            for (pair, peer) in [(&ax, &ada), (&bx, &bob)] {
+                let link = call(&host, json!({"op":"invite","room":room}));
+                call(peer, json!({"op":"join","link":link["link"]}));
+                pair.poll(&host, peer, &room).await;
+                let id = peer.state().unwrap().me.clone();
+                call(&host, json!({"op":"approve","room":room,"member":id}));
+                pair.poll(&host, peer, &room).await;
+            }
+            ax.poll(&host, &ada, &room).await;
+            // The host's daemon quits. Its endpoint and both links are gone.
+            h.close().await;
+            for peer in [&ada, &bob] {
+                peer.state()
+                    .unwrap()
+                    .db
+                    .execute("UPDATE rooms SET seen=0 WHERE id=?", [&room])
+                    .unwrap();
+            }
+            let pin = host.state().unwrap().me.clone();
+            assert!(sync(&ada, &pin, &room, &ax.client).await.is_err());
+            let sent = call(
+                &ada,
+                json!({"op":"send","room":room,"text":"Host is down, still here"}),
+            );
+            let bob_id = bob.state().unwrap().me.clone();
+            assert!(planned(&ada, &room, &bob_id).unwrap());
+            let link = Pair::over(&b, &a, PEER_ALPN).await;
+            let (served, pushed) = tokio::join!(
+                peer_respond(&bob, &link.host),
+                push(&ada, &room, &bob_id, &link.client)
+            );
+            served.unwrap();
+            assert!(pushed.unwrap());
+            let tail = call(&bob, json!({"op":"tail","room":room}));
+            assert_eq!(tail.as_array().unwrap().last().unwrap()["id"], sent["id"]);
+            assert_eq!(
+                call(&bob, json!({"op":"members","room":room}))["direct"],
+                true
+            );
+            // A connection on the host protocol cannot be used for a direct push.
+            let wrong = Pair::connect(&b, &a).await;
+            assert!(push(&ada, &room, &bob_id, &wrong.client).await.is_err());
         })
         .await
         .unwrap();

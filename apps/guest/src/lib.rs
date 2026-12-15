@@ -170,6 +170,7 @@ impl Guest {
             nonce: (!self.open).then(|| self.invite.nonce.clone()),
             after: self.after,
             post: self.pending.clone(),
+            relay: None,
         };
         let packet = serde_json::to_vec(&request).map_err(|_| ())?;
         if packet.len() > MAX_REQUEST {
