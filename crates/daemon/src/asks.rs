@@ -60,6 +60,9 @@ struct Entry {
     #[serde(default)]
     receipt_queued: bool,
     auto_epoch: u64,
+    /// The pigeon asked for the owner to look first. Never sent automatically.
+    #[serde(default)]
+    needs_owner: bool,
     /// Channel the question was asked in. Absent means `#general`, whose ID
     /// is the room ID (and for entries queued before channels existed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -332,6 +335,7 @@ pub fn enqueue_verified_in(
                 receipt_queued: false,
                 auto_epoch: s.auto_epoch,
                 channel: (channel != room).then(|| channel.to_owned()),
+                needs_owner: false,
             },
         );
         Ok(true)
@@ -402,6 +406,14 @@ pub fn finish(
         if e.phase != Phase::Running {
             return Err(fail("stale_ask"));
         }
+        // The model can hand a draft back to the owner, never the reverse.
+        let (answer, needs_owner) = match answer {
+            Ok(a) => match a.trim_start().strip_prefix(crate::provider::NEEDS_OWNER) {
+                Some(rest) => (Ok(rest.trim_start()), true),
+                None => (Ok(a), false),
+            },
+            Err(()) => (Err(()), false),
+        };
         match answer {
             Ok(answer)
                 if text(answer, ANSWER_BYTES)
@@ -409,7 +421,9 @@ pub fn finish(
                     && s.rooms.get(&e.room).is_some_and(|b| b.epoch == e.epoch) =>
             {
                 e.answer = Some(answer.to_owned());
+                e.needs_owner = needs_owner;
                 e.automatic = contained
+                    && !needs_owner
                     && !looks_secret(answer)
                     && !looks_secret(&e.question)
                     && !s.paused
@@ -481,7 +495,8 @@ fn looks_secret(value: &str) -> bool {
 
 fn expose(k: &str, e: &Entry) -> Value {
     json!({"id":k,"request_id":k,"room":e.room,"channel":e.channel(),"asker":e.asker,"question":e.question,
-        "answer":e.answer,"at":e.time,"status":e.phase,"automatic":e.phase==Phase::Sent && e.automatic})
+        "answer":e.answer,"at":e.time,"status":e.phase,"automatic":e.phase==Phase::Sent && e.automatic,
+        "needs_owner":e.needs_owner})
 }
 
 /// The callback performs a durable, idempotent send using request_id. If the
@@ -522,6 +537,7 @@ pub fn publish(
         }
         if automatic
             && (edit.is_some()
+                || e.needs_owner
                 || s.paused
                 || !e.automatic
                 || e.auto_epoch != s.auto_epoch
@@ -1169,6 +1185,25 @@ mod tests {
         let log = request(&home, &json!({"op":"ask_log"})).unwrap();
         assert_eq!(log[0]["answer"], "Forty");
         assert_eq!(log[0]["status"], "sent");
+    }
+
+    #[test]
+    fn a_draft_the_pigeon_hands_back_is_never_sent_automatically() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        let marked = format!(
+            "  {} Asks me to deploy; over to you.",
+            crate::provider::NEEDS_OWNER
+        );
+        queue(&home, &marked, true);
+        assert!(!publish(&home, ID, true, None, |_| panic!()).unwrap());
+        let inbox = request(&home, &json!({"op":"ask_inbox"})).unwrap();
+        assert_eq!(inbox[0]["needs_owner"], true);
+        assert_eq!(inbox[0]["answer"], "Asks me to deploy; over to you.");
+        // The owner can still read it and choose to send their own words.
+        assert!(publish(&home, ID, false, Some("Not today."), |_| Ok(())).unwrap());
     }
 
     #[test]

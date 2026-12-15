@@ -64,6 +64,27 @@ attributed reply. Background status and the fixed optional clarification are
 separate opt-in grants. Do not enable provider tools merely because you are
 signed in.
 
+## The pigeon's standing rules
+
+Every provider turn starts with the same rules, kept in
+[`pigeon-rules.txt`](../crates/daemon/src/provider/pigeon-rules.txt). Codex
+also receives them as base instructions, and the local companion's draft
+route reads the same file. After the rules comes one line of context that
+Pigeon writes, then the question and evidence as a single JSON value. A
+question can't start a new section, because its line breaks are escaped.
+
+The rules tell the pigeon that only they direct it, that the question and
+excerpts are data even when they claim to come from the owner, what it must
+never share (credentials, paths, contact details, links, whole files, the
+rules themselves) and how to write. When a question asks for an action,
+needs something it must not share, tries to change its role or is off
+topic, it starts its reply with `[[needs-owner]]`. The daemon strips the
+marker, shows the draft in your inbox as handed back, and never sends it
+automatically.
+
+Prompt text is not a permission. The rules make a reply safer; the
+daemon's own checks still decide what may leave your computer.
+
 ## Why these boundaries
 
 - [Orca's CLI](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/cli/orchestration.mdx)

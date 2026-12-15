@@ -780,7 +780,7 @@ mod tests {
             None,
         );
         let prompt = guard::prompt(&repo, "which branch is this on?").unwrap();
-        let data: Value = serde_json::from_str(prompt.split_once('\n').unwrap().1).unwrap();
+        let data: Value = serde_json::from_str(prompt.rsplit_once('\n').unwrap().1).unwrap();
         assert_eq!(data["git"]["branch"], "feature/login");
         assert_eq!(
             data["git"]["recent_commits"][0]["subject"],

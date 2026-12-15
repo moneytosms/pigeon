@@ -18,6 +18,7 @@ mod fake;
 mod git;
 mod guard;
 mod opencode;
+pub use guard::NEEDS_OWNER;
 #[derive(Debug, Serialize, Clone)]
 pub struct Readiness {
     pub id: String,
