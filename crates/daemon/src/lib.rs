@@ -6,6 +6,8 @@ pub(crate) mod agent_board;
 #[cfg(unix)]
 pub(crate) mod asks;
 #[cfg(unix)]
+pub mod autostart;
+#[cfg(unix)]
 pub(crate) mod board;
 #[cfg(unix)]
 pub mod ipc;
@@ -13,6 +15,8 @@ pub mod ipc;
 pub mod provider;
 #[cfg(unix)]
 pub(crate) mod team_board;
+#[cfg(unix)]
+pub mod update;
 #[cfg(unix)]
 pub(crate) mod usage;
 #[cfg(unix)]
