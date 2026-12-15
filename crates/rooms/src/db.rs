@@ -4,6 +4,9 @@ use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) const NEEDS_UPDATE: &str = "invite needs update";
+/// Unused invite links kept per room. Older ones stop working past this.
+pub(crate) const MAX_OPEN_INVITES: i64 = 32;
+
 pub(crate) type Fallible<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 fn random<const N: usize>() -> Fallible<[u8; N]> {
     let mut bytes = [0; N];
@@ -158,7 +161,7 @@ impl State {
         CREATE TABLE IF NOT EXISTS identity(id INTEGER PRIMARY KEY CHECK(id=1),seed BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,host TEXT NOT NULL,relay INTEGER NOT NULL,state TEXT NOT NULL,nonce TEXT,cursor INTEGER NOT NULL DEFAULT 0,seen INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS members(room TEXT,device TEXT,name TEXT NOT NULL,guest INTEGER NOT NULL,seen INTEGER NOT NULL,state TEXT NOT NULL,first_seq INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(room,device));
-        CREATE TABLE IF NOT EXISTS invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL,expires INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS invite_tokens(room TEXT NOT NULL,proof BLOB NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(room,proof));
         CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id));
         CREATE TABLE IF NOT EXISTS private_receipts(seq INTEGER PRIMARY KEY,recipient TEXT NOT NULL);
         ")?;
@@ -282,19 +285,36 @@ impl State {
     /// Databases made before invites expired have no deadline column. Give
     /// each outstanding invite the default lifetime from the upgrade, so a
     /// link already handed out keeps working for a day and then stops.
+    /// Earlier versions also kept one outstanding link per room, so a second
+    /// invite silently voided the first; carry those links over once.
     fn migrate(db: &mut Connection) -> Fallible<()> {
         let tx = db.transaction()?;
-        let has_expiry: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('invites') WHERE name='expires')",
-            [],
-            |r| r.get(0),
-        )?;
-        if !has_expiry {
-            tx.execute_batch("ALTER TABLE invites ADD COLUMN expires INTEGER NOT NULL DEFAULT 0")?;
-            tx.execute(
-                "UPDATE invites SET expires=?",
-                [now() + INVITE_DEFAULT_SECS],
+        let legacy = tx
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='invites'",
+                [],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if legacy {
+            let has_expiry: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('invites') WHERE name='expires')",
+                [],
+                |r| r.get(0),
             )?;
+            if has_expiry {
+                tx.execute(
+                    "INSERT OR IGNORE INTO invite_tokens(room,proof,expires) SELECT room,proof,expires FROM invites",
+                    [],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT OR IGNORE INTO invite_tokens(room,proof,expires) SELECT room,proof,? FROM invites",
+                    [now() + INVITE_DEFAULT_SECS],
+                )?;
+            }
+            tx.execute_batch("DROP TABLE invites")?;
         }
         tx.commit()?;
         Ok(())
@@ -323,7 +343,7 @@ impl State {
         )?;
         db.execute("DELETE FROM events WHERE room=?", [room])?;
         db.execute("DELETE FROM members WHERE room=?", [room])?;
-        db.execute("DELETE FROM invites WHERE room=?", [room])?;
+        db.execute("DELETE FROM invite_tokens WHERE room=?", [room])?;
         // Direct delivery, read cursors and version notes go with the room.
         for table in ["rosters", "seats", "peer_acks", "compat", "reads"] {
             db.execute(&format!("DELETE FROM {table} WHERE room=?"), [room])?;
@@ -901,6 +921,21 @@ impl State {
             tx.commit()?;
             return Ok(Response::Removed);
         }
+        // A device that was declined or removed may ask again, but only with
+        // a fresh, unused link. It waits for approval like anyone else.
+        // Clients may keep resending a spent link, so only an unused one counts.
+        let refused = existing
+            .as_ref()
+            .is_some_and(|(state, ..)| state == "declined" || state == "removed");
+        let fresh = refused && match r.nonce.as_ref().filter(|s| valid_id(s, 64)) {
+            Some(token) => tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM invite_tokens WHERE room=? AND proof=? AND expires>?)",
+                params![room, &Sha256::digest(token.as_bytes())[..], now()],
+                |row| row.get::<_, bool>(0),
+            )?,
+            None => false,
+        };
+        let existing = existing.filter(|_| !fresh);
         let Some((state, first, guest)) = existing else {
             let Some(token) = r.nonce.as_ref().filter(|s| valid_id(s, 64)) else {
                 return Ok(Response::Declined);
@@ -913,14 +948,14 @@ impl State {
             if count >= MAX_MEMBERS as u64
                 || tx.execute(
                     // An expired invite is declined exactly like a wrong secret.
-                    "DELETE FROM invites WHERE room=? AND proof=? AND expires>?",
+                    "DELETE FROM invite_tokens WHERE room=? AND proof=? AND expires>?",
                     params![room, &Sha256::digest(token.as_bytes())[..], now()],
                 )? != 1
             {
                 return Ok(Response::Declined);
             }
             tx.execute(
-                "INSERT INTO members VALUES(?,?,?,?,?,'pending',0)",
+                "INSERT OR REPLACE INTO members VALUES(?,?,?,?,?,'pending',0)",
                 params![room, peer, r.name, r.guest, now()],
             )?;
             tx.commit()?;
@@ -1867,8 +1902,22 @@ impl State {
                 let len = relays.as_ref().map_or(RELAYS.len(), Vec::len);
                 let relay = if usize::from(relay) < len { relay } else { 0 };
                 tx.execute(
-                    "INSERT OR REPLACE INTO invites(room,proof,expires) VALUES(?,?,?)",
+                    "INSERT INTO invite_tokens(room,proof,expires) VALUES(?,?,?)",
                     params![id, &Sha256::digest(nonce.as_bytes())[..], expires],
+                )?;
+                // Every unused link stays valid until it is used or expires.
+                // Keep the newest few so an old pile of links can't grow forever.
+                tx.execute(
+                    "DELETE FROM invite_tokens WHERE room=?1 AND (expires<=?3 OR rowid NOT IN
+                     (SELECT rowid FROM invite_tokens WHERE room=?1 ORDER BY rowid DESC LIMIT ?2))",
+                    params![id, MAX_OPEN_INVITES, now()],
+                )?;
+                // Every unused link stays valid until it is used. Keep the
+                // newest few so an old pile of links can't grow forever.
+                tx.execute(
+                    "DELETE FROM invite_tokens WHERE room=?1 AND rowid NOT IN
+                     (SELECT rowid FROM invite_tokens WHERE room=?1 ORDER BY rowid DESC LIMIT ?2)",
+                    params![id, MAX_OPEN_INVITES],
                 )?;
                 tx.commit()?;
                 let link = Invite {
@@ -1912,16 +1961,20 @@ impl State {
                     .map(serde_json::to_string)
                     .transpose()?;
                 if let Some(state) = known {
-                    if state == "pending" {
-                        if invite.expired(now()) {
-                            return Err(INVITE_EXPIRED.into());
-                        }
-                        self.db.execute(
-                            "UPDATE rooms SET relay=?,nonce=?,relays=? WHERE id=? AND state='pending'",
-                            params![invite.relay, invite.nonce, relays, id],
-                        )?;
+                    // A fresh link from the same host also lets a declined
+                    // or removed device ask again; it waits for approval.
+                    let retry = matches!(state.as_str(), "pending" | "declined" | "removed");
+                    if !retry {
+                        return Ok(json!({"room":id,"id":id,"state":state}));
                     }
-                    return Ok(json!({"room":id,"id":id,"state":state}));
+                    if invite.expired(now()) {
+                        return Err(INVITE_EXPIRED.into());
+                    }
+                    self.db.execute(
+                        "UPDATE rooms SET relay=?,state='pending',nonce=?,relays=?,seen=? WHERE id=? AND host=? AND state IN ('pending','declined','removed')",
+                        params![invite.relay, invite.nonce, relays, now(), id, invite.host],
+                    )?;
+                    return Ok(json!({"room":id,"id":id,"state":"pending"}));
                 }
                 if invite.expired(now()) {
                     return Err(INVITE_EXPIRED.into());

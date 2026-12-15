@@ -837,7 +837,7 @@ fn invites_expire_and_are_declined_like_a_wrong_secret() {
 
     // The host's stored deadline decides, whatever the link says.
     h.db.execute(
-        "UPDATE invites SET expires=? WHERE room=?",
+        "UPDATE invite_tokens SET expires=? WHERE room=?",
         params![unix_now() - 1, room],
     )
     .unwrap();
@@ -911,18 +911,19 @@ fn old_schema_invites_gain_a_deadline_and_legacy_links_still_work() {
     let room = made["room"].as_str().unwrap().to_owned();
     // Recreate the table as it was before invites expired.
     h.db.execute_batch(
-        "CREATE TABLE old(room TEXT PRIMARY KEY,proof BLOB NOT NULL);
-         INSERT INTO old SELECT room,proof FROM invites;
-         DROP TABLE invites;
-         ALTER TABLE old RENAME TO invites;",
+        "CREATE TABLE invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL);
+         INSERT INTO invites SELECT room,proof FROM invite_tokens;
+         DELETE FROM invite_tokens;",
     )
     .unwrap();
     let State { db, .. } = h;
     let h = State::initialize(db, "Host").unwrap();
     let stored: u64 =
-        h.db.query_row("SELECT expires FROM invites WHERE room=?", [&room], |r| {
-            r.get(0)
-        })
+        h.db.query_row(
+            "SELECT expires FROM invite_tokens WHERE room=?",
+            [&room],
+            |r| r.get(0),
+        )
         .unwrap();
     assert!(
         (unix_now() + INVITE_DEFAULT_SECS - 1..=unix_now() + INVITE_DEFAULT_SECS).contains(&stored)
@@ -931,9 +932,11 @@ fn old_schema_invites_gain_a_deadline_and_legacy_links_still_work() {
     let State { db, .. } = h;
     let mut h = State::initialize(db, "Host").unwrap();
     let again: u64 =
-        h.db.query_row("SELECT expires FROM invites WHERE room=?", [&room], |r| {
-            r.get(0)
-        })
+        h.db.query_row(
+            "SELECT expires FROM invite_tokens WHERE room=?",
+            [&room],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(again, stored);
 
@@ -951,7 +954,7 @@ fn old_schema_invites_gain_a_deadline_and_legacy_links_still_work() {
     let mut legacy = Invite::parse(next["link"].as_str().unwrap()).unwrap();
     legacy.expires = None;
     h.db.execute(
-        "UPDATE invites SET expires=? WHERE room=?",
+        "UPDATE invite_tokens SET expires=? WHERE room=?",
         params![unix_now(), room],
     )
     .unwrap();
@@ -1016,7 +1019,7 @@ fn ending_is_final_and_purges_every_copy() {
     let ended = local(&mut h, json!({"op":"room_end","room":room}));
     assert_eq!(ended["state"], "ended");
     assert_eq!(ended["members"], json!([]));
-    for table in ["events", "members", "invites"] {
+    for table in ["events", "members", "invite_tokens"] {
         assert_eq!(rows(&h, table, &room), 0, "host {table}");
     }
     assert_eq!(receipts(&h), 0);
@@ -1027,7 +1030,7 @@ fn ending_is_final_and_purges_every_copy() {
     exchange(&mut h, &mut b, &room);
     for m in [&mut a, &mut b] {
         assert_eq!(local(m, json!({"op":"rooms"}))[0]["state"], "ended");
-        for table in ["events", "members", "invites"] {
+        for table in ["events", "members", "invite_tokens"] {
             assert_eq!(rows(m, table, &room), 0, "member {table}");
         }
         assert_eq!(receipts(m), 0);
@@ -1129,7 +1132,7 @@ fn leaving_tells_the_host_and_deletes_local_data() {
 
     let left = local(&mut a, json!({"op":"room_leave","room":room}));
     assert_eq!(left["state"], "leaving");
-    for table in ["events", "members", "invites"] {
+    for table in ["events", "members", "invite_tokens"] {
         assert_eq!(rows(&a, table, &room), 0, "{table}");
     }
     assert!(a.local(&json!({"op":"room_leave","room":room}), 0).is_err());
@@ -2291,4 +2294,105 @@ fn joining_twice_or_with_a_fresh_link_answers_with_where_you_stand() {
             .len(),
         1
     );
+}
+
+#[test]
+fn every_unused_invite_link_stays_valid() {
+    let (mut h, mut a, mut b) = (peer("Meera"), peer("Ada"), peer("Ivy"));
+    let first = local(&mut h, json!({"op":"invite","name":"Trio"}));
+    let room = first["room"].as_str().unwrap();
+    let second = local(&mut h, json!({"op":"invite","room":room}));
+    local(&mut a, json!({"op":"join","link":first["link"]}));
+    local(&mut b, json!({"op":"join","link":second["link"]}));
+    exchange(&mut h, &mut a, room);
+    exchange(&mut h, &mut b, room);
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "pending");
+    assert_eq!(local(&mut b, json!({"op":"rooms"}))[0]["state"], "pending");
+    // A used link stays used.
+    let mut c = peer("Chen");
+    local(&mut c, json!({"op":"join","link":first["link"]}));
+    exchange(&mut h, &mut c, room);
+    assert_eq!(local(&mut c, json!({"op":"rooms"}))[0]["state"], "declined");
+}
+
+#[test]
+fn old_invite_links_expire_past_the_cap() {
+    let (mut h, mut a) = (peer("Meera"), peer("Ada"));
+    let oldest = local(&mut h, json!({"op":"invite","name":"Busy"}));
+    let room = oldest["room"].as_str().unwrap();
+    for _ in 0..crate::db::MAX_OPEN_INVITES {
+        local(&mut h, json!({"op":"invite","room":room}));
+    }
+    local(&mut a, json!({"op":"join","link":oldest["link"]}));
+    exchange(&mut h, &mut a, room);
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "declined");
+}
+
+#[test]
+fn refused_device_can_ask_again_with_a_fresh_link() {
+    let (mut h, mut a) = (peer("Meera"), peer("Ada"));
+    let link = local(&mut h, json!({"op":"invite","name":"Sprint"}));
+    let room = link["room"].as_str().unwrap();
+    local(&mut a, json!({"op":"join","link":link["link"]}));
+    exchange(&mut h, &mut a, room);
+    local(&mut h, json!({"op":"decline","room":room,"member":a.me}));
+    exchange(&mut h, &mut a, room);
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "declined");
+    // The old link can't be replayed, and polling without one stays refused.
+    assert!(
+        a.local(&json!({"op":"join","link":link["link"]}), 0)
+            .is_ok()
+    );
+    exchange(&mut h, &mut a, room);
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "declined");
+    local(&mut h, json!({"op":"send","room":room,"text":"while away"}));
+    // A fresh link puts the device back in the queue, not straight in.
+    let fresh = local(&mut h, json!({"op":"invite","room":room}));
+    local(&mut a, json!({"op":"join","link":fresh["link"]}));
+    exchange(&mut h, &mut a, room);
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "pending");
+    assert!(
+        a.local(&json!({"op":"send","room":room,"text":"too early"}), 0)
+            .is_err()
+    );
+    local(&mut h, json!({"op":"approve","room":room,"member":a.me}));
+    exchange(&mut h, &mut a, room);
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "open");
+    assert_eq!(tail(&mut a, room), json!([]));
+    // Removal works the same way.
+    local(&mut h, json!({"op":"remove","room":room,"member":a.me}));
+    exchange(&mut h, &mut a, room);
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "removed");
+    let again = local(&mut h, json!({"op":"invite","room":room}));
+    local(&mut a, json!({"op":"join","link":again["link"]}));
+    exchange(&mut h, &mut a, room);
+    assert_eq!(local(&mut a, json!({"op":"rooms"}))[0]["state"], "pending");
+    // An open member can't join the same room twice: a second link only
+    // answers where they stand, and the spare link stays unused.
+    let mut b = peer("Ivy");
+    invite(&mut h, &mut b, room);
+    let spare = local(&mut h, json!({"op":"invite","room":room}));
+    let again = local(&mut b, json!({"op":"join","link":spare["link"]}));
+    assert_eq!(again["state"], "open");
+    exchange(&mut h, &mut b, room);
+    assert_eq!(local(&mut b, json!({"op":"rooms"}))[0]["state"], "open");
+}
+
+#[test]
+fn single_invite_table_migrates() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL);
+         INSERT INTO invites VALUES('r',x'00');",
+    )
+    .unwrap();
+    let s = State::initialize(db, "Meera").unwrap();
+    let n: i64 =
+        s.db.query_row(
+            "SELECT COUNT(*) FROM invite_tokens WHERE room='r'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 1);
 }
