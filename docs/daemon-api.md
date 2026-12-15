@@ -110,7 +110,7 @@ Summary states: `open`, `pending`, `offline` (member view, no recent host contac
 
 ### Versions and updates
 
-Shared rooms speak a numbered room protocol (currently 2, QUIC ALPN `pigeon/team/2`). Every handshake carries the sender's protocol and Pigeon release, and new invite links carry the protocol too. When two builds can't talk, both sides say so instead of the room going quiet:
+Shared rooms speak a numbered room protocol (currently 3, QUIC ALPN `pigeon/team/2`). Protocol 3 adds shared team boards; they travel only between peers that both announce 3 or later, so a host still serves protocol 2 members as before and the ALPN is unchanged. Every handshake carries the sender's protocol and Pigeon release, and new invite links carry the protocol too. When two builds can't talk, both sides say so instead of the room going quiet:
 
 - **Room summary (joiner):** `compat` is `"host_outdated"` when the host was confirmed to speak only the first protocol (`pigeon/team/1`), or `"update_required"` when the host answered that this build is too old. It is absent otherwise, including when the host is simply offline. `state` keeps its usual value, and the mark clears after the next successful sync.
 - **Room summary (host):** a member or pending row has `outdated:true` when that device last connected with a protocol this host no longer serves. The old device receives no roster or messages, only a connection close with a short reason. The mark clears when it reconnects on a current build. It is never sent to other members.
@@ -119,7 +119,7 @@ Shared rooms speak a numbered room protocol (currently 2, QUIC ALPN `pigeon/team
 `status` is the input for an "update available" hint:
 
 ```json
-{"pid":4271,"name":"Mina","app":"0.9.0","protocol":2,"update":{"app":"0.10.0","protocol":2,"seen":1800000000}}
+{"pid":4271,"name":"Mina","app":"0.9.0","protocol":3,"update":{"app":"0.10.0","protocol":3,"seen":1800000000}}
 ```
 
 `app` and `protocol` describe this build. `update` appears only when an authenticated room peer (a pinned host, or an approved or pending member of a room this device hosts) announced a newer release, compared by semver, or the same release with a newer protocol. `seen` is when it was recorded, in Unix seconds. Malformed or older strings are ignored. The value is persisted, so it survives a restart, and it disappears once this build catches up. It is a hint from peers, not a verified release: fetch and check the actual release before installing anything. The daemon makes no network call for it.
@@ -161,16 +161,21 @@ A shared-room status contains `room,state,members,pending`; a `delivery` event u
 
 Use `claude`, `codex`, `opencode` or `agy`. Installation is not proof of authentication. Display sign-in guidance as text, never execute it. A missing capability is an error, not permission to choose a less restricted mode. Only the test adapter allows omitting the project. Pass the absolute path of an existing project directory, not the filesystem root. Questions must contain 1 to 8192 bytes of nonblank text. The daemon admits up to eight concurrent asks/queries and rejects duplicate in-flight IDs. For cancellation, choose a unique 1 to 128 character ID using letters, digits, dot, hyphen or underscore, and keep the original request open. On a **second** connection send `{"op":"cancel","request_id":"example-1"}`. Cancellation applies to Pigeon work, never the user's existing interactive session.
 
+The [agent watch](watch.md) adds `watch`, `watch_label`, `watch_forget` and the socket-only `watch_event`.
+
 ## Teammate requests
 
 A client resolves an explicit mention to a roster member and sends a human message with `room`, `target` (member ID) and `text` (question). Do not treat arbitrary occurrences of @ in prose or code as intent. The following operations run on the **recipient's private socket**. Neither a local project path nor a draft belongs in public room traffic.
 
 - `ask_binding`: `room,provider,project`; use a canonical, absolute project directory. Rebinding clears trusted members. `ask_settings` with `room` reads the private binding, trusted IDs, `paused` (global) and `room_paused`.
 - `ask_inbox`: optional `room`. Use the returned `request_id` in `ask_review` with `decision:"prepare"` to permit drafting, `"decline"` to decline or `"approve"` to publish a reviewed draft. Only approve accepts an optional replacement `text`. Preparing does not approve publication.
-- `ask_trust`: `room,member,enabled` (boolean). Trust never overrides an approval-only adapter. `ask_pause`: `paused` (boolean) controls automatic replies in every room. `ask_log` with optional `room` lists sent automatic replies.
+- `ask_trust`: `room,member,enabled` (boolean). Trusted members are who the default autonomy rule allows; trust alone never makes a pigeon run on its own. `ask_pause`: `paused` (boolean) controls automatic replies in every room. `ask_log` with optional `room` lists sent automatic replies.
 - `ask_pause` with `room,paused` is that room's kill switch. A paused room never drafts or publishes, not even an owner-prepared or approved reply (approve fails with `room_paused`); running work for it is cancelled and declined. Other rooms keep working, and queued requests stay until they expire, so they can still run if you resume within the review window. Global pause still wins: resuming a room does not lift it. Room pause survives rebinding and clearing. Returns `{room,paused}`.
 - `ask_clear`: `room`. Removes that room's binding, trusted IDs, queued requests and sent log, and cancels its running provider work. Requests sent before the clear never re-enter the queue, even after rebinding. Returns `{cleared:true,removed}` (entries removed). It is local only: nothing is sent to the room, and already delivered replies stay with their recipients.
 - `channel_mute` / `channel_unmute`: `room,channel` (ID or name, as for other channel requests). A muted channel never wakes your pigeon: a mention there stays an ordinary chat message you can read, and creates no request. Requests already queued from that channel wait, even if prepared, and a draft from it is never sent, not even on approve (`channel_muted`). Unmuting lets queued requests continue while they are within the 15-minute window; mentions sent while the channel was muted never become requests afterwards. A draft that was already running when you muted finishes, but is held for your review rather than sent automatically. Mute is not a kill switch; `ask_pause` stops running work. Muting `#general` uses the room ID. The setting is per device, persists across restarts and survives rebinding; it is never sent to the room, and the asker gets no receipt for a muted mention. Inbox entries include their `channel` ID and `channel_muted`.
+- `autonomy_get`: optional `room`. Returns each bound room's `level`, `rules`, `holds`, `stepped_down` and `provider_cleared`, plus `paused`, `cleared` (provider to version), `sent_last_hour` and `cap_per_hour`.
+- `autonomy_set`: `room` with `level` (`"ask"`, `"draft"` or `"auto"`) and/or `rules` (array, at most 16, of `{effect:"allow"|"ask"|"deny", who:"trusted"|"member"|<member ID>, contains:[words]}`). Any change resets holds and cancels automatic drafts in progress. Rebinding the room sets it back to `ask` with no rules.
+- `autonomy_provider`: `provider,enabled` (boolean). Enabling requires `accept:true`, an installed and signed-in provider, and a detectable version; the clearance lapses when that version changes. Inbox rows carry `held`, the reason an automatic draft waited for the owner. See [pigeon permissions](pigeon-permissions.md#letting-your-pigeon-answer-on-its-own).
 
 Only a root question wakes a pigeon. A human reply never enters anyone's request queue, even when it carries `target`; the target still sees the mention. Each question has at most one pigeon answer or `ask_status` receipt. People's replies do not use up that slot.
 
@@ -186,5 +191,42 @@ A private, owner-only board of goals and their progress. Nothing here is sent to
 - `board_refresh`: checks GitHub and roadmap files now, then returns the same view.
 - `board_add`: `source` is `milestone` (`repo`,`milestone` title), `label` (`repo`,`label`), `repo` (`repo`, every issue), `project` (`owner`,`number` as a string; needs `gh auth refresh -s read:project`), `file` (`path` to a Markdown checklist; owner socket and CLI only) or `list` (kept in Pigeon). Optional `name`. Up to 20 goals.
 - `board_remove`: `goal`. `board_item`: `goal`,`text` adds to a list. `board_check`: `goal`,`item`,`state` (`open`, `in_progress`, `done` or `delete`) for list items.
+- `board_metrics`: `goal`, `metrics` (comma list of `percent`, `closed`, `finish`, `prs`, `blocked`, `quiet`, or `default`) picks what a lane shows. The `board` view's `metrics` holds, per lane: `show`, `closed` (6 weekly counts), `finish`, `prs` (open pull requests, GitHub milestone, label and repo goals only), `blocked` (items labeled blocked) and `quiet` (open items unchanged for 14 days), each `blocked` and `quiet` with up to 5 items.
+- `board_guess`: `goal`, `text` (up to 80 characters, empty clears) stores a person's own date guess beside the estimate. It is shown as a guess, never as an estimate.
+
+### Agent-built board
+
+Off by default. The owner's own provider designs a board from a bounded summary of the owner's board (goal and lane names, item titles, states and labels; no links, paths or assignees). It returns a declarative spec (title, up to 8 lanes with goal, state, label and text filters, grouping by state or label, metrics, up to 5 notes) that the daemon validates strictly and renders from the board's own data.
+
+- `agent_board`: settings, `runs_per_day`, `sends`, `unattended` (whether timed runs go without the owner right now), `unattended_on` (the board's own switch), `provider_cleared` (the autonomy clearance for this provider), `pending`, `paused`, `next_at`, `board` (the rendered design), `changed` and the 10 newest `runs`.
+- `agent_board_set`: any of `provider`, `every` (20, 30, 60, 120, 240 or 480 minutes), `instruction` (up to 500 characters) and `enabled`. Turning it on, or changing `every` while on, needs `accept` equal to the current `runs_per_day`, otherwise `confirm_quota`. `enabled: false` always works. `unattended: true` lets timed runs go without the owner and needs the same `accept`; it resets when the provider changes. `unattended: false` always works.
+- `agent_board_run`: the owner runs it now; `force` redoes it even when nothing changed.
+
+Timed runs happen only while the daemon runs, skip when the board's fingerprint is unchanged, stop while asks are globally paused, and go without the owner only when both owner switches are on: the board's `unattended` and the autonomy clearance for that provider at its installed version (`autonomy_provider`). Otherwise a timed run leaves `pending` set for the owner. Three failures in a row turn the schedule off (`paused: failed_3_times`). This is the one opt-in exception to SPEC section 9's no idle model polling.
+
+### Team board
+
+Per room, and nothing is shared until the owner picks goals. Settings and what was last posted are stored in `team-board.json` in the Pigeon home, readable only by the owner.
+
+- `team_share_view` (`room`): the room's `level` (`off`, `counts` or `items`), picked `goals`, `summary_mode` (`never`, `ask` or `allow`), the approved `summary`, any `proposed` summary waiting for the owner, the board's `available` goals, and `preview`: the exact `update` this room would get and its size in `bytes`.
+- `team_share` (`room`, any of `level`, `goals` as a comma list of goal ids, at most 10, and `summary`). Setting `summary` to `never` clears any summary.
+- `team_summary` (`room`, `text` up to 280 characters; empty clears). Needs summaries on for the room.
+- `team_summary_review` (`room`, `decision` `approve` or `decline`): the agent board's notes, held when the room's mode is `ask`. With `allow` they replace the summary directly.
+- `team_board` (`room`): teammates' updates, newest first, with `age_secs` and `stale` after an hour, and `totals` from fresh updates only.
+
+Posting: when a room's update changes, the daemon hands it to the room store within a minute (at once after a share change). An unchanged board is posted again after 30 minutes so teammates can tell quiet from stale. Turning sharing off posts one withdrawal (no goals), which hides you from teammates' boards. Each post is signed with this device's room key and rides along with the room sync to the host, which keeps only each member's newest post and passes it on to other native members. Board posts never enter the chat history, never wake a pigeon, and are not sent to browser guests or to peers on protocol 2. A removed member's board is no longer served. While the host is offline, boards wait for it; members do not pass them to each other directly.
+
+An update holds, per picked goal, its name and counts (total, done, in progress, blocked), with `items` also the open item titles and states (at most 20 per goal, the rest counted in `more`). It has no links, numbers, labels, assignees or paths, and stays under 3800 bytes by dropping titles first. Making it calls no model.
+
+The estimated finish is a range, never one date. It uses the items closed in the last 21 days and needs at least 10 of them, otherwise its `status` is `not_enough_history`. The weekly rate is spread by ±1.5/√n, and items with a `size:` or `points:` label count by size. A range past two years reads `beyond_horizon`. Nothing here calls a model.
 
 A roadmap file uses headings as lanes and checklist lines as items: `- [ ]` open, `- [/]` or `- [~]` in progress, `- [x]` done. An open GitHub issue counts as in progress when it has an assignee or a label such as `in progress`, `wip` or `in review`. The board is stored in `board.json` and `board-cache.json` in the Pigeon home, readable only by the owner.
+
+## Usage and stats
+
+Owner-only and off until turned on. The daemon reads token counts, model names and times from the Claude Code transcripts (`CLAUDE_CONFIG_DIR`, or `~/.claude/projects` and `~/.config/claude/projects`) and Codex rollouts (`CODEX_HOME` or `~/.codex`, `sessions` and `archived_sessions`) already on this machine, read only. It never keeps message text, calls no model and sends nothing to a room or elsewhere. Files are read again at most once a minute, and only the lines added since the last read. Costs are an estimate at Anthropic API prices (December 2026 table); Codex and unknown models show tokens without a price. Pro and Max plans are not billed per token.
+
+- `usage`: optional `offset` (seconds east of UTC, for day labels), `days` (1 to 30, default 14) and `refresh`. Off: `{"enabled":false,"settings":…}`. On: `today`, `week`, `days`, `hours`, `models`, `block` (the current 5-hour block with cost per hour and a projection), `limits` (each provider's own rate-limit windows as last reported here, with `elapsed_percent` and `pace`: `ahead`, `on`, `under` or `reset`), `sessions` (8 most recent, with context fill), `alerts` (`limit`, `cost_spike` when today is over twice the 7-day average and at least $1, `context` at 85% fill), `asks` (as `ask_stats`), `otel` (Claude Code metric totals when the receiver is on), `files` and `truncated`.
+- `usage_set`: any of `enabled`, `claude`, `codex` (booleans) and `limit_alert` (50 to 100, default 80). Settings are kept in `usage.json`, readable only by the owner.
+- `usage_otel` (owner socket and CLI only): `enabled`, optional `port` (default 4319) and `new_token`. Starts a receiver on `127.0.0.1` that takes OTLP/HTTP JSON at `POST /v1/metrics` with `Authorization: Bearer TOKEN`, keeps only `claude_code.*` metrics by hour for 35 days in `usage-otel.json`, and returns the environment for Claude Code. The token never appears in `usage` or in the web view.
+- `ask_stats`: teammate ask counts for the last 7 UTC days (`asked`, `drafted`, `sent`, `automatic`, `declined`, `failed`, `average_draft_secs`, `failure_percent`, and `alert` once 4 or more asks finished and a quarter failed). Counts only; no question or answer text.

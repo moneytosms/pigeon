@@ -195,6 +195,10 @@ mod commands;
 mod help;
 #[cfg(unix)]
 mod terminal;
+#[cfg(unix)]
+mod usage;
+#[cfg(unix)]
+mod watch;
 
 fn main() -> ExitCode {
     #[cfg(unix)]

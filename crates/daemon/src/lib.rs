@@ -2,7 +2,11 @@
 //! in-process API remains confined to the existing snapshot consumers.
 #![forbid(unsafe_code)]
 #[cfg(unix)]
+pub(crate) mod agent_board;
+#[cfg(unix)]
 pub(crate) mod asks;
+#[cfg(unix)]
+pub(crate) mod autonomy;
 #[cfg(unix)]
 pub mod autostart;
 #[cfg(unix)]
@@ -12,7 +16,13 @@ pub mod ipc;
 #[cfg(unix)]
 pub mod provider;
 #[cfg(unix)]
+pub(crate) mod team_board;
+#[cfg(unix)]
 pub mod update;
+#[cfg(unix)]
+pub(crate) mod usage;
+#[cfg(unix)]
+pub(crate) mod watch;
 #[cfg(unix)]
 pub mod web;
 use pigeon_core::{Event, Lease, MAX_LEASE_SECONDS, Role, Room, SigningKey};

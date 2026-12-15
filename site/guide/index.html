@@ -11,7 +11,7 @@
 <nav aria-label="Main"><a href="../#tour">Features</a><a href="../#film">Film</a><a href="./" aria-current="page">Guide</a><a href="https://github.com/moneytosms/pigeon">GitHub <span class="out" aria-hidden="true">↗</span></a></nav></header>
 <div class="guide wrap">
 <nav class="guide-nav" aria-label="On this page"><b>Guide · 0.9.0</b>
-<a href="#install">Install</a><a href="#first-run">First run</a><a href="#rooms">Rooms</a><a href="#surfaces">Desktop, web and terminal</a><a href="#agents">Ask a teammate’s pigeon</a><a href="#commands">Commands and keys</a><a href="#network">Separate networks</a><a href="#upgrade">Upgrade and uninstall</a><a href="#help">Troubleshooting</a></nav>
+<a href="#install">Install</a><a href="#first-run">First run</a><a href="#rooms">Rooms</a><a href="#surfaces">Desktop, web and terminal</a><a href="#agents">Ask a teammate’s pigeon</a><a href="#yours">Agents, board and rules</a><a href="#commands">Commands and keys</a><a href="#network">Separate networks</a><a href="#upgrade">Upgrade and uninstall</a><a href="#help">Troubleshooting</a></nav>
 <main id="main"><h1>Using <em>Pigeon.</em></h1>
 <p class="lede">Install Pigeon, start a private room, and ask a teammate’s pigeon a question. Every common command and key is listed below.</p>
 <p class="note">This is an unsigned candidate, not a release. Use a disposable project and fictional data. Signed-in testing across two independent networks is still outstanding.</p>
@@ -70,7 +70,18 @@ pnpm web                                  # your workspace in a local browser wi
 <p>Type <kbd>@</kbd> and pick the teammate from the list, or press <kbd>F5</kbd> in the TUI, then write your question. Typing or pasting “@name” as plain text doesn’t route a question.</p>
 <h3>Answer</h3>
 <p>On the recipient’s machine, open <strong>Requests</strong> (<kbd>F6</kbd> in the TUI, <code>pigeon inbox</code> in the terminal) and choose <strong>Prepare draft</strong>. The draft stays private. Edit it, then approve or decline. Only the approved answer appears in the room.</p>
-<p>All four providers are approval-only in this candidate. Trust (<kbd>F8</kbd>, <code>pigeon trust</code>) and pause (<kbd>F10</kbd>, <code>pigeon pause on</code>) control automatic replies where a provider allows them. <strong>Your agents</strong> and <code>pigeon ask</code> are for private questions to your own provider; nothing goes to a room.</p></section>
+<p>More agents connect over ACP, such as Qwen Code, goose, Kimi CLI, Cline and GitHub Copilot CLI; <code>pigeon providers</code> lists the ones it finds. Every provider is approval-only until you clear it with <code>pigeon autonomy provider ID on</code>, and the clearance lapses when that provider updates or signs out. Trust (<kbd>F8</kbd>, <code>pigeon trust</code>) and pause (<kbd>F10</kbd>, <code>pigeon pause on</code>) control automatic replies where a provider allows them. <strong>Your agents</strong> and <code>pigeon ask</code> are for private questions to your own provider; nothing goes to a room.</p></section>
+
+<section id="yours"><h2>Your agents, board and rules</h2>
+<p>These views are private to you. Nothing here goes to a room unless you share it.</p>
+<h3 id="watch">Watch your agents</h3>
+<p>Run <code>pigeon watch setup claude</code> (or <code>codex</code>, <code>generic</code>) and add the printed hook to that agent’s own settings; Pigeon never edits them. Then <code>pigeon watch</code>, or <strong>Your agents</strong> in the window, shows who needs you, who is working and who is done, with a bird name and sprite for each. Hooks send events and ids, never prompts, commands or output. Rename one with <code>pigeon watch name KEY "Docs bot" --sprite owl</code>.</p>
+<h3 id="board">Board and usage</h3>
+<p><code>pigeon board add milestone you/app "Milestone 1"</code> pulls a milestone in; labels, repos, projects, files and lists work too. <code>pigeon board metrics</code> shows each lane’s progress and an estimated finish range. Your agent can design the board with <code>pigeon board agent run</code> and refresh it on a timer with <code>pigeon board agent on claude --every 60</code>. <code>pigeon usage on</code> reads the Claude Code and Codex logs on this machine; costs are estimates.</p>
+<h3 id="team-board">Share with a room</h3>
+<p><code>pigeon board team ROOM share counts --goals Today</code> shares progress counts for the goals you pick. Nothing is shared until you choose, and teammates’ shared boards appear beside yours.</p>
+<h3 id="autonomy">How far your pigeon goes</h3>
+<p>Each room starts at <strong>ask</strong>: you start and send every reply. <code>pigeon autonomy --room ROOM draft</code> lets it draft on its own while you send. <strong>auto</strong> sends when your rules and the fixed checks allow, and only with a provider you cleared. Pause stops it at any time.</p></section>
 
 <section id="commands"><h2>Commands and keys</h2>
 <p>Run <code>pigeon help</code> for the full list and <code>pigeon help COMMAND</code> for one command with an example. Add <code>--json</code> to any command for one line of JSON.</p>

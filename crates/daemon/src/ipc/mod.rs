@@ -259,10 +259,25 @@ impl Server {
             }
             "search" => self.search(req),
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
+            "watch" | "watch_event" | "watch_label" | "watch_forget" => {
+                crate::watch::request(&self.home, req)
+            }
             "board" | "board_refresh" | "board_add" | "board_remove" | "board_item"
-            | "board_check" => crate::board::request(&self.home, req),
+            | "board_check" | "board_metrics" | "board_guess" => {
+                crate::board::request(&self.home, req)
+            }
+            "usage" | "usage_set" | "usage_otel" => crate::usage::request(&self.home, req),
+            "agent_board" | "agent_board_set" | "agent_board_run" => {
+                crate::agent_board::request(&self.home, req)
+            }
+            "team_share_view"
+            | "team_share"
+            | "team_summary"
+            | "team_summary_review"
+            | "team_board" => crate::team_board::request(&self.home, req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
-            | "ask_settings" | "ask_clear" => crate::asks::owner_request(&self.home, req),
+            | "ask_settings" | "ask_clear" | "ask_stats" | "autonomy_get" | "autonomy_set"
+            | "autonomy_provider" => crate::asks::owner_request(&self.home, req),
             // Mute is local pigeon state; only the channel list is read from the room.
             "channel_mute" | "channel_unmute" => {
                 crate::asks::channel_mute(&self.home, req, |list| rooms(&self.home, list))
@@ -497,6 +512,10 @@ pub fn serve() -> Out<()> {
         other => drop(other?),
     }
     crate::asks::start(home.clone());
+    crate::usage::start(home.clone());
+    crate::agent_board::start(home.clone());
+    crate::team_board::start(home.clone());
+    crate::watch::start(home.clone());
     crate::update::start(home.clone());
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {

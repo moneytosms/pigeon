@@ -1,4 +1,5 @@
 //! Owner-side teammate request state. Only verified room events may enter this queue.
+use crate::autonomy::{self, Effect, Hold, Level, Rule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -31,6 +32,16 @@ struct Binding {
     provider: String,
     epoch: u64,
     trusted: Vec<String>,
+    #[serde(default)]
+    level: Level,
+    #[serde(default)]
+    rules: Vec<Rule>,
+    /// Automatic drafts held in a row. Reset by a send or a settings change.
+    #[serde(default)]
+    holds: u8,
+    /// Auto mode stepped down to draft after repeated holds.
+    #[serde(default)]
+    stepped_down: bool,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -60,6 +71,12 @@ struct Entry {
     #[serde(default)]
     receipt_queued: bool,
     auto_epoch: u64,
+    /// The pigeon asked for the owner to look first. Never sent automatically.
+    #[serde(default)]
+    needs_owner: bool,
+    /// Why autonomy left this for the owner. Local only.
+    #[serde(default)]
+    held: Option<String>,
     /// Channel the question was asked in. Absent means `#general`, whose ID
     /// is the room ID (and for entries queued before channels existed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -92,6 +109,15 @@ struct State {
     /// time never enter the queue, so unmuting never wakes on them.
     #[serde(default)]
     unmuted_channels: BTreeMap<String, BTreeMap<String, u64>>,
+    /// Counts per UTC day for the usage view. No question or answer text.
+    #[serde(default)]
+    tally: BTreeMap<u64, Tally>,
+    /// Owner-cleared providers and the version each was cleared at.
+    #[serde(default)]
+    providers_cleared: crate::provider::Cleared,
+    /// When automatic replies were sent, for the hourly cap.
+    #[serde(default)]
+    auto_sent: Vec<u64>,
 }
 impl State {
     fn room_paused(&self, room: &str) -> bool {
@@ -105,6 +131,23 @@ fn channel_muted(mutes: &Mutes, room: &str, channel: &str) -> bool {
 }
 fn entry_muted(mutes: &Mutes, e: &Entry) -> bool {
     channel_muted(mutes, &e.room, e.channel())
+}
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
+struct Tally {
+    asked: u64,
+    drafted: u64,
+    sent: u64,
+    automatic: u64,
+    declined: u64,
+    failed: u64,
+    /// Seconds from receipt to a ready draft, summed over drafted asks.
+    draft_secs: u64,
+}
+const TALLY_DAYS: u64 = 30;
+fn count(s: &mut State, now: u64, apply: impl FnOnce(&mut Tally)) {
+    let day = now / 86_400;
+    apply(s.tally.entry(day).or_default());
+    s.tally.retain(|d, _| d + TALLY_DAYS > day);
 }
 
 pub struct Job {
@@ -332,8 +375,11 @@ pub fn enqueue_verified_in(
                 receipt_queued: false,
                 auto_epoch: s.auto_epoch,
                 channel: (channel != room).then(|| channel.to_owned()),
+                needs_owner: false,
+                held: None,
             },
         );
+        count(s, now, |t| t.asked += 1);
         Ok(true)
     })
 }
@@ -348,30 +394,46 @@ pub fn next(home: &Path, automatic_providers: &[&str]) -> Result<Option<Job>, St
         {
             return Ok(None);
         }
-        let oldest = s
+        // Say locally why an ask waits, so the inbox isn't a mystery.
+        let mut reasons = Vec::new();
+        for (key, e) in &s.queue {
+            if e.phase == Phase::Checking
+                && !e.owner_prepared
+                && e.held.is_none()
+                && let Err(Some(hold)) = may_auto_run(s, e, automatic_providers)
+            {
+                reasons.push((key.clone(), hold.reason().to_owned()));
+            }
+        }
+        for (key, reason) in reasons {
+            if let Some(e) = s.queue.get_mut(&key) {
+                e.held = Some(reason);
+            }
+        }
+        let ready: Vec<String> = s
             .queue
-            .iter_mut()
+            .iter()
             .filter(|(_, e)| {
                 e.phase == Phase::Checking
                     && fresh(e.time, clock())
                     && !s.paused_rooms.contains(&e.room)
                     && !entry_muted(&s.muted_channels, e)
-                    && s.rooms.get(&e.room).is_some_and(|binding| {
-                        binding.epoch == e.epoch
-                            && (e.owner_prepared
-                                || (!s.paused
-                                    && !looks_secret(&e.question)
-                                    && e.auto_epoch == s.auto_epoch
-                                    && binding.trusted.contains(&e.asker)
-                                    && automatic_providers.contains(&binding.provider.as_str())))
-                    })
+                    && s.rooms.get(&e.room).is_some_and(|b| b.epoch == e.epoch)
+                    && (e.owner_prepared || may_auto_run(s, e, automatic_providers).is_ok())
             })
+            .map(|(k, _)| k.clone())
+            .collect();
+        let oldest = s
+            .queue
+            .iter_mut()
+            .filter(|(k, _)| ready.contains(k))
             .min_by_key(|(_, e)| e.time);
         let Some((request_id, e)) = oldest else {
             return Ok(None);
         };
         let Some(binding) = s.rooms.get(&e.room).filter(|b| b.epoch == e.epoch) else {
             e.phase = Phase::Declined;
+            count(s, clock(), |t| t.declined += 1);
             return Ok(None);
         };
         e.phase = Phase::Running;
@@ -387,6 +449,52 @@ pub fn next(home: &Path, automatic_providers: &[&str]) -> Result<Option<Job>, St
     })
 }
 
+/// Whether a queued ask may run with nobody watching. `Err(None)` means
+/// autonomy is off here; `Err(Some(_))` names the check that held it.
+fn may_auto_run(s: &State, e: &Entry, automatic: &[&str]) -> Result<(), Option<Hold>> {
+    let b = s
+        .rooms
+        .get(&e.room)
+        .filter(|b| b.epoch == e.epoch)
+        .ok_or(None)?;
+    if s.paused
+        || s.room_paused(&e.room)
+        || entry_muted(&s.muted_channels, e)
+        || e.auto_epoch != s.auto_epoch
+        || b.level == Level::Ask
+        || !automatic.contains(&b.provider.as_str())
+    {
+        return Err(None);
+    }
+    if autonomy::decide(&b.rules, &b.trusted, &e.asker, &e.question) != Effect::Allow {
+        return Err(Some(Hold::Rule));
+    }
+    if looks_secret(&e.question) {
+        return Err(Some(Hold::Secret));
+    }
+    autonomy::question_hold(&e.question).map_or(Ok(()), |h| Err(Some(h)))
+}
+
+fn sent_last_hour(s: &State, now: u64) -> usize {
+    s.auto_sent
+        .iter()
+        .filter(|t| now.saturating_sub(**t) < 3600)
+        .count()
+}
+
+/// Turn off everything automatic in flight: settings changed or were paused.
+fn stop_automatic(s: &mut State) -> Vec<String> {
+    s.auto_epoch = s.auto_epoch.saturating_add(1);
+    let mut cancelled = Vec::new();
+    for (id, entry) in &mut s.queue {
+        if entry.phase == Phase::Running && !entry.owner_prepared {
+            entry.phase = Phase::Declined;
+            cancelled.push(id.clone());
+        }
+    }
+    cancelled
+}
+
 /// `contained` must only be true when the actual adapter proved project confinement.
 pub fn finish(
     home: &Path,
@@ -395,6 +503,19 @@ pub fn finish(
     contained: bool,
 ) -> Result<(), String> {
     transaction(home, |s| {
+        let snapshot = s
+            .queue
+            .get(request_id)
+            .cloned()
+            .ok_or_else(|| fail("unknown_ask"))?;
+        let provider = s.rooms.get(&snapshot.room).map(|b| b.provider.clone());
+        let allowed = contained
+            && provider.is_some_and(|p| may_auto_run(s, &snapshot, &[p.as_str()]).is_ok());
+        let auto_room = s
+            .rooms
+            .get(&snapshot.room)
+            .is_some_and(|b| b.level == Level::Auto && b.epoch == snapshot.epoch);
+        let over_cap = sent_last_hour(s, clock()) >= autonomy::AUTO_PER_HOUR;
         let e = s
             .queue
             .get_mut(request_id)
@@ -402,6 +523,14 @@ pub fn finish(
         if e.phase != Phase::Running {
             return Err(fail("stale_ask"));
         }
+        // The model can hand a draft back to the owner, never the reverse.
+        let (answer, needs_owner) = match answer {
+            Ok(a) => match a.trim_start().strip_prefix(crate::provider::NEEDS_OWNER) {
+                Some(rest) => (Ok(rest.trim_start()), true),
+                None => (Ok(a), false),
+            },
+            Err(()) => (Err(()), false),
+        };
         match answer {
             Ok(answer)
                 if text(answer, ANSWER_BYTES)
@@ -409,19 +538,43 @@ pub fn finish(
                     && s.rooms.get(&e.room).is_some_and(|b| b.epoch == e.epoch) =>
             {
                 e.answer = Some(answer.to_owned());
-                e.automatic = contained
-                    && !looks_secret(answer)
-                    && !looks_secret(&e.question)
-                    && !s.paused
-                    && !s.paused_rooms.contains(&e.room)
-                    && !entry_muted(&s.muted_channels, e)
-                    && e.auto_epoch == s.auto_epoch
-                    && s.rooms
-                        .get(&e.room)
-                        .is_some_and(|b| b.trusted.contains(&e.asker));
+                e.needs_owner = needs_owner;
+                let hold = if needs_owner {
+                    Some(Hold::HandedBack)
+                } else {
+                    autonomy::draft_hold(answer, looks_secret)
+                }
+                .or(over_cap.then_some(Hold::HourlyCap));
+                e.automatic = allowed && auto_room && !e.owner_prepared && hold.is_none();
                 e.phase = Phase::Review;
+                let (now, received) = (clock(), e.received);
+                if allowed
+                    && auto_room
+                    && !e.owner_prepared
+                    && let Some(hold) = hold
+                {
+                    e.held = Some(hold.reason().to_owned());
+                    let room = e.room.clone();
+                    if let Some(b) = s.rooms.get_mut(&room) {
+                        b.holds = b.holds.saturating_add(1);
+                        if b.holds >= autonomy::HOLDS_BEFORE_DRAFT {
+                            // Like Claude Code's auto mode: repeated blocks
+                            // hand control back until the owner looks.
+                            b.level = Level::Draft;
+                            b.stepped_down = true;
+                            b.holds = 0;
+                        }
+                    }
+                }
+                count(s, now, |t| {
+                    t.drafted += 1;
+                    t.draft_secs += now.saturating_sub(received);
+                });
             }
-            _ => e.phase = Phase::Failed,
+            _ => {
+                e.phase = Phase::Failed;
+                count(s, clock(), |t| t.failed += 1);
+            }
         }
         Ok(())
     })
@@ -481,7 +634,40 @@ fn looks_secret(value: &str) -> bool {
 
 fn expose(k: &str, e: &Entry) -> Value {
     json!({"id":k,"request_id":k,"room":e.room,"channel":e.channel(),"asker":e.asker,"question":e.question,
-        "answer":e.answer,"at":e.time,"status":e.phase,"automatic":e.phase==Phase::Sent && e.automatic})
+        "answer":e.answer,"at":e.time,"status":e.phase,"automatic":e.phase==Phase::Sent && e.automatic,
+        "needs_owner":e.needs_owner,"held":e.held})
+}
+
+/// Teammate ask counts for the usage view: the last 7 UTC days and totals.
+fn stats(tally: &BTreeMap<u64, Tally>, now: u64) -> Value {
+    let today = now / 86_400;
+    let mut total = Tally::default();
+    let days = (0..7)
+        .rev()
+        .map(|back| {
+            let day = today.saturating_sub(back);
+            let t = tally.get(&day).copied().unwrap_or_default();
+            total.asked += t.asked;
+            total.drafted += t.drafted;
+            total.sent += t.sent;
+            total.automatic += t.automatic;
+            total.declined += t.declined;
+            total.failed += t.failed;
+            total.draft_secs += t.draft_secs;
+            json!({"day":day * 86_400,"asked":t.asked,"sent":t.sent,"failed":t.failed})
+        })
+        .collect::<Vec<_>>();
+    let finished = total.drafted + total.failed;
+    let failure = (finished > 0).then(|| total.failed as f64 * 100.0 / finished as f64);
+    json!({
+        "days":days,
+        "asked":total.asked,"drafted":total.drafted,"sent":total.sent,
+        "automatic":total.automatic,"declined":total.declined,"failed":total.failed,
+        "average_draft_secs":(total.drafted > 0).then(|| total.draft_secs / total.drafted),
+        "failure_percent":failure,
+        // Worth a look once a few asks have run and a quarter or more failed.
+        "alert":finished >= 4 && failure.is_some_and(|f| f >= 25.0),
+    })
 }
 
 /// The callback performs a durable, idempotent send using request_id. If the
@@ -494,6 +680,7 @@ pub fn publish(
     deliver: impl FnOnce(Reply<'_>) -> Result<(), String>,
 ) -> Result<bool, String> {
     transaction(home, |s| {
+        let over_cap = sent_last_hour(s, clock()) >= autonomy::AUTO_PER_HOUR;
         let e = s
             .queue
             .get_mut(request_id)
@@ -522,10 +709,13 @@ pub fn publish(
         }
         if automatic
             && (edit.is_some()
+                || e.needs_owner
+                || b.level != Level::Auto
+                || over_cap
                 || s.paused
                 || !e.automatic
                 || e.auto_epoch != s.auto_epoch
-                || !b.trusted.contains(&e.asker))
+                || autonomy::decide(&b.rules, &b.trusted, &e.asker, &e.question) != Effect::Allow)
         {
             return Ok(false);
         }
@@ -557,8 +747,10 @@ pub fn publish(
                     b.epoch == e.epoch
                         && (!automatic
                             || (!s.paused
+                                && b.level == Level::Auto
                                 && e.auto_epoch == s.auto_epoch
-                                && b.trusted.contains(&e.asker)))
+                                && autonomy::decide(&b.rules, &b.trusted, &e.asker, &e.question)
+                                    == Effect::Allow))
                 })
             {
                 return Err(fail("stale_ask"));
@@ -570,9 +762,34 @@ pub fn publish(
                 body,
             })?;
             e.phase = Phase::Sent;
+            if automatic {
+                let room = e.room.clone();
+                let now = clock();
+                s.auto_sent.retain(|t| now.saturating_sub(*t) < 3600);
+                s.auto_sent.push(now);
+                if let Some(b) = s.rooms.get_mut(&room) {
+                    b.holds = 0;
+                }
+            }
+            let auto = e.automatic;
+            count(s, clock(), |t| {
+                t.sent += 1;
+                t.automatic += u64::from(auto);
+            });
             Ok(true)
         })
     })
+}
+
+/// Providers the owner cleared for unattended use, with the version each was
+/// cleared at. Unreadable state clears none.
+pub(crate) fn cleared(home: &Path) -> crate::provider::Cleared {
+    transaction(home, |s| Ok(s.providers_cleared.clone())).unwrap_or_default()
+}
+
+/// The owner's global pause. Unreadable state counts as paused.
+pub(crate) fn paused(home: &Path) -> bool {
+    transaction(home, |s| Ok(s.paused)).unwrap_or(true)
 }
 
 /// Mute or unmute one channel for this owner's pigeon. `channel` is a
@@ -713,6 +930,7 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
                     .collect(),
             ))
         }
+        "ask_stats" => Ok(stats(&s.tally, clock())),
         "ask_settings" => {
             let room = raw(req, "room")?;
             let binding = s.rooms.get(room);
@@ -727,9 +945,9 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
             let provider = raw(req, "provider")?;
             let project = PathBuf::from(raw(req, "project")?);
             if !id(room, 32)
-                || !(matches!(provider, "codex" | "claude" | "opencode" | "agy")
-                    || (provider == "fake"
-                        && std::env::var("PIGEON_TEST_PROVIDER").ok().as_deref() == Some("1")))
+                // Every listed adapter, including approval-only ACP agents; the
+                // test double is listed only when PIGEON_TEST_PROVIDER=1.
+                || crate::provider::get(provider).is_err()
                 || !project.is_absolute()
                 || !project.is_dir()
                 || project.canonicalize().ok().as_ref() != Some(&project)
@@ -750,6 +968,11 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
                     provider: provider.to_owned(),
                     epoch,
                     trusted: Vec::new(),
+                    // A new provider or project starts with autonomy off.
+                    level: Level::Ask,
+                    rules: Vec::new(),
+                    holds: 0,
+                    stepped_down: false,
                 },
             );
             Ok(json!({"configured":true}))
@@ -832,13 +1055,9 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
                 .ok_or_else(|| fail("invalid_request"))?;
             let mut cancelled = Vec::new();
             if paused && !s.paused {
-                s.auto_epoch = s.auto_epoch.saturating_add(1);
-                for (id, entry) in &mut s.queue {
-                    if entry.phase == Phase::Running && !entry.owner_prepared {
-                        entry.phase = Phase::Declined;
-                        cancelled.push(id.clone());
-                    }
-                }
+                cancelled = stop_automatic(s);
+                let n = cancelled.len() as u64;
+                count(s, clock(), |t| t.declined += n);
             }
             s.paused = paused;
             Ok(json!({"paused":s.paused,"cancelled":cancelled}))
@@ -861,14 +1080,103 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
             e.phase = Phase::Declined;
             e.answer = None;
             e.automatic = false;
+            count(s, clock(), |t| t.declined += 1);
             Ok(json!({"declined":true}))
+        }
+        "autonomy_get" => {
+            let room = req.get("room").and_then(Value::as_str);
+            let rooms: Vec<Value> = s
+                .rooms
+                .iter()
+                .filter(|(id, _)| room.is_none_or(|r| r == id.as_str()))
+                .map(|(id, b)| {
+                    json!({"room":id,"provider":b.provider,"level":b.level,"rules":b.rules,
+                        "holds":b.holds,"stepped_down":b.stepped_down,
+                        "provider_cleared":s.providers_cleared.contains_key(&b.provider)})
+                })
+                .collect();
+            Ok(
+                json!({"paused":s.paused,"cleared":s.providers_cleared,"rooms":rooms,
+                "sent_last_hour":sent_last_hour(s, clock()),
+                "cap_per_hour":autonomy::AUTO_PER_HOUR}),
+            )
+        }
+        "autonomy_set" => {
+            let room = raw(req, "room")?;
+            let level = match req.get("level") {
+                None => None,
+                Some(v) => Some(
+                    serde_json::from_value::<Level>(v.clone())
+                        .map_err(|_| fail("invalid_level"))?,
+                ),
+            };
+            let rules = req.get("rules").map(autonomy::parse_rules).transpose()?;
+            if level.is_none() && rules.is_none() {
+                return Err(fail("invalid_request"));
+            }
+            let b = s.rooms.get_mut(room).ok_or_else(|| fail("unbound_room"))?;
+            if let Some(level) = level {
+                b.level = level;
+            }
+            if let Some(rules) = rules {
+                b.rules = rules;
+            }
+            b.holds = 0;
+            b.stepped_down = false;
+            let (level, rules) = (b.level, b.rules.clone());
+            // Any change stops automatic work already under way.
+            let cancelled = stop_automatic(s);
+            Ok(json!({"level":level,"rules":rules,"cancelled":cancelled}))
         }
         _ => Err(fail("unsupported_ask_operation")),
     })
 }
 
+/// Clear or unclear a provider for unattended runs. Reads the installed
+/// version first, outside the state lock, because detection runs the CLI.
+fn clear_provider(home: &Path, req: &Value) -> Result<Value, String> {
+    let provider = raw(req, "provider")?;
+    let enabled = req
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| fail("invalid_request"))?;
+    let version = if enabled {
+        if req.get("accept") != Some(&Value::Bool(true)) {
+            return Err(fail("confirm_unattended"));
+        }
+        let ready = crate::provider::get(provider)?.detect();
+        if !ready.installed || ready.signed_in != Some(true) {
+            return Err(fail("provider_not_ready"));
+        }
+        Some(
+            ready
+                .version
+                .ok_or_else(|| fail("provider_version_unknown"))?,
+        )
+    } else {
+        None
+    };
+    transaction(home, |s| {
+        let cancelled = stop_automatic(s);
+        match &version {
+            Some(v) => {
+                s.providers_cleared.insert(provider.to_owned(), v.clone());
+            }
+            None => {
+                s.providers_cleared.remove(provider);
+            }
+        }
+        Ok(json!({"provider":provider,"cleared":version,"cancelled":cancelled}))
+    })
+}
+
 /// Owner socket actions go through this entry. The wire cannot call it.
 pub(crate) fn owner_request(home: &Path, req: &Value) -> Result<Value, String> {
+    if req["op"] == "autonomy_provider" {
+        let result = clear_provider(home, req)?;
+        cancel_jobs(&result["cancelled"]);
+        return Ok(json!({"provider":result["provider"],"cleared":result["cleared"]}));
+    }
     if req["op"] == "ask_review" && req["decision"] == "approve" {
         let key = raw(req, "request_id")?;
         let edit = match req.get("text") {
@@ -881,11 +1189,7 @@ pub(crate) fn owner_request(home: &Path, req: &Value) -> Result<Value, String> {
     }
     let result = request(home, req)?;
     if req["op"] == "ask_pause" || req["op"] == "ask_clear" {
-        if let Some(ids) = result["cancelled"].as_array() {
-            for id in ids {
-                let _ = crate::provider::request(&json!({"op":"cancel","request_id":id}));
-            }
-        }
+        cancel_jobs(&result["cancelled"]);
         return Ok(if req["op"] == "ask_clear" {
             json!({"cleared":true,"removed":result["removed"]})
         } else if req.get("room").is_some() {
@@ -894,10 +1198,20 @@ pub(crate) fn owner_request(home: &Path, req: &Value) -> Result<Value, String> {
             json!({"paused":result["paused"]})
         });
     }
+    if req["op"] == "autonomy_set" {
+        cancel_jobs(&result["cancelled"]);
+        return Ok(json!({"level":result["level"],"rules":result["rules"]}));
+    }
     if req["op"] == "ask_review" && req["decision"] == "decline" {
         let _ = crate::provider::request(&json!({"op":"cancel","request_id":req["request_id"]}));
     }
     Ok(result)
+}
+
+fn cancel_jobs(ids: &Value) {
+    for id in ids.as_array().into_iter().flatten() {
+        let _ = crate::provider::request(&json!({"op":"cancel","request_id":id}));
+    }
 }
 
 fn send_reply(home: &Path, reply: Reply<'_>) -> Result<(), String> {
@@ -950,10 +1264,15 @@ fn flush_receipts(
 pub(crate) fn start(home: PathBuf) {
     // Never automatically replay a provider invocation after a daemon restart.
     let _ = transaction(&home, |s| {
+        let mut failed = 0;
         for entry in s.queue.values_mut() {
             if entry.phase == Phase::Running {
                 entry.phase = Phase::Failed;
+                failed += 1;
             }
+        }
+        if failed > 0 {
+            count(s, clock(), |t| t.failed += failed);
         }
         Ok(())
     });
@@ -966,7 +1285,9 @@ pub(crate) fn start(home: PathBuf) {
             if !rooms.is_empty() {
                 let _ = flush_receipts(&home, |req| crate::ipc::rooms(&home, req).map(|_| ()));
                 if probed.is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(20)) {
-                    automatic = crate::provider::automatic_providers();
+                    let cleared =
+                        transaction(&home, |s| Ok(s.providers_cleared.clone())).unwrap_or_default();
+                    automatic = crate::provider::automatic_providers(&cleared);
                     probed = Some(std::time::Instant::now());
                 }
                 if let Ok(summary) = crate::ipc::rooms(&home, &json!({"op":"rooms"}))
@@ -1038,7 +1359,10 @@ pub(crate) fn start(home: PathBuf) {
                 if let Ok(Some(job)) = next(&home, &automatic) {
                     let ask_home = home.clone();
                     std::thread::spawn(move || {
-                        let safe_auto = crate::provider::automatic_provider_ready(&job.provider);
+                        let cleared = transaction(&ask_home, |s| Ok(s.providers_cleared.clone()))
+                            .unwrap_or_default();
+                        let safe_auto =
+                            crate::provider::automatic_provider_ready(&job.provider, &cleared);
                         let answer = crate::provider::request_if_authorized(
                             &json!({"op":"ask","request_id":job.request_id,
                                 "provider":job.provider,"project":job.project,"question":job.question}),
@@ -1063,13 +1387,12 @@ pub(crate) fn start(home: PathBuf) {
                                                     .is_some_and(|b| b.epoch == e.epoch)
                                                 && (e.owner_prepared
                                                     || (safe_auto
-                                                        && !s.paused
-                                                        && !looks_secret(&e.question)
-                                                        && s.auto_epoch == e.auto_epoch
-                                                        && s.rooms.get(&e.room).is_some_and(|b| {
-                                                            b.epoch == e.epoch
-                                                                && b.trusted.contains(&e.asker)
-                                                        })))
+                                                        && may_auto_run(
+                                                            s,
+                                                            e,
+                                                            &[job.provider.as_str()],
+                                                        )
+                                                        .is_ok()))
                                         }))
                                     })
                                     .unwrap_or(false)
@@ -1150,12 +1473,27 @@ mod tests {
         assert!(publish(&home, ID, false, None, |_| panic!()).is_err());
     }
 
+    fn level(home: &Path, level: &str) {
+        request(
+            home,
+            &json!({"op":"autonomy_set","room":ROOM,"level":level}),
+        )
+        .unwrap();
+    }
+    fn ask(home: &Path, id: &str, question: &str) {
+        assert!(enqueue_verified(home, id, ROOM, PEER, question, clock()).unwrap());
+    }
+    fn inbox(home: &Path) -> Value {
+        request(home, &json!({"op":"ask_inbox"})).unwrap()
+    }
+
     #[test]
     fn automatic_is_logged_and_pause_prevents_publishing() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().canonicalize().unwrap();
         bind(&home, ROOM);
         trust(&home);
+        level(&home, "auto");
         queue(&home, "Forty", true);
         request(&home, &json!({"op":"ask_pause","paused":true})).unwrap();
         assert!(!publish(&home, ID, true, None, |_| panic!()).unwrap());
@@ -1169,6 +1507,156 @@ mod tests {
         let log = request(&home, &json!({"op":"ask_log"})).unwrap();
         assert_eq!(log[0]["answer"], "Forty");
         assert_eq!(log[0]["status"], "sent");
+        let stats = request(&home, &json!({"op":"ask_stats"})).unwrap();
+        assert!(stats["sent"].as_u64().unwrap() >= 1);
+        assert!(stats["drafted"].as_u64().unwrap() >= 1);
+        assert_eq!(stats["days"].as_array().unwrap().len(), 7);
+        assert!(!stats.to_string().contains("Forty"));
+    }
+
+    #[test]
+    fn a_draft_the_pigeon_hands_back_is_never_sent_automatically() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        let marked = format!(
+            "  {} Asks me to deploy; over to you.",
+            crate::provider::NEEDS_OWNER
+        );
+        queue(&home, &marked, true);
+        assert!(!publish(&home, ID, true, None, |_| panic!()).unwrap());
+        let inbox = request(&home, &json!({"op":"ask_inbox"})).unwrap();
+        assert_eq!(inbox[0]["needs_owner"], true);
+        assert_eq!(inbox[0]["answer"], "Asks me to deploy; over to you.");
+        // The owner can still read it and choose to send their own words.
+        assert!(publish(&home, ID, false, Some("Not today."), |_| Ok(())).unwrap());
+    }
+
+    #[test]
+    fn ask_level_never_runs_on_its_own_even_for_trusted_teammates() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        ask(&home, ID, "Are tests green?");
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+        assert!(inbox(&home)[0]["held"].is_null());
+    }
+
+    #[test]
+    fn draft_level_runs_alone_but_the_owner_still_sends() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        level(&home, "draft");
+        ask(&home, ID, "Are tests green?");
+        assert!(next(&home, &[]).unwrap().is_none(), "provider not cleared");
+        assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, ID);
+        finish(&home, ID, Ok("Forty pass."), true).unwrap();
+        assert!(!publish(&home, ID, true, None, |_| panic!()).unwrap());
+        assert!(publish(&home, ID, false, None, |_| Ok(())).unwrap());
+    }
+
+    #[test]
+    fn auto_level_holds_actions_unruled_askers_and_risky_drafts() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        level(&home, "auto");
+        // No rules and not trusted: waits, and says why.
+        ask(&home, ID, "Are tests green?");
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+        assert_eq!(inbox(&home)[0]["held"], Hold::Rule.reason());
+        trust(&home); // bumps the epoch; old asks stay with the owner
+        level(&home, "auto");
+        let action = "dddddddddddddddddddddddddddddddd";
+        ask(&home, action, "Please deploy main");
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+        let held = inbox(&home);
+        let row = held
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == action)
+            .unwrap();
+        assert_eq!(row["held"], Hold::Action.reason());
+        let link = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+        ask(&home, link, "Where are the docs?");
+        assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, link);
+        finish(&home, link, Ok("At https://example.org"), true).unwrap();
+        assert!(!publish(&home, link, true, None, |_| panic!()).unwrap());
+        let held = inbox(&home);
+        let row = held
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == link)
+            .unwrap();
+        assert_eq!(row["held"], Hold::Link.reason());
+    }
+
+    #[test]
+    fn deny_rules_win_and_repeated_holds_step_auto_down_to_draft() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        request(
+            &home,
+            &json!({"op":"autonomy_set","room":ROOM,"level":"auto","rules":[
+                {"effect":"allow","who":"member"},
+                {"effect":"deny","contains":["salary"]}
+            ]}),
+        )
+        .unwrap();
+        ask(&home, ID, "What is the salary budget?");
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+        for n in 0..autonomy::HOLDS_BEFORE_DRAFT {
+            let id = format!("{:032x}", n + 1);
+            ask(&home, &id, "Status?");
+            assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, id);
+            finish(&home, &id, Ok("Ask sam@example.org"), true).unwrap();
+        }
+        let got = request(&home, &json!({"op":"autonomy_get","room":ROOM})).unwrap();
+        assert_eq!(got["rooms"][0]["level"], "draft");
+        assert_eq!(got["rooms"][0]["stepped_down"], true);
+    }
+
+    #[test]
+    fn hourly_cap_and_rebinding_turn_automatic_sending_off() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        level(&home, "auto");
+        transaction(&home, |s| {
+            s.auto_sent = vec![clock(); autonomy::AUTO_PER_HOUR];
+            Ok(())
+        })
+        .unwrap();
+        ask(&home, ID, "Status?");
+        assert!(next(&home, &["codex"]).unwrap().is_some());
+        finish(&home, ID, Ok("Green."), true).unwrap();
+        assert!(!publish(&home, ID, true, None, |_| panic!()).unwrap());
+        assert_eq!(inbox(&home)[0]["held"], Hold::HourlyCap.reason());
+        bind(&home, ROOM);
+        let got = request(&home, &json!({"op":"autonomy_get"})).unwrap();
+        assert_eq!(got["rooms"][0]["level"], "ask");
+        assert!(
+            request(
+                &home,
+                &json!({"op":"autonomy_set","room":ROOM,"rules":[{"effect":"yes"}]})
+            )
+            .is_err()
+        );
+        assert!(
+            request(
+                &home,
+                &json!({"op":"autonomy_set","room":ROOM,"level":"yolo"})
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -1281,10 +1769,16 @@ mod tests {
     const OTHER: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
     const PEER2: &str = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
+    /// Trust a member in a room that answers on its own (level auto).
     fn trust_in(home: &Path, room: &str, member: &str) {
         request(
             home,
             &json!({"op":"ask_trust","room":room,"member":member,"enabled":true}),
+        )
+        .unwrap();
+        request(
+            home,
+            &json!({"op":"autonomy_set","room":room,"level":"auto"}),
         )
         .unwrap();
     }
@@ -1405,8 +1899,18 @@ mod tests {
         trust_in(&home, ROOM, PEER);
         trust_in(&home, OTHER, PEER2);
         // A sent log entry and a running request in the cleared room.
-        queue(&home, "Forty", true);
+        assert!(enqueue_verified(&home, ID, ROOM, PEER, "How many tests pass?", clock()).unwrap());
+        assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, ID);
+        finish(&home, ID, Ok("Forty"), true).unwrap();
         assert!(publish(&home, ID, true, None, |_| Ok(())).unwrap());
+        assert_eq!(
+            request(&home, &json!({"op":"ask_log","room":ROOM}))
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
         let run = "22222222222222222222222222222222";
         assert!(enqueue_verified(&home, run, ROOM, PEER, "Still running?", clock()).unwrap());
         assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, run);
@@ -1567,6 +2071,7 @@ mod tests {
         let home = temp.path().canonicalize().unwrap();
         bind(&home, ROOM);
         trust(&home);
+        level(&home, "auto");
         mute(&home, WEB, true);
         // More muted mentions than the per-peer rate: none count against it.
         for n in 0..=PEER_RATE {
@@ -1600,6 +2105,7 @@ mod tests {
         let home = temp.path().canonicalize().unwrap();
         bind(&home, ROOM);
         trust(&home);
+        level(&home, "auto");
         assert!(ask_in(&home, ID, WEB, clock()));
         mute(&home, WEB, true);
         // Owner preparation does not run it while muted either.
@@ -1651,6 +2157,7 @@ mod tests {
         let home = temp.path().canonicalize().unwrap();
         bind(&home, ROOM);
         trust(&home);
+        level(&home, "auto");
         assert!(ask_in(&home, ID, WEB, clock()));
         assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, ID);
         // Muted while the draft is running: it finishes but is held for review.

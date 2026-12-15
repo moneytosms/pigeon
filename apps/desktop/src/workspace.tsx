@@ -16,6 +16,7 @@ import {
   Copy,
   EllipsisVertical,
   Hash,
+  Gauge,
   LayoutDashboard,
   Link,
   LockKeyhole,
@@ -56,6 +57,8 @@ import type { ReplyChip } from "./reply.ts";
 import { Help } from "./help.tsx";
 import { focusComposer, stepRoom, useShortcuts } from "./shortcuts.ts";
 import { RoadmapBoard } from "./board-view.tsx";
+import { Usage } from "./usage-view.tsx";
+import { AgentWatch, useWatchCount } from "./watch-view.tsx";
 import {
   initials,
   type API,
@@ -83,7 +86,8 @@ type Panel =
   | "Pinned messages"
   | "Channel topic"
   | "Help"
-  | "Roadmap board";
+  | "Roadmap board"
+  | "Usage";
 type WorkspaceState = {
   name: string;
   release?: string;
@@ -178,6 +182,7 @@ export function Workspace({ api }: { api: API }) {
   const [busy, pending] = useState(false);
   const [error, warn] = useState("");
   const [agents, solo] = useState(false);
+  const watching = useWatchCount(api);
   const [revision, tick] = useState(0);
   const refresh = () => tick((x) => x + 1);
   const [notify, setNotify] = useState<NotifySettings>();
@@ -593,6 +598,7 @@ export function Workspace({ api }: { api: API }) {
       >
         <Bird />
         Your agents
+        {watching > 0 && <b title="Agents that need you">{watching}</b>}
       </button>
       <button onClick={() => show("Requests")}>
         <LockKeyhole />
@@ -601,6 +607,10 @@ export function Workspace({ api }: { api: API }) {
       <button onClick={() => show("Roadmap board")}>
         <LayoutDashboard />
         Roadmap board
+      </button>
+      <button onClick={() => show("Usage")}>
+        <Gauge />
+        Usage
       </button>
       <div className="row spread">
         <h3>Rooms</h3>
@@ -827,7 +837,10 @@ export function Workspace({ api }: { api: API }) {
         )}
         {error && !panel && <p role="alert">{error}</p>}
         {agents ? (
-          <Agents api={api} />
+          <div className="agents-home">
+            <AgentWatch api={api} />
+            <Agents api={api} />
+          </div>
         ) : (
           <>
             {local && controls}
@@ -961,6 +974,7 @@ export function Workspace({ api }: { api: API }) {
         <Sheet title={panel} close={() => show()}>
           {panel === "Rooms" && <div className="nav">{nav}</div>}
           {panel === "Roadmap board" && <RoadmapBoard api={api} />}
+          {panel === "Usage" && <Usage api={api} />}
           {panel === "Room members" && people}
           {panel === "Search" && (
             <SearchPanel

@@ -273,6 +273,7 @@ enum Action {
     Request(Value, bool),
     Autostart(&'static str),
     Board(super::board::Board, &'static str),
+    Usage(super::usage::Usage),
 }
 
 /// Parse an invite lifetime such as `30m`, `2h`, `24h` or `7d` into seconds.
@@ -297,9 +298,14 @@ fn parse(args: &[String]) -> Result<Action, String> {
         let action = super::board::parse(&args[1..])?;
         let view = match &action {
             super::board::Board::Show { view, .. } => view,
+            super::board::Board::Agent(_) => "agent",
+            super::board::Board::Team { .. } => "team",
             _ => "lanes",
         };
         return Ok(Action::Board(action, view));
+    }
+    if args.first().is_some_and(|a| a == "usage") {
+        return Ok(Action::Usage(super::usage::parse(&args[1..])?));
     }
     let before_text = args.iter().take_while(|a| *a != "--");
     let first = command_word(args);
@@ -495,6 +501,18 @@ fn parse(args: &[String]) -> Result<Action, String> {
         ["relay", "only", v @ ("on" | "off")] => {
             json!({"op":"relays_set","relay_only":*v=="on"})
         }
+        ["autonomy"] => json!({"op":"autonomy_get"}),
+        ["autonomy", level @ ("ask" | "draft" | "auto")] => {
+            json!({"op":"autonomy_set","level":level})
+        }
+        ["autonomy", "rules", rules] => {
+            let rules: Value = serde_json::from_str(rules).map_err(|_| "rules must be JSON")?;
+            json!({"op":"autonomy_set","rules":rules})
+        }
+        // Turning a provider on is the owner's explicit acceptance.
+        ["autonomy", "provider", id, v @ ("on" | "off")] => {
+            json!({"op":"autonomy_provider","provider":id,"enabled":*v=="on","accept":*v=="on"})
+        }
         [] => return Err("give a command. Run pigeon help for the list.".into()),
         [word, ..] if help::find(word).is_none() => return Err(help::unknown(word)),
         [word, ..] => return Err(help::usage(word, &missing_words(word))),
@@ -517,7 +535,8 @@ fn parse(args: &[String]) -> Result<Action, String> {
         "room_end" | "room_leave" => (&["room", "confirm"], &[]),
         "approve" | "decline" | "remove" => (&[], &["room"]),
         "members" | "ask_trust" | "ask_settings" | "read" | "ask_clear" => (&["room"], &[]),
-        "ask_inbox" | "ask_log" | "ask_pause" => (&[], &["room"]),
+        "ask_inbox" | "ask_log" | "ask_pause" | "autonomy_get" => (&[], &["room"]),
+        "autonomy_set" => (&["room"], &[]),
         "notify_settings" if req.get("muted").is_some() => (&["room"], &[]),
         "ask_binding" => (&["room", "provider", "project"], &[]),
         "ask" => (&["provider", "project"], &["request_id"]),
@@ -1166,6 +1185,19 @@ fn run(action: Action, machine: bool) -> Result<(), Fail> {
                 Ok(())
             }
         }
+        Action::Usage(super::usage::Usage::Help) if !machine => {
+            println!("{}", super::usage::HELP);
+            Ok(())
+        }
+        Action::Usage(action) => {
+            let data = super::usage::run(action)?;
+            if machine || data.get("help").is_some() {
+                print(&data)
+            } else {
+                print!("{}", super::usage::render(&data));
+                Ok(())
+            }
+        }
         Action::Start => {
             ensure()?;
             let req = json!({"op":"status"});
@@ -1386,6 +1418,9 @@ pub fn main(mut args: Vec<String>) -> ExitCode {
         args.remove(i);
     }
     let machine = machine.is_some();
+    if args.first().is_some_and(|a| a == "watch") {
+        return super::watch::main(&args[1..], machine);
+    }
     let outcome = match parse(&args) {
         Ok(Action::Tui(_) | Action::Serve | Action::Web) if machine => {
             Err(ours(2, "this command is interactive".to_string()))
@@ -1939,6 +1974,26 @@ mod tests {
         .unwrap();
         assert!(p.contains("sign in with: claude auth login") && !p.contains('\u{1b}'));
         assert!(human(&json!({"op":"send"}), &json!({})).is_none());
+    }
+    #[test]
+    fn autonomy_commands() {
+        assert_eq!(
+            req(&["autonomy", "--room", "abc", "draft"]),
+            Ok(Action::Request(
+                json!({"op":"autonomy_set","level":"draft","room":"abc"}),
+                false
+            ))
+        );
+        assert!(req(&["autonomy", "draft"]).is_err());
+        assert!(req(&["autonomy", "--room", "abc", "yolo"]).is_err());
+        assert!(req(&["autonomy", "--room", "abc", "rules", "not json"]).is_err());
+        assert_eq!(
+            req(&["autonomy", "provider", "codex", "on"]),
+            Ok(Action::Request(
+                json!({"op":"autonomy_provider","provider":"codex","enabled":true,"accept":true}),
+                false
+            ))
+        );
     }
     #[test]
     fn render_inert() {

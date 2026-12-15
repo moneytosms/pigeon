@@ -52,15 +52,19 @@ Your pigeon (answers teammates' questions)
   trust --room ROOM MEMBER_ID on | off
   pause [--room ROOM] on | off   Pause or resume trusted auto-replies
   clear --room ROOM              Drop a room's binding, trust, requests and log
+  autonomy [--room ROOM] [ask | draft | auto | rules JSON]
+  autonomy provider ID on | off  Let a provider run with nobody watching
 
 Your own agents (private)
   ask --provider ID --project PATH QUESTION
   sessions --provider ID --project PATH
   query --provider ID --project PATH --session-id ID QUESTION
   cancel REQUEST_ID              Cancel an ask or query you named with --request-id
+  watch [name | forget | setup]  Your running agents, names and sprites (pigeon watch --help)
 
 Roadmap board (private to you)
-  board [progress | kanban | lanes | activity]   See pigeon board --help
+  board [progress | kanban | lanes | activity | metrics]   See pigeon board --help
+  usage [on | off | otel on | off]               Tokens, cost estimate, limits
 
 Network
   relay [list] | relay add | remove HTTPS_URL | relay clear | relay only on | off
@@ -284,7 +288,7 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "trust",
         "pigeon trust --room ROOM MEMBER_ID on | off",
-        "Allow or stop automatic replies to one member. Trust can't override provider limits.",
+        "Allow or stop automatic replies to one member under the room's default rule. Trust alone never makes your pigeon run on its own.",
         "pigeon trust --room Sprint MEMBER_ID off",
     ),
     cmd(
@@ -292,6 +296,12 @@ pub const COMMANDS: &[Command] = &[
         "pigeon pause [--room ROOM] on | off",
         "Pause or resume automatic replies, in every room or just one.",
         "pigeon pause on",
+    ),
+    cmd(
+        "autonomy",
+        "pigeon autonomy [--room ROOM] [ask | draft | auto | rules JSON] | pigeon autonomy provider ID on | off",
+        "Show or set how far your pigeon goes on its own in a room. ask (default): you start and send each reply. draft: it drafts on its own, you send. auto: it drafts and sends when your rules and the fixed checks allow. A provider must also be switched on to run with nobody watching.",
+        "pigeon autonomy --room Sprint draft",
     ),
     cmd(
         "clear",
@@ -337,9 +347,21 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "board",
-        "pigeon board [progress | kanban | lanes | activity]",
+        "pigeon board [progress | kanban | lanes | activity | metrics]",
         "Show your private roadmap board: goals from GitHub milestones, labels, repos or projects, Markdown checklists and lists kept in Pigeon. Nothing is sent to a room. Run pigeon board --help for adding and changing goals.",
         "pigeon board kanban",
+    ),
+    cmd(
+        "usage",
+        "pigeon usage [on | off | otel on | off]",
+        "Show token use, an estimated cost and limits for your local agents. Read from their own local logs; nothing is sent to a room. Run pigeon usage --help for limits and OpenTelemetry export.",
+        "pigeon usage",
+    ),
+    cmd(
+        "watch",
+        "pigeon watch [name KEY NAME | forget KEY|finished | setup claude|codex|generic]",
+        "See the agents on this computer: who needs you, who is working and who is done, with a name and sprite for each. Hooks report only events and ids, never prompts or output. Run pigeon watch --help for naming and setup.",
+        "pigeon watch setup claude",
     ),
     cmd(
         "help",

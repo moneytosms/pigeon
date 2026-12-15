@@ -73,6 +73,9 @@ export type Inbox = {
   answer: string | null;
   at: number;
   automatic: boolean;
+  held?: string | null;
+  /** The pigeon marked its draft for the owner to see first. */
+  needs_owner?: boolean;
   status:
     | "checking"
     | "running"
@@ -90,6 +93,20 @@ export type Settings = {
   // This room's own pause, on daemons with per-room pause.
   room_paused?: boolean;
   trusted: string[];
+};
+export type Autonomy = {
+  paused: boolean;
+  cleared: Record<string, string>;
+  sent_last_hour: number;
+  cap_per_hour: number;
+  rooms: {
+    room: string;
+    provider: string;
+    level: "ask" | "draft" | "auto";
+    holds: number;
+    stepped_down: boolean;
+    provider_cleared: boolean;
+  }[];
 };
 export type Request = { op: string; [key: string]: string | boolean | number };
 export type API = <T>(request: Request) => Promise<T>;

@@ -4,7 +4,7 @@ use pigeon_daemon::ipc;
 use serde_json::{Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const HELP: &str = r#"pigeon board [progress|kanban|lanes|activity]
+pub const HELP: &str = r#"pigeon board [progress|kanban|lanes|activity|metrics]
 pigeon board refresh                     Check GitHub and the roadmap file now
 pigeon board add milestone OWNER/REPO TITLE [--name NAME]
 pigeon board add label OWNER/REPO LABEL [--name NAME]
@@ -15,9 +15,29 @@ pigeon board add list NAME                            A list kept in Pigeon
 pigeon board item GOAL TEXT              Add to a Pigeon list
 pigeon board check GOAL ITEM open|doing|done|delete
 pigeon board remove GOAL
+pigeon board metrics GOAL LIST           What a lane shows: percent, closed, finish,
+                                         prs, blocked, quiet (comma list) or default
+pigeon board guess GOAL TEXT             Your own finish guess, shown apart; "" clears
+pigeon board agent                       The board your agent designs (off by default)
+pigeon board agent on PROVIDER [--every MINUTES] [--yes]
+                                         Redesign on a schedule: 20, 30, 60, 120, 240
+                                         or 480 minutes. Shows the run count first
+pigeon board agent off                   Stop the schedule
+pigeon board agent describe TEXT         What you want the board to show
+pigeon board agent run [--force]         Redesign now; --force even if nothing changed
+pigeon board agent unattended on|off [--yes]
+                                         Let timed runs go without you. Also needs
+                                         pigeon autonomy provider PROVIDER on
+pigeon board team ROOM                   What you share with a room, and what it shares
+pigeon board team ROOM share off|counts|items [--goals LIST] [--summary never|ask|allow]
+                                         Nothing is shared until you pick goals
+pigeon board team ROOM summary TEXT      Your own line for the room; "" clears
+pigeon board team ROOM approve|decline   Your agent's proposed summary
 
 GOAL is a goal's number, id or name. ITEM is an item's number or id.
-GitHub goals use your signed-in gh CLI, read only."#;
+GitHub goals use your signed-in gh CLI, read only. An estimated finish is a
+range from what closed in the last 3 weeks, and needs 10 closed items. Size
+labels (size: S to XL, points: N) count bigger issues for more."#;
 
 #[derive(Debug, PartialEq)]
 pub enum Board {
@@ -37,9 +57,164 @@ pub enum Board {
         state: &'static str,
     },
     Remove(String),
+    Metrics {
+        goal: String,
+        list: String,
+    },
+    Guess {
+        goal: String,
+        text: String,
+    },
+    Agent(Agent),
+    Team {
+        room: String,
+        action: Team,
+    },
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Team {
+    Show,
+    Share {
+        level: &'static str,
+        goals: Option<String>,
+        summary: Option<&'static str>,
+    },
+    Summary(String),
+    Review(&'static str),
+}
+
+fn parse_team(args: &[String]) -> Result<Board, &'static str> {
+    let mut words = Vec::new();
+    let (mut goals, mut summary) = (None, None);
+    let mut iter = args.iter().map(String::as_str);
+    while let Some(arg) = iter.next() {
+        match arg {
+            "--" => {
+                words.extend(iter);
+                break;
+            }
+            "--help" | "-h" => return Ok(Board::Help),
+            "--goals" if goals.is_none() => {
+                goals = Some(iter.next().ok_or("--goals needs a comma list")?.to_string());
+            }
+            "--summary" if summary.is_none() => {
+                summary = Some(match iter.next() {
+                    Some("never") => "never",
+                    Some("ask") => "ask",
+                    Some("allow") => "allow",
+                    _ => return Err("--summary must be never, ask or allow"),
+                });
+            }
+            x if x.starts_with('-') => return Err("unknown option; use -- before literal text"),
+            x => words.push(x),
+        }
+    }
+    let (room, rest) = words.split_first().ok_or("which room? see pigeon rooms")?;
+    let action = match rest {
+        [] => Team::Show,
+        ["share", level] => Team::Share {
+            level: match *level {
+                "off" => "off",
+                "counts" => "counts",
+                "items" => "items",
+                _ => return Err("share level must be off, counts or items"),
+            },
+            goals: goals.take(),
+            summary: summary.take(),
+        },
+        ["summary", text] => Team::Summary(text.to_string()),
+        ["approve"] => Team::Review("approve"),
+        ["decline"] => Team::Review("decline"),
+        _ => return Err("invalid board team command; see pigeon board --help"),
+    };
+    if goals.is_some() || summary.is_some() {
+        return Err("--goals and --summary go with share");
+    }
+    Ok(Board::Team {
+        room: room.to_string(),
+        action,
+    })
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Agent {
+    Show,
+    On {
+        provider: String,
+        every: Option<u64>,
+        yes: bool,
+    },
+    Off,
+    Describe(String),
+    Run {
+        force: bool,
+    },
+    Unattended {
+        on: bool,
+        yes: bool,
+    },
+}
+
+fn parse_agent(args: &[String]) -> Result<Board, &'static str> {
+    let mut words = Vec::new();
+    let mut every = None;
+    let (mut yes, mut force) = (false, false);
+    let mut iter = args.iter().map(String::as_str);
+    while let Some(arg) = iter.next() {
+        match arg {
+            "--" => {
+                words.extend(iter);
+                break;
+            }
+            "--help" | "-h" => return Ok(Board::Help),
+            "--every" if every.is_none() => {
+                every = Some(
+                    iter.next()
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .filter(|n| [20, 30, 60, 120, 240, 480].contains(n))
+                        .ok_or("--every must be 20, 30, 60, 120, 240 or 480")?,
+                );
+            }
+            "--yes" => yes = true,
+            "--force" => force = true,
+            x if x.starts_with('-') => return Err("unknown option; use -- before literal text"),
+            x => words.push(x),
+        }
+    }
+    let agent = match words.as_slice() {
+        [] => Agent::Show,
+        ["on", provider] => Agent::On {
+            provider: provider.to_string(),
+            every,
+            yes,
+        },
+        ["off"] => Agent::Off,
+        ["describe", text] => Agent::Describe(text.to_string()),
+        ["run"] => Agent::Run { force },
+        ["unattended", "on"] => Agent::Unattended { on: true, yes },
+        ["unattended", "off"] => Agent::Unattended { on: false, yes },
+        _ => return Err("invalid board agent command; see pigeon board --help"),
+    };
+    let flags_fit = match &agent {
+        Agent::On { .. } => !force,
+        Agent::Run { .. } => every.is_none() && !yes,
+        Agent::Unattended { on, .. } => every.is_none() && !force && (*on || !yes),
+        _ => every.is_none() && !yes && !force,
+    };
+    if !flags_fit {
+        return Err("that option does not go with this board agent command");
+    }
+    Ok(Board::Agent(agent))
 }
 
 pub fn parse(args: &[String]) -> Result<Board, &'static str> {
+    if args.first().is_some_and(|a| a == "agent") {
+        return parse_agent(&args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "team") {
+        return parse_team(&args[1..]);
+    }
     let mut words = Vec::new();
     let mut name = None;
     let mut iter = args.iter().map(String::as_str);
@@ -72,11 +247,12 @@ pub fn parse(args: &[String]) -> Result<Board, &'static str> {
             view: "progress",
             refresh: false,
         },
-        [v @ ("progress" | "kanban" | "lanes" | "activity")] => Board::Show {
+        [v @ ("progress" | "kanban" | "lanes" | "activity" | "metrics")] => Board::Show {
             view: match *v {
                 "progress" => "progress",
                 "kanban" => "kanban",
                 "lanes" => "lanes",
+                "metrics" => "metrics",
                 _ => "activity",
             },
             refresh: false,
@@ -120,6 +296,14 @@ pub fn parse(args: &[String]) -> Result<Board, &'static str> {
             },
         },
         ["remove", goal] => Board::Remove(goal.to_string()),
+        ["metrics", goal, list] => Board::Metrics {
+            goal: goal.to_string(),
+            list: list.to_string(),
+        },
+        ["guess", goal, text] => Board::Guess {
+            goal: goal.to_string(),
+            text: text.to_string(),
+        },
         _ => return Err("invalid board command; see pigeon board --help"),
     };
     if name.is_some() && !matches!(action, Board::Add(_)) {
@@ -191,12 +375,118 @@ fn error_text(code: &str) -> &str {
     }
 }
 
+/// `Jan 8` for a unix time, shifted by `offset` seconds.
+pub fn short_date(at: u64, offset: i64) -> String {
+    let days = (at as i64 + offset).div_euclid(86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's method).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    const NAMES: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    format!("{} {day}", NAMES[(month - 1) as usize])
+}
+
+fn metric_line(view: &Value, m: &Value, metric: &str, offset: i64) -> Option<String> {
+    let n = |v: &Value| v.as_u64().unwrap_or(0);
+    match metric {
+        "percent" => {
+            let p = view["progress"]["lanes"]
+                .as_array()?
+                .iter()
+                .find(|l| l["goal"] == m["goal"] && l["name"] == m["name"])?;
+            Some(format!(
+                "{}% done, {} of {}",
+                n(&p["percent"]),
+                n(&p["done"]),
+                n(&p["total"])
+            ))
+        }
+        "closed" => {
+            let weeks: Vec<String> = m["closed"]
+                .as_array()?
+                .iter()
+                .map(|w| n(&w["count"]).to_string())
+                .collect();
+            Some(format!(
+                "Closed per week, oldest first: {}",
+                weeks.join(" ")
+            ))
+        }
+        "finish" => {
+            let f = &m["finish"];
+            Some(match f["status"].as_str()? {
+                "range" | "beyond_horizon" => format!(
+                    "Estimated finish: {} to {}{} (about {:.1} a week from {} closed in {} days{})",
+                    short_date(n(&f["earliest"]), offset),
+                    short_date(n(&f["latest"]), offset),
+                    if f["status"] == "beyond_horizon" {
+                        " or later"
+                    } else {
+                        ""
+                    },
+                    f["per_week"].as_f64().unwrap_or(0.0),
+                    n(&f["closed_recent"]),
+                    n(&f["window_days"]),
+                    if f["sized"] == true { ", by size" } else { "" }
+                ),
+                "not_enough_history" => format!(
+                    "Estimated finish: not enough history ({} closed in {} days, needs {})",
+                    n(&f["closed_recent"]),
+                    n(&f["window_days"]),
+                    n(&f["min_closed"])
+                ),
+                "done" => "Every item is closed".into(),
+                _ => return None,
+            })
+        }
+        "prs" => m["prs"]
+            .as_u64()
+            .map(|p| format!("{p} open pull request{}", if p == 1 { "" } else { "s" })),
+        "blocked" | "quiet" => {
+            let b = &m[metric];
+            let count = n(&b["count"]);
+            let mut text = if metric == "blocked" {
+                format!("{count} blocked")
+            } else {
+                format!("{count} quiet for {}+ days", n(&b["days"]))
+            };
+            let names: Vec<String> = b["items"]
+                .as_array()?
+                .iter()
+                .take(3)
+                .map(|i| match i["number"].as_u64() {
+                    Some(num) => format!("#{num}"),
+                    None => clean(i["title"].as_str().unwrap_or("")),
+                })
+                .collect();
+            if !names.is_empty() {
+                text.push_str(&format!(": {}", names.join(", ")));
+            }
+            Some(text)
+        }
+        _ => None,
+    }
+}
+
 fn bar(percent: u64) -> String {
     let filled = (percent.min(100) as usize).div_ceil(5);
     format!("{}{}", "#".repeat(filled), ".".repeat(20 - filled))
 }
 
 pub fn render(view: &Value, which: &str) -> String {
+    if which == "agent" {
+        return render_agent(view);
+    }
+    if which == "team" {
+        return render_team(view);
+    }
     let mut out = String::new();
     let mut line = |s: String| {
         out.push_str(&s);
@@ -245,6 +535,21 @@ pub fn render(view: &Value, which: &str) -> String {
                         ii + 1,
                         s(&item["title"])
                     ));
+                }
+            }
+        }
+        "metrics" => {
+            let offset = super::usage::local_offset();
+            for m in view["metrics"].as_array().into_iter().flatten() {
+                line(s(&m["name"]));
+                for metric in m["show"].as_array().into_iter().flatten() {
+                    if let Some(text) = metric_line(view, m, metric.as_str().unwrap_or(""), offset)
+                    {
+                        line(format!("  {text}"));
+                    }
+                }
+                if let Some(g) = m["guess"]["text"].as_str() {
+                    line(format!("  Your guess (not an estimate): {}", clean(g)));
                 }
             }
         }
@@ -317,6 +622,318 @@ pub fn render(view: &Value, which: &str) -> String {
     out
 }
 
+fn run_agent(agent: Agent) -> Result<Value, String> {
+    match agent {
+        Agent::Show => ipc::request(&json!({"op":"agent_board"})),
+        Agent::Off => ipc::request(&json!({"op":"agent_board_set","enabled":false})),
+        Agent::Describe(text) => ipc::request(&json!({"op":"agent_board_set","instruction":text})),
+        Agent::Run { force } => ipc::request(&json!({"op":"agent_board_run","force":force})),
+        Agent::Unattended { on: false, .. } => {
+            ipc::request(&json!({"op":"agent_board_set","unattended":false}))
+        }
+        Agent::Unattended { on: true, yes } => {
+            let view = ipc::request(&json!({"op":"agent_board"}))?;
+            let runs = view["runs_per_day"].as_u64().unwrap_or(0);
+            if !yes {
+                let mut v = view;
+                let who = clean(v["provider"].as_str().unwrap_or("your agent"));
+                v["confirm"] = json!(format!(
+                    "Timed redesigns would ask {who} up to {runs} times a day without waiting for you, \
+                     skipped when the board has not changed and stopped by pause. They also need \
+                     `pigeon autonomy provider {who} on`.\nTo turn it on, run again with --yes."
+                ));
+                return Ok(v);
+            }
+            ipc::request(&json!({"op":"agent_board_set","unattended":true,"accept":runs}))
+        }
+        Agent::On {
+            provider,
+            every,
+            yes,
+        } => {
+            let mut set = json!({"op":"agent_board_set","provider":provider});
+            if let Some(e) = every {
+                set["every"] = json!(e);
+            }
+            let view = ipc::request(&set)?;
+            let runs = view["runs_per_day"].as_u64().unwrap_or(0);
+            if !yes {
+                let mut v = view;
+                v["confirm"] = json!(format!(
+                    "This asks {} up to {runs} times a day (every {} minutes while Pigeon runs), \
+                     skipped when the board has not changed. Each run uses your {} quota and sends: {}\n\
+                     To turn it on, run again with --yes.",
+                    clean(&provider),
+                    v["every"],
+                    clean(&provider),
+                    v["sends"].as_str().unwrap_or("")
+                ));
+                return Ok(v);
+            }
+            ipc::request(&json!({"op":"agent_board_set","enabled":true,"accept":runs}))
+        }
+    }
+}
+
+fn render_agent(view: &Value) -> String {
+    let mut out = String::new();
+    let mut line = |s: String| {
+        out.push_str(&s);
+        out.push('\n');
+    };
+    let s = |v: &Value| clean(v.as_str().unwrap_or(""));
+    if let Some(confirm) = view["confirm"].as_str() {
+        line(confirm.to_string());
+        return out;
+    }
+    match view["outcome"].as_str() {
+        Some("updated") => line("Redesigned the board.".into()),
+        Some("unchanged") => {
+            line("Nothing changed since the last design. Use --force to redo it.".into())
+        }
+        Some("needs_owner") => line("Waiting for you to run it.".into()),
+        Some("paused") => line("Paused with all teammate asks.".into()),
+        _ => {}
+    }
+    let provider = view["provider"].as_str().map(clean);
+    if view["enabled"] == true {
+        line(format!(
+            "Schedule: on, every {} minutes with {}, up to {} runs a day.",
+            view["every"],
+            provider.as_deref().unwrap_or("?"),
+            view["runs_per_day"]
+        ));
+        if view["unattended"] == true {
+            line("Timed runs go without you.".into());
+        } else if view["unattended_on"] == true {
+            line(format!(
+                "Timed runs wait for you until you clear {} with `pigeon autonomy provider {} on`.",
+                provider.as_deref().unwrap_or("?"),
+                provider.as_deref().unwrap_or("PROVIDER")
+            ));
+        } else if view["unattended"] == false {
+            line(
+                "Timed runs wait for `pigeon board agent run`. To let them go without you: `pigeon board agent unattended on`."
+                    .into(),
+            );
+        }
+    } else {
+        line("Schedule: off.".into());
+    }
+    if view["paused"] == "failed_3_times" {
+        line("Turned off after 3 failed runs in a row.".into());
+    }
+    if view["pending"] == true {
+        line("A timed redesign is due. Run `pigeon board agent run`.".into());
+    }
+    if !s(&view["instruction"]).is_empty() {
+        line(format!("You asked for: {}", s(&view["instruction"])));
+    }
+    let board = &view["board"];
+    if board.is_null() {
+        line("No design yet. Run `pigeon board agent run` to make one.".into());
+        return out;
+    }
+    line(String::new());
+    line(s(&board["title"]));
+    for lane in board["lanes"].as_array().into_iter().flatten() {
+        line(format!("\n{} ({})", s(&lane["name"]), lane["count"]));
+        let show: Vec<&str> = lane["show"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let offset = super::usage::local_offset();
+        for m in show {
+            let text = if m == "percent" {
+                Some(format!(
+                    "{}% done, {} of {}",
+                    lane["percent"], lane["done"], lane["count"]
+                ))
+            } else {
+                metric_line(&Value::Null, &lane["metrics"], m, offset)
+            };
+            if let Some(text) = text {
+                line(format!("  {text}"));
+            }
+        }
+        for group in lane["groups"].as_array().into_iter().flatten() {
+            let name = s(&group["name"]);
+            if !name.is_empty() {
+                line(format!("  {} ({})", name.replace('_', " "), group["count"]));
+            }
+            for card in group["items"].as_array().into_iter().flatten().take(10) {
+                let num = card["number"]
+                    .as_u64()
+                    .map(|n| format!("#{n} "))
+                    .unwrap_or_default();
+                line(format!("    - {num}{}", s(&card["title"])));
+            }
+        }
+        for missing in lane["missing_goals"].as_array().into_iter().flatten() {
+            line(format!("  No goal named {} any more.", s(missing)));
+        }
+    }
+    for note in board["notes"].as_array().into_iter().flatten() {
+        line(format!("Note from your agent: {}", s(note)));
+    }
+    if view["changed"] == true {
+        line("The board has changed since this design.".into());
+    }
+    out
+}
+
+fn run_team(room: &str, action: Team) -> Result<Value, String> {
+    let room = json!(room);
+    match action {
+        Team::Show => {}
+        Team::Share {
+            level,
+            goals,
+            summary,
+        } => {
+            let mut req = json!({"op":"team_share","room":room,"level":level});
+            if let Some(list) = goals {
+                let view = ipc::request(&json!({"op":"board"}))?;
+                let ids = list
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|g| !g.is_empty())
+                    .map(|g| find_goal(&view, g))
+                    .collect::<Result<Vec<_>, _>>()?;
+                req["goals"] = json!(ids.join(","));
+            }
+            if let Some(mode) = summary {
+                req["summary"] = json!(mode);
+            }
+            ipc::request(&req)?;
+        }
+        Team::Summary(text) => {
+            ipc::request(&json!({"op":"team_summary","room":room,"text":text}))?;
+        }
+        Team::Review(decision) => {
+            ipc::request(&json!({"op":"team_summary_review","room":room,"decision":decision}))?;
+        }
+    }
+    Ok(json!({
+        "share": ipc::request(&json!({"op":"team_share_view","room":room}))?,
+        "team": ipc::request(&json!({"op":"team_board","room":room}))?,
+    }))
+}
+
+fn render_team(view: &Value) -> String {
+    let mut out = String::new();
+    let mut line = |s: String| {
+        out.push_str(&s);
+        out.push('\n');
+    };
+    let s = |v: &Value| clean(v.as_str().unwrap_or(""));
+    let share = &view["share"];
+    let names: Vec<String> = share["goals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|id| {
+            share["available"]
+                .as_array()?
+                .iter()
+                .find(|g| g["id"] == *id)
+                .map(|g| s(&g["name"]))
+        })
+        .collect();
+    match share["level"].as_str() {
+        Some("counts") | Some("items") if !names.is_empty() => line(format!(
+            "You share {} for: {}",
+            if share["level"] == "items" {
+                "counts and open item titles"
+            } else {
+                "counts only"
+            },
+            names.join(", ")
+        )),
+        _ => line("You share nothing with this room.".into()),
+    }
+    line(format!(
+        "Summary: {}",
+        match share["summary_mode"].as_str() {
+            Some("ask") => "your agent's notes wait for your approval",
+            Some("allow") => "your agent's notes go out as written",
+            _ => "never",
+        }
+    ));
+    if !share["summary"].is_null() {
+        line(format!("  Current: {}", s(&share["summary"])));
+    }
+    if !share["proposed"].is_null() {
+        line(format!(
+            "  Waiting for you: {} (approve or decline)",
+            s(&share["proposed"]["text"])
+        ));
+    }
+    let update = &share["preview"]["update"];
+    if !update.is_null() {
+        line(format!(
+            "Next update is {} bytes:",
+            share["preview"]["bytes"]
+        ));
+        for g in update["goals"].as_array().into_iter().flatten() {
+            line(format!(
+                "  {}: {} of {} done, {} in progress, {} blocked",
+                s(&g["name"]),
+                g["done"],
+                g["total"],
+                g["doing"],
+                g["blocked"]
+            ));
+            for item in g["items"].as_array().into_iter().flatten() {
+                line(format!("    - {}", s(&item["t"])));
+            }
+            if g["more"].as_u64().unwrap_or(0) > 0 {
+                line(format!("    and {} more", g["more"]));
+            }
+        }
+    }
+    let team = &view["team"];
+    let people = team["people"].as_array().cloned().unwrap_or_default();
+    line(String::new());
+    if people.is_empty() {
+        line("No teammate has shared a board here yet.".into());
+        return out;
+    }
+    let t = &team["totals"];
+    line(format!(
+        "Team: {} of {} done, {} in progress, {} blocked (fresh updates only)",
+        t["done"], t["total"], t["doing"], t["blocked"]
+    ));
+    for p in &people {
+        let mins = p["age_secs"].as_u64().unwrap_or(0) / 60;
+        line(format!(
+            "\n{}, {}{}",
+            s(&p["name"]),
+            if mins < 1 {
+                "just now".to_string()
+            } else {
+                format!("{mins} min ago")
+            },
+            if p["stale"] == true { " (stale)" } else { "" }
+        ));
+        for g in p["goals"].as_array().into_iter().flatten() {
+            line(format!(
+                "  {}: {} of {} done, {} blocked",
+                s(&g["name"]),
+                g["done"],
+                g["total"],
+                g["blocked"]
+            ));
+        }
+        if !p["summary"].is_null() {
+            line(format!("  \"{}\"", s(&p["summary"])));
+        }
+    }
+    out
+}
+
 pub fn run(action: Board) -> Result<Value, String> {
     if action == Board::Help {
         return Ok(json!({"help":HELP}));
@@ -358,6 +975,16 @@ pub fn run(action: Board) -> Result<Value, String> {
             let goal = find_goal(&get()?, &goal)?;
             ipc::request(&json!({"op":"board_remove","goal":goal}))?
         }
+        Board::Metrics { goal, list } => {
+            let goal = find_goal(&get()?, &goal)?;
+            ipc::request(&json!({"op":"board_metrics","goal":goal,"metrics":list}))?
+        }
+        Board::Guess { goal, text } => {
+            let goal = find_goal(&get()?, &goal)?;
+            ipc::request(&json!({"op":"board_guess","goal":goal,"text":text}))?
+        }
+        Board::Agent(agent) => run_agent(agent)?,
+        Board::Team { room, action } => run_team(&room, action)?,
     };
     Ok(view)
 }
@@ -368,6 +995,88 @@ mod tests {
     fn p(a: &[&str]) -> Result<Board, &'static str> {
         parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
     }
+    #[test]
+    fn parse_team_board() {
+        assert_eq!(
+            p(&["team", "abc"]),
+            Ok(Board::Team {
+                room: "abc".into(),
+                action: Team::Show
+            })
+        );
+        assert_eq!(
+            p(&[
+                "team",
+                "abc",
+                "share",
+                "items",
+                "--goals",
+                "1,Launch",
+                "--summary",
+                "ask"
+            ]),
+            Ok(Board::Team {
+                room: "abc".into(),
+                action: Team::Share {
+                    level: "items",
+                    goals: Some("1,Launch".into()),
+                    summary: Some("ask")
+                }
+            })
+        );
+        assert!(p(&["team"]).is_err());
+        assert!(p(&["team", "abc", "share", "all"]).is_err());
+        assert!(p(&["team", "abc", "approve", "--goals", "1"]).is_err());
+        assert!(p(&["team", "abc", "share", "counts", "--summary", "yes"]).is_err());
+        assert_eq!(
+            p(&["team", "abc", "summary", "--", "--two left"]),
+            Ok(Board::Team {
+                room: "abc".into(),
+                action: Team::Summary("--two left".into())
+            })
+        );
+    }
+
+    #[test]
+    fn parse_agent_board() {
+        assert_eq!(p(&["agent"]), Ok(Board::Agent(Agent::Show)));
+        assert_eq!(
+            p(&["agent", "on", "claude", "--every", "20", "--yes"]),
+            Ok(Board::Agent(Agent::On {
+                provider: "claude".into(),
+                every: Some(20),
+                yes: true
+            }))
+        );
+        assert_eq!(
+            p(&["agent", "run", "--force"]),
+            Ok(Board::Agent(Agent::Run { force: true }))
+        );
+        assert!(p(&["agent", "on", "claude", "--every", "5"]).is_err());
+        assert!(p(&["agent", "off", "--yes"]).is_err());
+        assert!(p(&["agent", "run", "--every", "20"]).is_err());
+        assert_eq!(
+            p(&["agent", "unattended", "on", "--yes"]),
+            Ok(Board::Agent(Agent::Unattended {
+                on: true,
+                yes: true
+            }))
+        );
+        assert_eq!(
+            p(&["agent", "unattended", "off"]),
+            Ok(Board::Agent(Agent::Unattended {
+                on: false,
+                yes: false
+            }))
+        );
+        assert!(p(&["agent", "unattended", "off", "--yes"]).is_err());
+        assert!(p(&["agent", "unattended"]).is_err());
+        assert_eq!(
+            p(&["agent", "describe", "--", "--what is stuck"]),
+            Ok(Board::Agent(Agent::Describe("--what is stuck".into())))
+        );
+    }
+
     #[test]
     fn parse_board() {
         assert_eq!(
@@ -407,6 +1116,22 @@ mod tests {
         assert!(p(&["add", "list", "Today", "--name", "x"]).is_err());
         assert!(p(&["kanban", "--name", "x"]).is_err());
         assert!(p(&["check", "1", "2", "maybe"]).is_err());
+        assert_eq!(
+            p(&["metrics", "1", "finish,prs"]),
+            Ok(Board::Metrics {
+                goal: "1".into(),
+                list: "finish,prs".into()
+            })
+        );
+        assert_eq!(
+            p(&["metrics"]),
+            Ok(Board::Show {
+                view: "metrics",
+                refresh: false
+            })
+        );
+        assert_eq!(short_date(1_766_102_400, 0), "Dec 19");
+        assert_eq!(short_date(1_766_102_400, -3600), "Dec 18");
         assert_eq!(
             p(&["check", "1", "2", "doing"]),
             Ok(Board::Check {
@@ -455,5 +1180,25 @@ mod tests {
         assert!(render(&view, "progress").contains("##########..........  50%"));
         assert!(render(&view, "kanban").contains("#4 Fix  [M1]"));
         assert!(render(&json!({"goals":[]}), "progress").contains("No goals yet"));
+    }
+
+    #[test]
+    fn renders_metrics() {
+        let view = json!({
+            "goals":[{"id":"g","name":"M1"}],
+            "progress":{"lanes":[{"goal":"g","name":"M1","percent":40,"done":4,"total":10}]},
+            "metrics":[{"goal":"g","name":"M1",
+                "show":["percent","finish","prs","blocked"],
+                "finish":{"status":"not_enough_history","closed_recent":4,"window_days":21,"min_closed":10},
+                "prs":2,
+                "blocked":{"count":1,"items":[{"number":7,"title":"x"}]},
+                "guess":{"text":"Mid January","at":1}}]
+        });
+        let text = render(&view, "metrics");
+        assert!(text.contains("40% done, 4 of 10"));
+        assert!(text.contains("not enough history (4 closed in 21 days, needs 10)"));
+        assert!(text.contains("2 open pull requests"));
+        assert!(text.contains("1 blocked: #7"));
+        assert!(text.contains("Your guess (not an estimate): Mid January"));
     }
 }

@@ -72,6 +72,7 @@ export type BoardView = {
     event: "done" | "in_progress" | "updated";
     at: number;
   })[];
+  metrics?: LaneMetrics[];
   fetched_at: number | null;
   refreshing: boolean;
   stale_after: number;
@@ -166,4 +167,108 @@ export function addRequest(
   }
   if (name) req.name = name;
   return req;
+}
+
+export type MetricName =
+  | "percent"
+  | "closed"
+  | "finish"
+  | "prs"
+  | "blocked"
+  | "quiet";
+export const METRICS: { name: MetricName; label: string }[] = [
+  { name: "percent", label: "% done" },
+  { name: "closed", label: "Closed per week" },
+  { name: "finish", label: "Estimated finish" },
+  { name: "prs", label: "Open pull requests" },
+  { name: "blocked", label: "Blocked" },
+  { name: "quiet", label: "Gone quiet" },
+];
+type Sample = {
+  key: string;
+  title: string;
+  url?: string | null;
+  number?: number | null;
+};
+export type Finish = {
+  status: "range" | "beyond_horizon" | "not_enough_history" | "done" | "empty";
+  earliest?: number;
+  latest?: number;
+  per_week?: number;
+  closed_recent: number;
+  window_days: number;
+  min_closed: number;
+  remaining: number;
+  sized: boolean;
+};
+export type LaneMetrics = {
+  goal: string;
+  name: string;
+  show: MetricName[];
+  closed: { start: number; count: number }[];
+  finish: Finish;
+  prs: number | null;
+  blocked: { count: number; items: Sample[] };
+  quiet: { count: number; days: number; items: Sample[] };
+  guess: { text: string; at: number } | null;
+};
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+/** `Jan 8` in the viewer's own time zone. */
+export function shortDate(at: number): string {
+  const d = new Date(at * 1000);
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+/** The estimated finish in words, always with its basis. */
+export function finishText(f: Finish): string {
+  switch (f.status) {
+    case "range":
+    case "beyond_horizon":
+      return `${shortDate(f.earliest ?? 0)} to ${shortDate(f.latest ?? 0)}${
+        f.status === "beyond_horizon" ? " or later" : ""
+      }`;
+    case "not_enough_history":
+      return "Not enough history yet";
+    case "done":
+      return "Every item is closed";
+    default:
+      return "Nothing to estimate";
+  }
+}
+
+export function finishBasis(f: Finish): string {
+  if (f.status === "range" || f.status === "beyond_horizon")
+    return `About ${(f.per_week ?? 0).toFixed(1)} a week, from ${f.closed_recent} closed in the last ${f.window_days} days${f.sized ? ", counted by size" : ""}. An estimate, not a promise.`;
+  if (f.status === "not_enough_history")
+    return `${f.closed_recent} closed in the last ${f.window_days} days; an estimate needs ${f.min_closed}.`;
+  return "";
+}
+
+/** Toggles one metric and returns the comma list the daemon takes. */
+export function toggleMetric(show: MetricName[], name: MetricName): string {
+  const next = show.includes(name)
+    ? show.filter((m) => m !== name)
+    : METRICS.map((m) => m.name).filter((m) => m === name || show.includes(m));
+  return next.length ? next.join(",") : "default";
+}
+
+/** Bar heights as percent of the largest value. */
+export function heightsOf(values: number[]): number[] {
+  const top = Math.max(0, ...values);
+  return values.map((v) => (top > 0 ? Math.round((v / top) * 100) : 0));
 }

@@ -17,6 +17,6 @@
     "build:relay": "pnpm --filter @pigeon/desktop run build:relay"
   },
   "devDependencies": {
-    "playwright-core": "1.62.1"
+    "playwright-core": "1.66.0"
   }
 }

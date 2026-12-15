@@ -12,7 +12,9 @@ use std::fmt::Write;
 
 /// Room protocol spoken by this build. Bump it, and the ALPN below, whenever
 /// a peer on the previous protocol could no longer parse what we send.
-pub const PROTOCOL: u32 = 2;
+/// Protocol 3 adds shared team boards. They travel only between peers that
+/// both announce 3 or later, so the ALPN stays at 2.
+pub const PROTOCOL: u32 = 3;
 /// Oldest protocol a host still serves. A newer joiner is told to update.
 pub const MIN_PROTOCOL: u32 = 2;
 const _: () = assert!(MIN_PROTOCOL <= PROTOCOL);
@@ -20,6 +22,10 @@ const _: () = assert!(MIN_PROTOCOL <= PROTOCOL);
 /// versions by a test). Peers use it only for an "update available" hint.
 pub const APP_VERSION: &str = "0.9.0";
 pub const ALPN: &[u8] = b"pigeon/team/2";
+/// First room protocol that carries shared team boards.
+pub const BOARD_PROTOCOL: u32 = 3;
+/// Bytes in one shared board post. Matches the board crate's encoder.
+pub const MAX_BOARD_TEXT: usize = 3800;
 /// The first room protocol. A host accepts it only to recognise an out of
 /// date member and close the connection; nothing from a room is sent on it.
 pub const ALPN_V1: &[u8] = b"pigeon/team/1";
@@ -566,6 +572,14 @@ pub struct Request {
     /// Absent for peers that predate channels; the host then sends no list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channels: Option<u64>,
+    /// The sender's newest shared board post for this room. Sent only to a
+    /// host that announced [`BOARD_PROTOCOL`] or later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<SignedBoard>,
+    /// Host board sequence this member already holds. Its presence asks for
+    /// teammates' boards; sent only to a host on [`BOARD_PROTOCOL`] or later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boards: Option<u64>,
 }
 // One response per sync round trip; boxing the Open variant would only add
 // churn at every match site.
@@ -600,6 +614,10 @@ pub enum Response {
         /// Sent only when the member's list version differs from the host's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         channels: Option<SignedChannels>,
+        /// Members' newest board posts after the request's board cursor,
+        /// with the host's sequence. Sent only when the request asked.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        boards: Vec<(u64, SignedBoard)>,
     },
     /// The joiner's protocol is older than this host serves. Carries no room
     /// data, only what the joiner needs to say "update Pigeon".
@@ -617,6 +635,7 @@ impl Response {
             roster,
             ends,
             channels,
+            boards,
             ..
         } = self
         else {
@@ -648,7 +667,76 @@ impl Response {
             }
             cursor = *seq;
         }
+        // One post per listed member, each signed by that member.
+        let mut last = 0;
+        if boards.len() > MAX_MEMBERS {
+            return false;
+        }
+        for (idx, (seq, post)) in boards.iter().enumerate() {
+            let author = &post.board.author;
+            if *seq <= last
+                || *seq >= i64::MAX as u64
+                || !post.verify(room)
+                || !members.iter().any(|m| &m.id == author && !m.guest)
+                || boards[..idx].iter().any(|(_, p)| &p.board.author == author)
+            {
+                return false;
+            }
+            last = *seq;
+        }
         true
+    }
+}
+
+/// One member's shared board for a room: the text is the board crate's
+/// encoded update, chosen and approved by its owner. It never enters the
+/// chat history and is never read as an instruction.
+#[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BoardPost {
+    pub room: String,
+    pub author: String,
+    pub name: String,
+    pub text: String,
+    pub at: u64,
+}
+impl BoardPost {
+    fn valid(&self) -> bool {
+        valid_id(&self.room, 32)
+            && key(&self.author).is_some()
+            && valid_name(&self.name)
+            && self.at > 0
+            && self.at < i64::MAX as u64
+            && !self.text.trim().is_empty()
+            && self.text.len() <= MAX_BOARD_TEXT
+            && self.text.chars().all(safe)
+    }
+    fn signing_bytes(&self) -> Vec<u8> {
+        let mut b = b"PIGEON-TEAM-BOARD-V1\0".to_vec();
+        serde_json::to_writer(&mut b, self).expect("typed board");
+        b
+    }
+    pub fn sign(self, k: &SigningKey) -> Option<SignedBoard> {
+        if !self.valid() || self.author != hex(&k.verifying_key().to_bytes()) {
+            return None;
+        }
+        let signature = B64.encode(k.sign(&self.signing_bytes()).to_bytes());
+        Some(SignedBoard {
+            board: self,
+            signature,
+        })
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SignedBoard {
+    pub board: BoardPost,
+    pub signature: String,
+}
+impl SignedBoard {
+    pub fn verify(&self, room: &str) -> bool {
+        let b = &self.board;
+        b.room == room && b.valid() && signed_by(&b.author, &b.signing_bytes(), &self.signature)
     }
 }
 
@@ -1287,6 +1375,8 @@ mod tests {
             .sign(&host),
             ends: Some(u64::from(u32::MAX)),
             channels: Some(signed),
+            // Boards that do not fit are left for the next poll (db.rs).
+            boards: Vec::new(),
         };
         assert!(matches!(
             &response,
@@ -1299,6 +1389,129 @@ mod tests {
         assert!(size < MAX_RESPONSE, "{size}");
         assert!(response.verify(ROOM, &host_id, &signer(2).1, 0));
     }
+    #[test]
+    fn board_posts_are_signed_bounded_and_kept_out_of_chat() {
+        let (k, id) = signer(3);
+        let post = BoardPost {
+            room: ROOM.into(),
+            author: id.clone(),
+            name: "Asha".into(),
+            text: r#"{"v":1,"at":5,"goals":[]}"#.into(),
+            at: 1_800_000_000,
+        };
+        let signed = post.clone().sign(&k).unwrap();
+        assert!(signed.verify(ROOM));
+        assert!(!signed.verify(&"cd".repeat(16)));
+        // Another key cannot post as this member, or change the text.
+        assert!(post.clone().sign(&signer(4).0).is_none());
+        let mut forged = signed.clone();
+        forged.board.text = r#"{"v":1,"at":6,"goals":[]}"#.into();
+        assert!(!forged.verify(ROOM));
+        // A board signature is not a chat signature and the other way round.
+        let as_chat: Result<Signed, _> =
+            serde_json::from_str(&serde_json::to_string(&signed).unwrap());
+        assert!(as_chat.is_err());
+        let bad = |f: fn(&mut BoardPost)| {
+            let mut p = post.clone();
+            f(&mut p);
+            p.sign(&k).is_none()
+        };
+        assert!(bad(|p| p.text = "x".repeat(MAX_BOARD_TEXT + 1)));
+        assert!(bad(|p| p.text = "two\nlines".into()));
+        assert!(bad(|p| p.text = "\u{202e}rtl".into()));
+        assert!(bad(|p| p.text = " ".into()));
+        assert!(bad(|p| p.at = 0));
+        // The largest request a member sends with a board fits.
+        let req = Request {
+            room: ROOM.into(),
+            name: "\"".repeat(40),
+            guest: false,
+            nonce: None,
+            after: u64::MAX,
+            post: None,
+            protocol: Some(PROTOCOL),
+            app: Some(APP_VERSION.into()),
+            relay: Some(3),
+            leave: false,
+            channels: Some(u64::MAX),
+            board: BoardPost {
+                text: "\"".repeat(MAX_BOARD_TEXT),
+                name: "\"".repeat(40),
+                ..post.clone()
+            }
+            .sign(&k),
+            boards: Some(u64::MAX),
+        };
+        let size = serde_json::to_vec(&req).unwrap().len();
+        assert!(size < MAX_REQUEST, "{size}");
+    }
+
+    #[test]
+    fn a_response_only_carries_boards_from_listed_members() {
+        let (host, host_id) = signer(1);
+        let (k, id) = signer(2);
+        let post = |key: &SigningKey, author: &str| {
+            BoardPost {
+                room: ROOM.into(),
+                author: author.into(),
+                name: "Asha".into(),
+                text: r#"{"v":1,"at":5,"goals":[]}"#.into(),
+                at: 1_800_000_000,
+            }
+            .sign(key)
+            .unwrap()
+        };
+        let member = |id: &str, guest| Member {
+            id: id.into(),
+            name: "Asha".into(),
+            guest,
+            online: true,
+        };
+        let open = |members: Vec<Member>, boards| Response::Open {
+            name: "Team".into(),
+            members,
+            events: Vec::new(),
+            accepted: None,
+            protocol: Some(PROTOCOL),
+            app: None,
+            roster: None,
+            ends: None,
+            channels: None,
+            boards,
+        };
+        let both = vec![member(&host_id, false), member(&id, false)];
+        let ok = open(
+            both.clone(),
+            vec![(1, post(&k, &id)), (2, post(&host, &host_id))],
+        );
+        assert!(ok.verify(ROOM, &host_id, &id, 0));
+        // From a stranger, twice from one member, or out of order: refused.
+        let (s, stranger) = signer(9);
+        assert!(!open(both.clone(), vec![(1, post(&s, &stranger))]).verify(ROOM, &host_id, &id, 0));
+        assert!(
+            !open(both.clone(), vec![(1, post(&k, &id)), (2, post(&k, &id))])
+                .verify(ROOM, &host_id, &id, 0)
+        );
+        assert!(
+            !open(
+                both.clone(),
+                vec![(2, post(&k, &id)), (2, post(&host, &host_id))]
+            )
+            .verify(ROOM, &host_id, &id, 0)
+        );
+        // A browser guest never has a board.
+        let (g, guest) = signer(5);
+        let with_guest = vec![
+            member(&host_id, false),
+            member(&id, false),
+            member(&guest, true),
+        ];
+        assert!(!open(with_guest, vec![(1, post(&g, &guest))]).verify(ROOM, &host_id, &id, 0));
+        // Older peers never receive the field: an empty list is not encoded.
+        let wire = serde_json::to_string(&open(both, Vec::new())).unwrap();
+        assert!(!wire.contains("boards"));
+    }
+
     fn invite(relays: Option<Vec<String>>, relay: u8) -> Invite {
         Invite {
             room: "ab".repeat(16),

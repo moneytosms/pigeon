@@ -62,8 +62,21 @@ Removing someone stops future access; it cannot erase copies they already receiv
 4. **Your agents** is for private project and session questions. Pigeon does not
    take over a running coding session or publish its transcript.
 
-Claude Code, Codex, OpenCode and Antigravity are approval-only. No real provider
-is enabled to answer automatically. See the [adapter limits](crates/daemon/src/provider/adapter-limits.md).
+Claude Code, Codex, OpenCode and Antigravity work, plus more agents over
+[ACP](docs/acp-agents.md). Every provider starts approval-only. At the `draft`
+level your pigeon drafts on its own and you send; it sends on its own only at
+`auto`, within your rules and with a provider you cleared
+(`pigeon autonomy provider ID on`). See the [adapter limits](crates/daemon/src/provider/adapter-limits.md).
+
+## Private to you
+
+- **Agent watch:** `pigeon watch` (or **Your agents**) shows which coding agents on
+  this computer need you. Hooks send events and ids, never prompts. [Setup](docs/watch.md).
+- **Board and usage:** `pigeon board` tracks milestones, lists and lanes with an
+  estimated finish range; `pigeon usage on` reads local Claude Code and Codex logs.
+  [Commands](docs/lean.md).
+- **Rules:** `pigeon autonomy --room ROOM ask|draft|auto` sets how far your pigeon
+  goes in a room. [Permissions](docs/pigeon-permissions.md).
 
 ## What’s verified
 

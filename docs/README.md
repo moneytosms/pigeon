@@ -7,7 +7,7 @@ If you’re opening Pigeon for the first time, [try the candidate](../README.md#
 - **Browser:** [Owner web](../README.md#build-from-source), [local Tab and Server rooms](live-room-preview.md), [host-device relay](browser-relay.md).
 - **Terminal:** [CLI history and deletion](local-cli.md), [two-person chat and TUI](human-chat.md), [your own relay for shared rooms](self-hosted-relay.md).
 - **Desktop:** [Build, snapshot and pair](../apps/desktop/src-tauri/README.md), [Windows scope](windows-pairing.md), [preview installation checks](preview-install.md).
-- **Agents:** [Setup and diagnostics](providers.md), [private review](consultation-preview.md), [patterns from T3 Code and Orca](provider-reuse.md).
+- **Agents:** [Setup and diagnostics](providers.md), [watch your local agents](watch.md), [private review](consultation-preview.md), [patterns from T3 Code and Orca](provider-reuse.md).
 
 ## Understand the design
 

@@ -1,0 +1,198 @@
+//! Owner-only solo agent watch. Local agents report through opt-in hooks
+//! (`pigeon watch hook`); the registry and names live in the private daemon
+//! home and are never sent to a room. Hook reports are accepted only over the
+//! owner socket, never from the web view.
+use pigeon_watch::{Report, Watch};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{Read, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+type Out<T> = Result<T, String>;
+
+const MAX_STATE: u64 = 8 * 1024 * 1024;
+const FLUSH: Duration = Duration::from_secs(5);
+
+static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
+static DIRTY: AtomicBool = AtomicBool::new(false);
+static STARTED: AtomicBool = AtomicBool::new(false);
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn path(home: &Path) -> PathBuf {
+    home.join("watch.json")
+}
+
+fn load(home: &Path) -> Watch {
+    let Ok(file) = fs::File::open(path(home)) else {
+        return Watch::default();
+    };
+    let mut bytes = Vec::new();
+    if file.take(MAX_STATE + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MAX_STATE {
+        return Watch::default();
+    }
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+fn save(home: &Path, watch: &Watch) -> Out<()> {
+    let encoded = serde_json::to_vec(watch).map_err(|_| "watch_unavailable")?;
+    if encoded.len() as u64 > MAX_STATE {
+        return Err("watch_too_large".into());
+    }
+    let mut random = [0_u8; 8];
+    getrandom::fill(&mut random).map_err(|_| "watch_unavailable")?;
+    let staged = path(home).with_extension(format!(
+        "{}.tmp",
+        random.map(|b| format!("{b:02x}")).join("")
+    ));
+    let persist = || -> std::io::Result<()> {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&staged)?;
+        file.write_all(&encoded)?;
+        file.sync_all()?;
+        fs::rename(&staged, path(home))
+    };
+    persist().map_err(|_| {
+        let _ = fs::remove_file(&staged);
+        "watch_unavailable".to_string()
+    })
+}
+
+fn with<T>(home: &Path, f: impl FnOnce(&mut Watch) -> Out<T>) -> Out<T> {
+    let mut guard = WATCH.lock().map_err(|_| "watch_unavailable")?;
+    let watch = guard.get_or_insert_with(|| load(home));
+    f(watch)
+}
+
+/// Flush hook updates every few seconds instead of on every tool call.
+pub(crate) fn start(home: PathBuf) {
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _ = thread::Builder::new()
+        .name("pigeon-watch".into())
+        .spawn(move || {
+            loop {
+                thread::sleep(FLUSH);
+                flush(&home);
+            }
+        });
+}
+
+fn flush(home: &Path) {
+    if DIRTY.swap(false, Ordering::SeqCst) {
+        let saved = WATCH
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|w| save(home, w)));
+        if matches!(saved, Some(Err(_))) {
+            DIRTY.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+fn key(req: &Value) -> Out<String> {
+    req["key"]
+        .as_str()
+        .filter(|k| !k.is_empty() && k.len() <= 300 && !k.chars().any(char::is_control))
+        .map(str::to_owned)
+        .ok_or_else(|| "invalid_key".into())
+}
+
+pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
+    match req["op"].as_str().ok_or("invalid")? {
+        "watch" => with(home, |w| Ok(w.view(now()))),
+        "watch_event" => {
+            let report = Report::from_request(req)?;
+            with(home, |w| {
+                w.ingest(&report, now());
+                Ok(())
+            })?;
+            DIRTY.store(true, Ordering::SeqCst);
+            Ok(json!({"ok":true}))
+        }
+        "watch_label" => {
+            let target = match req["scope"].as_str() {
+                None | Some("agent") => format!("agent:{}", key(req)?),
+                Some("folder") => format!("folder:{}", key(req)?),
+                _ => return Err("invalid_scope".into()),
+            };
+            with(home, |w| {
+                w.label(&target, req)?;
+                save(home, w)?;
+                Ok(w.view(now()))
+            })
+        }
+        "watch_forget" => with(home, |w| {
+            w.forget(&key(req)?)?;
+            save(home, w)?;
+            Ok(w.view(now()))
+        }),
+        _ => Err("unsupported".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn events_labels_and_private_file() {
+        let home = tempfile::tempdir().unwrap();
+        // The registry is process-wide; reset it for this test.
+        *WATCH.lock().unwrap() = None;
+        let h = home.path();
+        let ev = json!({"op":"watch_event","provider":"claude","session":"s1","event":"tool","tool":"Read","folder":"/w"});
+        request(h, &ev).unwrap();
+        let view = request(h, &json!({"op":"watch"})).unwrap();
+        assert_eq!(view["agents"][0]["state"], "working");
+        let named = request(
+            h,
+            &json!({"op":"watch_label","key":"claude:s1","name":"Reader","sprite":"owl"}),
+        )
+        .unwrap();
+        assert_eq!(named["agents"][0]["name"], "Reader");
+        let mode = fs::metadata(path(h)).unwrap().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        // A restart keeps names.
+        *WATCH.lock().unwrap() = None;
+        let view = request(h, &json!({"op":"watch"})).unwrap();
+        assert_eq!(view["agents"][0]["name"], "Reader");
+        assert!(
+            request(
+                h,
+                &json!({"op":"watch_label","key":"claude:s1","scope":"room"})
+            )
+            .is_err()
+        );
+        assert!(
+            request(
+                h,
+                &json!({"op":"watch_event","provider":"claude","session":"a b"})
+            )
+            .is_err()
+        );
+        request(h, &json!({"op":"watch_forget","key":"claude:s1"})).unwrap();
+        let view = request(h, &json!({"op":"watch"})).unwrap();
+        assert_eq!(view["agents"].as_array().unwrap().len(), 0);
+        *WATCH.lock().unwrap() = None;
+    }
+}

@@ -117,13 +117,16 @@ async fn direct(
     ep: Endpoint,
     room: String,
     peer: String,
-    relay: u8,
+    relays: Vec<String>,
 ) -> Fallible<()> {
     let id = EndpointId::from_bytes(&key(&peer).ok_or("invalid peer")?)?;
-    let mut idx = usize::from(relay);
+    if relays.is_empty() {
+        return Err("no relays".into());
+    }
+    let mut idx = 0usize;
     let mut wait = 1;
     while planned(&service, &room, &peer)? {
-        let url = RELAYS[idx % RELAYS.len()].parse()?;
+        let url = relays[idx % relays.len()].parse()?;
         let dest = EndpointAddr::from_parts(id, [TransportAddr::Relay(url)]);
         if let Ok(Ok(conn)) = timeout(IO, ep.connect(dest, PEER_ALPN)).await {
             while let Ok(Ok(true)) = timeout(IO, push(&service, &room, &peer, &conn)).await {
@@ -325,8 +328,8 @@ async fn run(service: &Arc<Service>, ep: &Endpoint, active: &[RelayUrl], generat
                     }
                 }
                 if let Ok(plan)=service.state().and_then(|s|s.peer_plan()){
-                    for (room,peer,relay) in plan{
-                        jobs.entry(format!("{room}/{peer}")).or_insert_with(||tokio::spawn(direct(service.clone(),ep.clone(),room,peer,relay)));
+                    for (room,peer,relays) in plan{
+                        jobs.entry(format!("{room}/{peer}")).or_insert_with(||tokio::spawn(direct(service.clone(),ep.clone(),room,peer,relays)));
                     }
                 }
             }

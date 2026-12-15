@@ -11,6 +11,7 @@ use std::{
     },
 };
 
+mod acp;
 mod agy;
 mod claude;
 mod codex;
@@ -18,6 +19,7 @@ mod fake;
 mod git;
 mod guard;
 mod opencode;
+pub use guard::NEEDS_OWNER;
 #[derive(Debug, Serialize, Clone)]
 pub struct Readiness {
     pub id: String,
@@ -60,6 +62,9 @@ fn adapters() -> Vec<(&'static str, &'static dyn Provider)> {
         ("opencode", &opencode::Adapter),
         ("agy", &agy::Adapter),
     ];
+    // Generic ACP agents are approval-only and run only when the owner turns
+    // one on locally; see acp.rs.
+    all.extend(acp::CATALOG.iter().map(|a| (a.id, a as &dyn Provider)));
     if std::env::var_os("PIGEON_TEST_PROVIDER").as_deref() == Some(std::ffi::OsStr::new("1")) {
         all.push(("fake", &fake::Adapter));
     }
@@ -94,23 +99,34 @@ pub fn get(id: &str) -> Result<&'static dyn Provider, String> {
         .ok_or_else(|| "provider_unavailable".into())
 }
 
-fn automatic_ready(adapter: &dyn Provider) -> bool {
-    if !adapter.supports_automatic() {
+/// Providers the owner cleared to run with nobody watching, each bound to the
+/// version that was installed when they cleared it.
+pub(crate) type Cleared = std::collections::BTreeMap<String, String>;
+
+/// An adapter may run unattended if it proves it on its own, or if the owner
+/// cleared this exact installed version. An update or sign-out lapses the
+/// owner's clearance. The adapter's own restrictions apply either way.
+fn automatic_ready(id: &str, adapter: &dyn Provider, cleared: &Cleared) -> bool {
+    let owner = cleared.get(id);
+    if !adapter.supports_automatic() && owner.is_none() {
         return false;
     }
     let readiness = adapter.detect();
-    readiness.installed && readiness.signed_in == Some(true) && !readiness.approval_only
+    readiness.installed
+        && readiness.signed_in == Some(true)
+        && ((adapter.supports_automatic() && !readiness.approval_only)
+            || (owner.is_some() && readiness.version.as_ref() == owner))
 }
 
-pub(crate) fn automatic_providers() -> Vec<&'static str> {
+pub(crate) fn automatic_providers(cleared: &Cleared) -> Vec<&'static str> {
     adapters()
         .into_iter()
-        .filter_map(|(id, adapter)| automatic_ready(adapter).then_some(id))
+        .filter_map(|(id, adapter)| automatic_ready(id, adapter, cleared).then_some(id))
         .collect()
 }
 
-pub(crate) fn automatic_provider_ready(id: &str) -> bool {
-    get(id).is_ok_and(automatic_ready)
+pub(crate) fn automatic_provider_ready(id: &str, cleared: &Cleared) -> bool {
+    get(id).is_ok_and(|adapter| automatic_ready(id, adapter, cleared))
 }
 
 pub fn request(req: &Value) -> Result<Value, String> {
@@ -292,10 +308,51 @@ mod automatic_capability_tests {
 
     #[test]
     fn background_poll_does_not_probe_approval_only_providers() {
-        assert!(!automatic_ready(&ApprovalOnly));
+        let none = Cleared::new();
+        assert!(!automatic_ready("x", &ApprovalOnly, &none));
         for id in ["claude", "codex", "opencode", "agy"] {
-            assert!(!automatic_provider_ready(id));
+            assert!(!automatic_provider_ready(id, &none));
         }
-        assert!(automatic_ready(&fake::Adapter));
+        for agent in acp::CATALOG {
+            assert!(!agent.supports_automatic());
+            assert!(!automatic_provider_ready(agent.id, &none));
+        }
+        assert!(automatic_ready("fake", &fake::Adapter, &none));
+    }
+
+    struct Signed(&'static str);
+    impl Provider for Signed {
+        fn detect(&self) -> Readiness {
+            Readiness {
+                id: "signed".into(),
+                installed: true,
+                version: Some(self.0.into()),
+                signed_in: Some(true),
+                sign_in: String::new(),
+                approval_only: true,
+            }
+        }
+        fn sessions(&self, _: &Path) -> Result<Vec<Session>, String> {
+            unreachable!()
+        }
+        fn ask(
+            &self,
+            _: &Path,
+            _: &str,
+            _: Option<&str>,
+            _: &AtomicBool,
+        ) -> Result<String, String> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn owner_clearance_is_bound_to_the_installed_version() {
+        let cleared = Cleared::from([("signed".to_string(), "2.0".to_string())]);
+        assert!(automatic_ready("signed", &Signed("2.0"), &cleared));
+        // An update lapses the clearance until the owner looks again.
+        assert!(!automatic_ready("signed", &Signed("2.1"), &cleared));
+        // Clearing one provider never clears another.
+        assert!(!automatic_ready("other", &Signed("2.0"), &cleared));
     }
 }

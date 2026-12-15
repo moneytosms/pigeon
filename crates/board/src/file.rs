@@ -52,6 +52,7 @@ pub fn lanes(goal: &str, name: &str, text: &str) -> Vec<Lane> {
         name: clean(name, MAX_NAME),
         items: vec![],
         error: None,
+        prs_open: None,
     };
     let mut total = 0;
     let mut fence = false;
@@ -69,6 +70,7 @@ pub fn lanes(goal: &str, name: &str, text: &str) -> Vec<Lane> {
                 name: clean(h, MAX_NAME),
                 items: vec![],
                 error: None,
+                prs_open: None,
             };
             let done = std::mem::replace(&mut current, next);
             if !done.items.is_empty() {
@@ -88,6 +90,7 @@ pub fn lanes(goal: &str, name: &str, text: &str) -> Vec<Lane> {
                 assignees: vec![],
                 updated_at: None,
                 closed_at: None,
+                labels: vec![],
             });
         }
     }
