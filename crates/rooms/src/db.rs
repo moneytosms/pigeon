@@ -1,15 +1,16 @@
 use crate::*;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub(crate) const NEEDS_UPDATE: &str = "invite needs update";
 pub(crate) type Fallible<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 fn random<const N: usize>() -> Fallible<[u8; N]> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|_| "entropy")?;
     Ok(bytes)
 }
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -21,14 +22,36 @@ fn wire_value(s: &Signed, id: &str, delivered: bool) -> Fallible<Value> {
     msg["delivered"] = json!(delivered);
     Ok(msg)
 }
+/// Newest Pigeon release and protocol an authenticated peer announced.
+pub type Seen = (String, u32, u64);
+fn ahead(app: &str, protocol: u32, of: (&str, u32)) -> bool {
+    newer_app(app, of.0) == Some(true) || app == of.0 && protocol > of.1
+}
 pub struct State {
     pub db: Connection,
     pub me: String,
     pub key: SigningKey,
     pub name: String,
+    pub newest: Option<Seen>,
+    /// Where the device seed lives, for logs.
+    pub key_store: &'static str,
+    /// This device's home relay index, shared with the host for peers.
+    pub relay: u8,
 }
+/// Seconds without a host reply before a member counts the host as away.
+const AWAY: u64 = 20;
+/// How long a host reuses a roster signature when membership is unchanged.
+const REISSUE: u64 = 60;
 impl State {
-    pub fn open(home: &Path, name: &str) -> Fallible<Self> {
+    /// Open `home/teams.sqlite`. `adopt` moves the device seed into the OS
+    /// secret store from `open_store` when one works; an existing keychain
+    /// reference is honoured either way.
+    pub fn open(
+        home: &Path,
+        name: &str,
+        adopt: bool,
+        open_store: crate::keys::OpenStore,
+    ) -> Fallible<Self> {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
         let meta = home.symlink_metadata()?;
         if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 || home.canonicalize()? != home
@@ -55,10 +78,23 @@ impl State {
             path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )?;
-        Self::initialize(db, name)
+        Self::load(db, name, adopt, open_store)
     }
 
+    /// Database-only state, for tests and in-memory peers.
+    #[cfg(test)]
     pub fn initialize(db: Connection, name: &str) -> Fallible<Self> {
+        Self::load(db, name, false, &|| {
+            Err(pigeon_keychain::Error::Unavailable("tests".into()))
+        })
+    }
+
+    fn load(
+        db: Connection,
+        name: &str,
+        adopt: bool,
+        open_store: crate::keys::OpenStore,
+    ) -> Fallible<Self> {
         // Read cursors are private to this device. A database from before they
         // existed starts with everything read rather than its whole history unread.
         let had_reads = db
@@ -87,6 +123,11 @@ impl State {
         CREATE TABLE IF NOT EXISTS invites(room TEXT PRIMARY KEY,proof BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,id TEXT,author TEXT,packet TEXT NOT NULL,delivered INTEGER NOT NULL,reply_to TEXT,UNIQUE(room,id),UNIQUE(room,reply_to));
         CREATE TABLE IF NOT EXISTS private_receipts(seq INTEGER PRIMARY KEY,recipient TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS compat(room TEXT NOT NULL,device TEXT NOT NULL,problem TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(room,device));
+        CREATE TABLE IF NOT EXISTS newest_peer(id INTEGER PRIMARY KEY CHECK(id=1),app TEXT NOT NULL,protocol INTEGER NOT NULL,at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS rosters(room TEXT PRIMARY KEY,packet TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS seats(room TEXT,device TEXT,relay INTEGER NOT NULL,PRIMARY KEY(room,device));
+        CREATE TABLE IF NOT EXISTS peer_acks(room TEXT,id TEXT,peer TEXT,ok INTEGER NOT NULL,PRIMARY KEY(room,id,peer));
         CREATE INDEX IF NOT EXISTS by_room ON events(room,seq);
         CREATE INDEX IF NOT EXISTS by_ask_target ON events(
             room,json_extract(packet,'$.message.target'),json_extract(packet,'$.message.at'),seq
@@ -101,26 +142,79 @@ impl State {
                 [],
             )?;
         }
-        let mut seed = zeroize::Zeroizing::new([0u8; 32]);
-        if let Some(bytes) = db
-            .query_row("SELECT seed FROM identity WHERE id=1", [], |r| {
-                r.get::<_, [u8; 32]>(0)
-            })
-            .optional()?
-        {
-            *seed = bytes;
-        } else {
-            *seed = random()?;
-            db.execute("INSERT INTO identity VALUES(1,?)", [&seed[..]])?;
-        }
+        db.execute_batch(crate::keys::SCHEMA)?;
+        let loaded = crate::keys::load(&db, adopt, open_store)?;
+        let seed = loaded.seed;
         let key = SigningKey::from_bytes(&seed);
         let me = hex(&key.verifying_key().to_bytes());
+        let newest = db
+            .query_row(
+                "SELECT app,protocol,at FROM newest_peer WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
         Ok(Self {
             db,
             me,
             key,
             name: name.to_owned(),
+            newest,
+            key_store: loaded.store,
+            relay: 0,
         })
+    }
+
+    /// The newest release seen from a peer, if it is ahead of this build.
+    pub fn update_hint(&self) -> Option<Value> {
+        let (app, protocol, at) = self.newest.as_ref()?;
+        ahead(app, *protocol, (APP_VERSION, PROTOCOL))
+            .then(|| json!({"app":app,"protocol":protocol,"seen":at}))
+    }
+    /// Record an authenticated peer's announced release when it is newer
+    /// than both this build and anything recorded before. Malformed or
+    /// missing strings are ignored. Returns the value to keep after commit.
+    fn saw(
+        db: &Connection,
+        newest: &Option<Seen>,
+        app: Option<&str>,
+        protocol: Option<u32>,
+    ) -> Fallible<Option<Seen>> {
+        let (Some(app), Some(protocol)) = (app.filter(|a| valid_app(a)), protocol) else {
+            return Ok(None);
+        };
+        let floor = newest
+            .as_ref()
+            .map_or((APP_VERSION, PROTOCOL), |(a, p, _)| (a.as_str(), *p));
+        if !ahead(app, protocol, floor) || !ahead(app, protocol, (APP_VERSION, PROTOCOL)) {
+            return Ok(None);
+        }
+        let at = now();
+        db.execute(
+            "INSERT OR REPLACE INTO newest_peer(id,app,protocol,at) VALUES(1,?,?,?)",
+            params![app, protocol, at],
+        )?;
+        Ok(Some((app.to_owned(), protocol, at)))
+    }
+    /// Host side: a member of a room this device hosts connected with a
+    /// protocol we no longer serve. Strangers leave no trace.
+    pub fn mark_outdated(&self, peer: &str, room: &str) -> Fallible<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO compat(room,device,problem,at) SELECT ?1,?2,'outdated',?3
+             WHERE EXISTS(SELECT 1 FROM members m JOIN rooms r ON r.id=m.room
+             WHERE m.room=?1 AND m.device=?2 AND m.state IN ('open','pending') AND r.host=?4)",
+            params![room, peer, now(), self.me],
+        )?;
+        Ok(())
+    }
+    /// Joiner side: the pinned host only speaks an older room protocol.
+    pub fn host_outdated(&self, room: &str, host: &str) -> Fallible<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO compat(room,device,problem,at) SELECT ?1,?2,'host_outdated',?3
+             WHERE EXISTS(SELECT 1 FROM rooms WHERE id=?1 AND host=?2 AND host!=?4)",
+            params![room, host, now(), self.me],
+        )?;
+        Ok(())
     }
 
     pub fn remote_rooms(&self) -> Fallible<Vec<(String, String, u8)>> {
@@ -156,6 +250,9 @@ impl State {
             nonce,
             after,
             post,
+            protocol: Some(PROTOCOL),
+            app: Some(APP_VERSION.into()),
+            relay: Some(self.relay),
         })
     }
     pub fn sync_apply(&mut self, host: &str, req: &Request, reply: Response) -> Fallible<()> {
@@ -168,7 +265,26 @@ impl State {
         if updated != 1 {
             return Err("stale".into());
         }
+        let mut newest = None;
+        if let Response::UpdateRequired { protocol, app } = &reply {
+            tx.execute(
+                "INSERT OR REPLACE INTO compat(room,device,problem,at) VALUES(?,?,'update_required',?)",
+                params![room, host, now()],
+            )?;
+            newest = Self::saw(&tx, &self.newest, Some(app), Some(*protocol))?;
+            tx.commit()?;
+            if newest.is_some() {
+                self.newest = newest;
+            }
+            // Recorded, but nothing more can sync until this build updates.
+            return Err("update required".into());
+        }
+        tx.execute(
+            "DELETE FROM compat WHERE room=? AND device=?",
+            params![room, host],
+        )?;
         match reply {
+            Response::UpdateRequired { .. } => unreachable!("handled above"),
             Response::Pending => {}
             Response::Rejected { id } => {
                 if req.post.as_ref().is_none_or(|p| p.message.id != id) {
@@ -187,13 +303,18 @@ impl State {
                     params![state, room],
                 )?;
                 tx.execute("DELETE FROM members WHERE room=?", [room])?;
+                tx.execute("DELETE FROM rosters WHERE room=?", [room])?;
             }
             Response::Open {
                 name,
                 members,
                 events,
                 accepted,
+                protocol,
+                app,
+                roster,
             } => {
+                newest = Self::saw(&tx, &self.newest, app.as_deref(), protocol)?;
                 tx.execute(
                     "UPDATE rooms SET state='open',name=?,nonce=NULL WHERE id=?",
                     params![name, room],
@@ -210,6 +331,9 @@ impl State {
                             if m.online { now() } else { 0 }
                         ],
                     )?;
+                }
+                if let Some(roster) = roster {
+                    Self::install_roster(&tx, &self.me, room, host, &roster)?;
                 }
                 if let Some(id) = accepted {
                     if req.post.as_ref().is_none_or(|p| p.message.id != id) {
@@ -232,11 +356,14 @@ impl State {
             }
         }
         tx.commit()?;
+        if newest.is_some() {
+            self.newest = newest;
+        }
         Ok(())
     }
     // Never trust a recipient named by the sender. Recover it from the
     // signed human question and require its intended responder's signature.
-    fn recipient(tx: &Transaction<'_>, response: &Message) -> Fallible<String> {
+    fn recipient(tx: &Connection, response: &Message) -> Fallible<String> {
         let prev: String = tx.query_row(
             "SELECT packet FROM events WHERE room=? AND id=?",
             params![response.room, response.reply_to],
@@ -251,7 +378,7 @@ impl State {
         }
         Ok(parent.message.author)
     }
-    fn insert(tx: &Transaction<'_>, signed: &Signed, delivered: bool) -> Fallible<()> {
+    fn insert(tx: &Connection, signed: &Signed, delivered: bool) -> Fallible<()> {
         let m = &signed.message;
         let raw = serde_json::to_string(signed)?;
         let prior: Option<String> = tx
@@ -286,14 +413,9 @@ impl State {
         }
         Ok(())
     }
-    fn validate_post(
-        tx: &Transaction<'_>,
-        signed: &Signed,
-        room: &str,
-        peer: &str,
-    ) -> Fallible<()> {
+    fn validate_post(tx: &Connection, signed: &Signed, room: &str, peer: &str) -> Fallible<()> {
         let m = &signed.message;
-        if m.author != peer || !signed.verify(room) || m.at > now() + 300 {
+        if m.author != peer || !signed.verify(room) || m.at > now() + SKEW {
             return Err("invalid signed post".into());
         }
         if let Some(t) = &m.target {
@@ -339,6 +461,33 @@ impl State {
             || r.after > i64::MAX as u64
         {
             return Ok(Response::Declined);
+        }
+        let member = self
+            .db
+            .query_row(
+                "SELECT 1 FROM members m JOIN rooms r ON r.id=m.room WHERE m.room=? AND m.device=?
+                 AND m.state IN ('open','pending') AND r.host=? AND r.state='open'",
+                params![room, peer, self.me],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        // Builds before protocol 2 never announced one.
+        if r.protocol.unwrap_or(1) < MIN_PROTOCOL {
+            self.mark_outdated(peer, room)?;
+            return Ok(Response::UpdateRequired {
+                protocol: PROTOCOL,
+                app: APP_VERSION.into(),
+            });
+        }
+        if member {
+            self.db.execute(
+                "DELETE FROM compat WHERE room=? AND device=?",
+                params![room, peer],
+            )?;
+            if let Some(seen) = Self::saw(&self.db, &self.newest, r.app.as_deref(), r.protocol)? {
+                self.newest = Some(seen);
+            }
         }
         let tx = self.db.transaction()?;
         let meta: Option<String> = tx
@@ -401,6 +550,12 @@ impl State {
             "UPDATE members SET name=?,seen=? WHERE room=? AND device=?",
             params![r.name, now(), room, peer],
         )?;
+        if let Some(relay) = r.relay.filter(|n| usize::from(*n) < RELAYS.len()) {
+            tx.execute(
+                "INSERT OR REPLACE INTO seats VALUES(?,?,?)",
+                params![room, peer, relay],
+            )?;
+        }
         let accepted = if let Some(event) = r.post {
             if event.message.name != r.name || guest && event.message.kind != "human" {
                 return Err("identity mismatch".into());
@@ -444,11 +599,349 @@ impl State {
             }
             events
         };
+        // Browser guests cannot accept direct connections; only native
+        // members need the lease that lets them reach each other.
+        let roster = if guest {
+            None
+        } else {
+            Some(Self::host_roster(&tx, &self.key, &self.me, room)?)
+        };
         tx.commit()?;
         Ok(Response::Open {
             name,
             members,
             events,
+            accepted,
+            protocol: Some(PROTOCOL),
+            app: Some(APP_VERSION.into()),
+            roster,
+        })
+    }
+    /// The host signs the current native membership with a fresh lease. The
+    /// revision rises whenever the member set or a name changes, so a member
+    /// can tell a newer roster from a replayed older one.
+    fn host_roster(
+        tx: &Connection,
+        key: &SigningKey,
+        me: &str,
+        room: &str,
+    ) -> Fallible<SignedRoster> {
+        let relay: u8 = tx.query_row(
+            "SELECT relay FROM rooms WHERE id=? AND host=?",
+            params![room, me],
+            |r| r.get(0),
+        )?;
+        let members = {
+            let mut st = tx.prepare(
+                "SELECT m.device,m.name,COALESCE(s.relay,?) FROM members m
+                 LEFT JOIN seats s ON s.room=m.room AND s.device=m.device
+                 WHERE m.room=? AND m.state='open' AND m.guest=0 ORDER BY m.rowid",
+            )?;
+            st.query_map(params![relay, room], |r| {
+                Ok(Seat {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    relay: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let now = now();
+        let mut revision = 1;
+        if let Some(prior) = Self::roster_of(tx, room)? {
+            let p = &prior.roster;
+            if p.members == members {
+                if p.issued <= now && now - p.issued < REISSUE {
+                    return Ok(prior);
+                }
+                revision = p.revision;
+            } else {
+                revision = p.revision + 1;
+            }
+        }
+        let signed = Roster {
+            room: room.into(),
+            host: me.into(),
+            revision,
+            issued: now,
+            expires: now + LEASE,
+            members,
+        }
+        .sign(key)
+        .ok_or("cannot sign roster")?;
+        tx.execute(
+            "INSERT OR REPLACE INTO rosters VALUES(?,?)",
+            params![room, serde_json::to_string(&signed)?],
+        )?;
+        Ok(signed)
+    }
+    pub(crate) fn roster_of(db: &Connection, room: &str) -> Fallible<Option<SignedRoster>> {
+        let raw: Option<String> = db
+            .query_row("SELECT packet FROM rosters WHERE room=?", [room], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(raw.map(|raw| serde_json::from_str(&raw)).transpose()?)
+    }
+    /// Keep only the newest roster the pinned host signed. A roster at the
+    /// same revision with a different member set is a conflict and fails
+    /// closed. A newer roster without this device means it was removed.
+    pub(crate) fn install_roster(
+        tx: &Connection,
+        me: &str,
+        room: &str,
+        host: &str,
+        signed: &SignedRoster,
+    ) -> Fallible<bool> {
+        let r = &signed.roster;
+        if !signed.verify(room, host) || r.issued > now() + SKEW {
+            return Err("invalid roster".into());
+        }
+        if let Some(prior) = Self::roster_of(tx, room)? {
+            let p = &prior.roster;
+            if r.revision < p.revision {
+                return Ok(false);
+            }
+            if r.revision == p.revision {
+                if r.members != p.members {
+                    return Err("conflicting roster".into());
+                }
+                if r.issued <= p.issued {
+                    return Ok(false);
+                }
+                tx.execute(
+                    "UPDATE rosters SET packet=? WHERE room=?",
+                    params![serde_json::to_string(signed)?, room],
+                )?;
+                return Ok(true);
+            }
+        }
+        if r.seat(me).is_none() {
+            tx.execute(
+                "UPDATE rooms SET state='removed',nonce=NULL WHERE id=? AND state='open'",
+                [room],
+            )?;
+            tx.execute("DELETE FROM members WHERE room=?", [room])?;
+            tx.execute("DELETE FROM rosters WHERE room=?", [room])?;
+            return Ok(true);
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO rosters VALUES(?,?)",
+            params![room, serde_json::to_string(signed)?],
+        )?;
+        let mut st = tx.prepare("SELECT device FROM members WHERE room=? AND guest=0")?;
+        let known = st
+            .query_map([room], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for device in known.iter().filter(|d| r.seat(d).is_none()) {
+            tx.execute(
+                "DELETE FROM members WHERE room=? AND device=?",
+                params![room, device],
+            )?;
+        }
+        for seat in r.members.iter().filter(|s| !known.contains(&s.id)) {
+            tx.execute(
+                "INSERT OR IGNORE INTO members VALUES(?,?,?,0,0,'open',0)",
+                params![room, seat.id, seat.name],
+            )?;
+        }
+        Ok(true)
+    }
+    /// The live roster for a member room whose host is away, if this device
+    /// is still in it.
+    fn direct_roster(&self, room: &str) -> Fallible<Option<SignedRoster>> {
+        let away: Option<String> = self
+            .db
+            .query_row(
+                "SELECT host FROM rooms WHERE id=? AND host!=? AND state='open' AND seen<?",
+                params![room, self.me, now().saturating_sub(AWAY)],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if away.is_none() {
+            return Ok(None);
+        }
+        Ok(Self::roster_of(&self.db, room)?
+            .filter(|r| r.roster.live(now()) && r.roster.seat(&self.me).is_some()))
+    }
+    /// Members to push to directly: other native members of rooms whose host
+    /// has not answered recently, while this device holds a live lease.
+    pub fn peer_plan(&self) -> Fallible<Vec<(String, String, u8)>> {
+        let mut st = self.db.prepare(
+            "SELECT r.id FROM rooms r JOIN rosters p ON p.room=r.id
+             WHERE r.host!=? AND r.state='open' ORDER BY r.rowid",
+        )?;
+        let rooms = st
+            .query_map([&self.me], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut plan = Vec::new();
+        for room in rooms {
+            if let Some(signed) = self.direct_roster(&room)? {
+                let r = &signed.roster;
+                for seat in &r.members {
+                    if seat.id != self.me && seat.id != r.host {
+                        plan.push((room.clone(), seat.id.clone(), seat.relay));
+                    }
+                }
+            }
+        }
+        Ok(plan)
+    }
+    /// The next own message this peer has not acknowledged. A private ask
+    /// status is only ever offered to the person who asked.
+    pub fn peer_request(&self, room: &str, peer: &str) -> Fallible<PeerRequest> {
+        let roster = self.direct_roster(room)?.ok_or("no live roster")?;
+        let mut st = self.db.prepare(
+            "SELECT packet FROM events e WHERE room=? AND author=? AND delivered=0
+             AND NOT EXISTS(SELECT 1 FROM peer_acks a WHERE a.room=e.room AND a.id=e.id AND a.peer=?)
+             ORDER BY seq LIMIT 32",
+        )?;
+        let rows = st
+            .query_map(params![room, self.me, peer], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut post = None;
+        for raw in rows {
+            let signed: Signed = serde_json::from_str(&raw)?;
+            if signed.message.kind == "ask_status"
+                && Self::recipient(&self.db, &signed.message)? != peer
+            {
+                continue;
+            }
+            post = Some(signed);
+            break;
+        }
+        Ok(PeerRequest {
+            room: room.into(),
+            roster,
+            post,
+        })
+    }
+    pub fn peer_apply(
+        &mut self,
+        peer: &str,
+        req: &PeerRequest,
+        reply: PeerResponse,
+    ) -> Fallible<()> {
+        let room = &req.room;
+        let host: String = self.db.query_row(
+            "SELECT host FROM rooms WHERE id=? AND state='open'",
+            [room],
+            |r| r.get(0),
+        )?;
+        let posted = req.post.as_ref().map(|p| p.message.id.as_str());
+        let tx = self.db.transaction()?;
+        match reply {
+            PeerResponse::Open { roster, accepted } => {
+                Self::install_roster(&tx, &self.me, room, &host, &roster)?;
+                if let Some(id) = accepted {
+                    if posted != Some(id.as_str()) {
+                        return Err("unexpected peer receipt".into());
+                    }
+                    tx.execute(
+                        "INSERT OR IGNORE INTO peer_acks VALUES(?,?,?,1)",
+                        params![room, id, peer],
+                    )?;
+                }
+                tx.execute(
+                    "UPDATE members SET seen=? WHERE room=? AND device=?",
+                    params![now(), room, peer],
+                )?;
+            }
+            PeerResponse::Rejected { id } => {
+                if posted != Some(id.as_str()) {
+                    return Err("unexpected peer refusal".into());
+                }
+                // The host may still accept it; this peer will not be asked again.
+                tx.execute(
+                    "INSERT OR IGNORE INTO peer_acks VALUES(?,?,?,0)",
+                    params![room, id, peer],
+                )?;
+            }
+            PeerResponse::Closed { roster } => {
+                if let Some(roster) = roster {
+                    Self::install_roster(&tx, &self.me, room, &host, &roster)?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    /// Accept a member's own message while the host is away. The connected
+    /// endpoint must be the author, and both sides must be in this device's
+    /// newest live roster. Acknowledge only committed rows.
+    pub fn peer_accept(&mut self, peer: &str, req: PeerRequest) -> Fallible<PeerResponse> {
+        let room = &req.room;
+        let closed = PeerResponse::Closed { roster: None };
+        if !valid_id(room, 32) || peer == self.me || key(peer).is_none() {
+            return Ok(closed);
+        }
+        let host: Option<String> = self
+            .db
+            .query_row(
+                "SELECT host FROM rooms WHERE id=? AND host!=? AND state='open'",
+                params![room, self.me],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(host) = host else {
+            return Ok(closed);
+        };
+        let mut tx = self.db.transaction()?;
+        // Anyone can relay a roster, but only the pinned host can sign one.
+        if req.roster.verify(room, &host) {
+            Self::install_roster(&tx, &self.me, room, &host, &req.roster)?;
+        }
+        let mine = Self::roster_of(&tx, room)?;
+        let Some(mine) = mine else {
+            tx.commit()?;
+            return Ok(closed);
+        };
+        let r = &mine.roster;
+        if r.seat(&self.me).is_none() || r.seat(peer).is_none() || peer == host {
+            // Do not disclose current membership to someone outside it.
+            tx.commit()?;
+            return Ok(closed);
+        }
+        if !r.live(now()) {
+            tx.commit()?;
+            return Ok(PeerResponse::Closed { roster: Some(mine) });
+        }
+        let mut accepted = None;
+        if let Some(post) = req.post {
+            let id = post.message.id.clone();
+            let sp = tx.savepoint()?;
+            let ok = (|| -> Fallible<()> {
+                let m = &post.message;
+                Self::validate_post(&sp, &post, room, peer)?;
+                if m.kind == "ask_status" && Self::recipient(&sp, m)? != self.me {
+                    return Err("receipt addressed to someone else".into());
+                }
+                if m.reply_to.is_some()
+                    && sp.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM events WHERE room=? AND reply_to=? AND id!=?)",
+                        params![room, m.reply_to, m.id],
+                        |row| row.get::<_, bool>(0),
+                    )?
+                {
+                    return Err("reply already answered".into());
+                }
+                Self::insert(&sp, &post, true)
+            })();
+            if ok.is_err() {
+                drop(sp);
+                tx.commit()?;
+                return Ok(PeerResponse::Rejected { id });
+            }
+            sp.commit()?;
+            accepted = Some(id);
+        }
+        tx.execute(
+            "UPDATE members SET seen=? WHERE room=? AND device=?",
+            params![now(), room, peer],
+        )?;
+        tx.commit()?;
+        Ok(PeerResponse::Open {
+            roster: mine,
             accepted,
         })
     }
@@ -459,26 +952,50 @@ impl State {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
         let owner = host == self.me;
-        if !owner && matches!(state.as_str(), "open" | "pending") && now().saturating_sub(seen) > 20
+        if !owner
+            && matches!(state.as_str(), "open" | "pending")
+            && now().saturating_sub(seen) > AWAY
         {
             state = "offline".to_string();
         }
+        let mut problems = std::collections::BTreeMap::new();
+        let mut st = self
+            .db
+            .prepare("SELECT device,problem FROM compat WHERE room=?")?;
+        for row in st.query_map([room], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })? {
+            let (device, problem) = row?;
+            problems.insert(device, problem);
+        }
+        let row = |m: &Member| -> Fallible<Value> {
+            let mut row = serde_json::to_value(m)?;
+            if owner && problems.get(&m.id).is_some_and(|p| p == "outdated") {
+                row["outdated"] = json!(true);
+            }
+            Ok(row)
+        };
+        // Host away, but a live signed roster still lets members reach each other.
+        let direct = state == "offline" && self.direct_roster(room)?.is_some();
         let mut members = Vec::new();
         for m in Self::roster(&self.db, room, &self.me, "open")? {
-            let mut row = serde_json::to_value(&m)?;
+            let mut row = row(&m)?;
             row["mine"] = json!(m.id == self.me);
             members.push(row);
         }
-        let pending = if owner {
-            Self::roster(&self.db, room, &self.me, "pending")?
-        } else {
-            Vec::new()
-        };
+        let mut pending = Vec::new();
+        if owner {
+            for m in Self::roster(&self.db, room, &self.me, "pending")? {
+                pending.push(row(&m)?);
+            }
+        }
         let (unread, mentions, first_unread) = self.unread(room)?;
-        Ok(
-            json!({"id":room,"name":name,"owner":owner,"state":state,"mine":self.me,"members":members,"pending":pending,
-                "unread":unread,"mentions":mentions,"first_unread":first_unread}),
-        )
+        let mut summary = json!({"id":room,"name":name,"owner":owner,"state":state,"direct":direct,"mine":self.me,"members":members,"pending":pending,
+            "unread":unread,"mentions":mentions,"first_unread":first_unread});
+        if let Some(problem) = problems.get(&host).filter(|_| !owner) {
+            summary["compat"] = json!(problem);
+        }
+        Ok(summary)
     }
     /// Messages from others after this device's private read cursor. Own
     /// messages, request receipts and other members' private receipts never count.
@@ -588,13 +1105,19 @@ impl State {
                     host: self.me.clone(),
                     nonce,
                     relay,
+                    protocol: Some(PROTOCOL),
                 }
                 .link();
                 Ok(json!({"room":id,"id":id,"link":link}))
             }
             "join" => {
-                let invite =
-                    Invite::parse(req["link"].as_str().unwrap_or("")).ok_or("invalid invite")?;
+                let invite = Invite::check(req["link"].as_str().unwrap_or("")).map_err(|e| {
+                    if e == InviteError::NeedsUpdate {
+                        NEEDS_UPDATE
+                    } else {
+                        "invalid invite"
+                    }
+                })?;
                 if invite.host == self.me {
                     return Err("self join".into());
                 }

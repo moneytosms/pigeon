@@ -43,6 +43,7 @@ type Panel =
   | "Requests";
 type WorkspaceState = {
   name: string;
+  release?: string;
   rooms: Room[];
   rows: Message[];
   inbox: Inbox[];
@@ -76,7 +77,18 @@ function Sheet({
   );
 }
 
-function note(state: Room["state"]) {
+/** Only a plain release tag from the daemon is ever shown. */
+function releaseTag(tag: unknown) {
+  return typeof tag === "string" && /^v\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(tag)
+    ? tag
+    : undefined;
+}
+
+function note({ state, compat, direct }: Pick<Room, "state" | "compat" | "direct">) {
+  if (compat === "host_outdated")
+    return "The host’s Pigeon is out of date. Messages will sync once they update.";
+  if (compat === "update_required")
+    return "This room needs a newer Pigeon. Update Pigeon to keep syncing.";
   switch (state) {
     case "pending":
       return "Waiting for the host to approve you. Keep this window open.";
@@ -85,7 +97,9 @@ function note(state: Room["state"]) {
     case "removed":
       return "You’re no longer a member of this room.";
     case "offline":
-      return "Host offline. Pigeon will retry when they reconnect.";
+      return direct
+        ? "Host offline. Messages go straight to teammates who are online."
+        : "Host offline. Pigeon will retry when they reconnect.";
     default:
       return "";
   }
@@ -109,7 +123,10 @@ export function Workspace({ api }: { api: API }) {
       timer = 0;
     async function read() {
       try {
-        const status = await api<{ name: string }>({ op: "status" });
+        const status = await api<{
+          name: string;
+          release?: { latest?: string };
+        }>({ op: "status" });
         const current = status.name;
         if (!live) return;
         const rooms = current ? await api<Room[]>({ op: "rooms" }) : [];
@@ -130,7 +147,14 @@ export function Workspace({ api }: { api: API }) {
           current ? api<Inbox[]>({ op: "ask_inbox" }) : [],
         ]);
         if (!live) return;
-        set({ name: current, rooms, room: active.id, rows, inbox });
+        set({
+          name: current,
+          release: releaseTag(status.release?.latest),
+          rooms,
+          room: active.id,
+          rows,
+          inbox,
+        });
         connectionLost(false);
       } catch {
         if (live) connectionLost(true);
@@ -176,8 +200,12 @@ export function Workspace({ api }: { api: API }) {
     try {
       await action();
       refresh();
-    } catch {
-      warn(reason);
+    } catch (e) {
+      warn(
+        (e instanceof Error ? e.message : e) === "invite_needs_update"
+          ? "This invite needs a newer Pigeon. Update Pigeon, then join again."
+          : reason,
+      );
     } finally {
       pending(false);
     }
@@ -339,6 +367,12 @@ export function Workspace({ api }: { api: API }) {
         <Link />
         Join a room
       </button>
+      {data.release && (
+        <p className="update-hint" role="status">
+          Pigeon {data.release} is available. Run <code>pigeon update</code>{" "}
+          in a terminal.
+        </p>
+      )}
       <button className="identity" onClick={() => show("Your profile")}>
         <span className="badge">{initials(data.name)}</span>
         <strong>{data.name}</strong>
@@ -360,6 +394,7 @@ export function Workspace({ api }: { api: API }) {
                 : [
                     m.guest && "Browser guest",
                     m.online === false ? "Offline" : "Online",
+                    m.outdated && "Pigeon out of date",
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -461,9 +496,9 @@ export function Workspace({ api }: { api: API }) {
         ) : (
           <>
             {local && controls}
-            {note(room.state) && (
+            {note(room) && (
               <p className="state" role="status">
-                {note(room.state)}
+                {note(room)}
               </p>
             )}
             {room.owner && room.pending.length > 0 && (

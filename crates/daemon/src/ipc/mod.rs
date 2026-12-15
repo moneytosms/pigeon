@@ -49,8 +49,10 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
     }
     let mut trusted = req.clone();
     trusted["local_name"] = json!(&*name);
-    pigeon_rooms::request(home, &trusted).map_err(|_| {
+    pigeon_rooms::request(home, &trusted).map_err(|e| {
         match req["op"].as_str() {
+            Some("join") if e == pigeon_rooms::INVITE_NEEDS_UPDATE => "invite_needs_update",
+            _ if e == pigeon_rooms::DEVICE_KEY_ERROR => pigeon_rooms::DEVICE_KEY_ERROR,
             Some("join") => "invalid_invite",
             Some("send") => "send_refused",
             _ => "room_unavailable",
@@ -84,7 +86,20 @@ impl Server {
         self.db.lock().map_err(|_| "storage".into())
     }
     fn status(&self) -> Out<Value> {
-        Ok(json!({"pid":std::process::id(),"name":self.store()?.owner_name().map_err(storage)?}))
+        let mut status = json!({
+            "pid":std::process::id(),
+            "name":self.store()?.owner_name().map_err(storage)?,
+            "app":pigeon_room_wire::APP_VERSION,
+            "protocol":pigeon_room_wire::PROTOCOL,
+        });
+        if let Some(update) = pigeon_rooms::update_hint(&self.home) {
+            status["update"] = update;
+        }
+        // Present only when a newer release is published. See update.rs.
+        if let Some(release) = crate::update::status() {
+            status["release"] = release;
+        }
+        Ok(status)
     }
     fn dispatch(&self, req: &Value) -> Out<Value> {
         if self.stop.load(Ordering::SeqCst) {
@@ -205,7 +220,7 @@ impl Server {
         let mut heartbeat = Instant::now();
         while !self.stop.load(Ordering::SeqCst) {
             let membership = rooms(&self.home, &json!({"op":"members","room":id}))?;
-            let summary = json!({"event":"status","room":id,"state":membership["state"],"members":membership["members"],"pending":membership["pending"]});
+            let summary = json!({"event":"status","room":id,"state":membership["state"],"direct":membership["direct"],"members":membership["members"],"pending":membership["pending"]});
             let current = rooms(&self.home, &req)?;
             let rows = current.as_array().ok_or("room_unavailable")?;
             if summary != state || heartbeat.elapsed() >= Duration::from_secs(10) {
@@ -365,8 +380,14 @@ pub fn serve() -> Out<()> {
     });
     let listener = bind(&home)?;
     let _cleanup = Cleanup(home.join("daemon.sock"));
-    rooms(&home, &json!({"op":"rooms"}))?;
+    // A locked OS secret store keeps rooms closed but the daemon up. Each
+    // later room request retries, so unlocking the store brings rooms back.
+    match rooms(&home, &json!({"op":"rooms"})) {
+        Err(e) if e == pigeon_rooms::DEVICE_KEY_ERROR => (),
+        other => drop(other?),
+    }
     crate::asks::start(home.clone());
+    crate::update::start(home.clone());
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((socket, _)) => {
