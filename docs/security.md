@@ -34,6 +34,10 @@ Linux x86-64 is the local validation target. Unix permission checks are not macO
 5. **Keep providers off by default.** Before enabling any adapter, verify OS containment and auth compatibility separately per platform/version. Require scoped, race-safe read access, no inherited project hooks or unrestricted tools, independent outbound review, cancellation and no changes to active workers. Test only with synthetic data in CI. Missing proof must leave chat human-only.
 6. **Audit distribution separately.** Review root, native, frontend and experiment lockfiles independently for advisories, licenses and required notices, including bundled native libraries. A Linux Cargo metadata check covers declared licenses only, not all targets, bundled code or redistribution rights. Confirm the repository license with its owner before publishing. Require platform tests and independent security review before privacy claims.
 
+## Update check
+
+A copy installed from a published release asks GitHub's release page for the newest tag at most once a day, from the daemon, and caches the answer in `~/.pigeon/update.json`. The request carries no room data, key or account. Development builds and `--from-dir` installs never make it, and `PIGEON_UPDATE_CHECK=0` turns it off. `pigeon update` runs the installer that shipped inside the running binary, which checks each package's SHA-256 before it replaces anything.
+
 ## Repeatable local checks
 
 From the root with locked dependencies installed:

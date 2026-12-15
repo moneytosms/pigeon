@@ -51,7 +51,7 @@ Every request includes `op`. A question mark after a field below marks it option
 
 | Operation | Fields | Reply data |
 |---|---|---|
-| `status` | none | `{pid,name}`. Empty name means setup is needed for shared rooms. |
+| `status` | none | `{pid,name}`. Empty name means setup is needed for shared rooms. `release: {current,latest}` appears only when a release install knows of a newer published tag. |
 | `profile` | `name?` | Read or set the display name; returns status. |
 | `stop` | none | `{stopping:true}`. The Rust client waits for socket retirement. |
 | `send` | `room?,text,target?` | Stored message. Only shared rooms allow a target member ID. |

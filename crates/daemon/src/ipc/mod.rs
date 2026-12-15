@@ -84,7 +84,13 @@ impl Server {
         self.db.lock().map_err(|_| "storage".into())
     }
     fn status(&self) -> Out<Value> {
-        Ok(json!({"pid":std::process::id(),"name":self.store()?.owner_name().map_err(storage)?}))
+        let mut status =
+            json!({"pid":std::process::id(),"name":self.store()?.owner_name().map_err(storage)?});
+        // Present only when a newer release is published. See update.rs.
+        if let Some(release) = crate::update::status() {
+            status["release"] = release;
+        }
+        Ok(status)
     }
     fn dispatch(&self, req: &Value) -> Out<Value> {
         if self.stop.load(Ordering::SeqCst) {
@@ -364,6 +370,7 @@ pub fn serve() -> Out<()> {
     let _cleanup = Cleanup(home.join("daemon.sock"));
     rooms(&home, &json!({"op":"rooms"}))?;
     crate::asks::start(home.clone());
+    crate::update::start(home.clone());
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((socket, _)) => {

@@ -243,13 +243,22 @@ def apply(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launch", action="store_true", help="open the desktop app or terminal after installation")
-    parser.add_argument("mode", choices=("lean", "desktop", "upgrade", "uninstall"))
+    parser.add_argument("mode", choices=("lean", "desktop", "upgrade", "uninstall", "check"),
+                        help="check prints the newest published release tag and changes nothing")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--version", help="release tag, for example v1.0.0")
     group.add_argument("--from-dir", type=Path, help="directory containing the CI zip and checksum")
     args = parser.parse_args()
-    if args.mode == "uninstall" and args.launch:
-        parser.error("cannot launch while uninstalling")
+    if args.mode in ("uninstall", "check") and args.launch:
+        parser.error(f"cannot launch while running {args.mode}")
+    if args.mode == "check":
+        if args.version or args.from_dir:
+            parser.error("check takes no --version or --from-dir")
+        try:
+            print(latest_tag())
+        except (OSError, ValueError) as err:
+            sys.exit(f"Pigeon update check failed: {err}")
+        return
     if args.version and not TAG.fullmatch(args.version):
         parser.error("invalid version")
     previous = os.umask(0o077)

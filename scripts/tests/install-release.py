@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 from types import SimpleNamespace
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -97,4 +97,30 @@ with tempfile.TemporaryDirectory() as tmp:
                  "download/v0.9.0/")
     assert all(url != f"{BASE}/latest" for _, url in seen), seen
 
-print("Verified release resolution, up-to-date upgrade and tag pinning.")
+# `check` prints the newest tag, touches nothing and takes no other options.
+def run_main(*argv):
+    old = sys.argv
+    sys.argv = ["install.py", *argv]
+    out = io.StringIO()
+    try:
+        with redirect_stdout(out):
+            install.main()
+    except SystemExit as stop:
+        return out.getvalue(), stop.code
+    finally:
+        sys.argv = old
+    return out.getvalue(), 0
+
+
+seen = serve(f"{BASE}/tag/v0.9.4")
+assert run_main("check") == ("v0.9.4\n", 0)
+assert seen == [("HEAD", f"{BASE}/latest")], seen
+serve(f"{BASE}")
+out, code = run_main("check")
+assert out == "" and "no published release" in str(code), code
+for extra in (["--version", "v0.9.0"], ["--from-dir", "/tmp"], ["--launch"]):
+    with redirect_stderr(io.StringIO()):
+        _, code = run_main("check", *extra)
+    assert code == 2, extra
+
+print("Verified release resolution, up-to-date upgrade, tag pinning and check.")
