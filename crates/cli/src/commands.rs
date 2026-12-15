@@ -49,6 +49,7 @@ const HELP: &str = r#"pigeon [--json] COMMAND
                                      conventions|owners; no TEXT clears it
   pin | unpin --room ID [--channel CH] MESSAGE_ID   Host only
   pins --room ID [--channel CH]      Pinned messages, oldest pin first
+  channel mute|unmute --room ID CH   Your pigeon stops answering in CH (local only)
   bind --room ID --provider ID --project PATH
   settings --room ID                 Show binding, trust and pause state
   inbox | log [--room ID]            Private requests or sent log
@@ -157,6 +158,13 @@ fn print_item(out: &mut impl Write, item: &Value) -> io::Result<()> {
         Ok(())
     } else if item["position"].is_u64() && item["general"].is_boolean() {
         writeln!(out, "{}", channel(item))
+    } else if let (Some(muted), Some(name)) = (item["muted"].as_bool(), item["name"].as_str()) {
+        let state = if muted {
+            "muted: your pigeon won't answer here"
+        } else {
+            "unmuted"
+        };
+        writeln!(out, "#{} {state}", clean(name))
     } else {
         writeln!(out, "{}", clean(&item.to_string()))?;
         // A room summary also says in words when versions stand in the way.
@@ -217,12 +225,14 @@ fn channel(c: &Value) -> String {
     } else {
         ""
     };
+    let muted = if c["muted"] == true { " (muted)" } else { "" };
     let mut line = format!(
-        "{}. #{}{}{}  {}",
+        "{}. #{}{}{}{}  {}",
         c["position"],
         clean(c["name"].as_str().unwrap_or("?")),
         category,
         archived,
+        muted,
         clean(c["id"].as_str().unwrap_or(""))
     );
     if let Some(topic) = c["topic"].as_str() {
@@ -368,6 +378,9 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
                 .ok_or("expected position 1 to 32")?;
             json!({"op":"channel_move","channel":ch,"position":position})
         }
+        ["channel", m @ ("mute" | "unmute"), ch] => {
+            json!({"op":format!("channel_{m}"),"channel":ch})
+        }
         ["channel", "category", ch] => json!({"op":"channel_move","channel":ch,"category":""}),
         ["channel", "topic", ch] => json!({"op":"channel_topic","channel":ch,"topic":""}),
         ["channel", "topic", ch, topic] => {
@@ -433,6 +446,7 @@ fn parse(args: &[String]) -> Result<Action, &'static str> {
         "send" => (&[], &["room", "target", "reply_to", "channel"]),
         "tail" => (&[], &["room", "limit", "channel"]),
         "search" => (&[], &["room", "limit"]),
+        "channel_mute" | "channel_unmute" => (&["room"], &[]),
         "channels" | "channel_rename" | "channel_archive" | "channel_move" | "channel_topic" => {
             (&["room"], &[])
         }
@@ -848,6 +862,23 @@ mod tests {
                 false
             ))
         );
+        assert_eq!(
+            req(&["channel", "mute", "--room", "a", "#web"]),
+            Ok(Action::Request(
+                json!({"op":"channel_mute","room":"a","channel":"#web"}),
+                false
+            ))
+        );
+        assert_eq!(
+            req(&["channel", "unmute", "--room", "a", "web"]),
+            Ok(Action::Request(
+                json!({"op":"channel_unmute","room":"a","channel":"web"}),
+                false
+            ))
+        );
+        assert!(req(&["channel", "mute", "web"]).is_err());
+        assert!(req(&["channel", "mute", "--room", "a"]).is_err());
+        assert!(req(&["channel", "mute", "--room", "a", "web", "extra"]).is_err());
         assert!(req(&["channel", "move", "--room", "a", "web", "0"]).is_err());
         assert!(req(&["channel", "create", "web"]).is_err());
         assert!(
@@ -1058,6 +1089,26 @@ mod tests {
         assert!(req(&["pause", "--room", "abc"]).is_err());
         assert!(req(&["pause", "--limit", "5", "on"]).is_err());
         assert!(req(&["clear", "--room", "abc", "--name", "x"]).is_err());
+    }
+    #[test]
+    fn render_muted_channels() {
+        let render = |v: Value| {
+            let mut out = Vec::new();
+            print_item(&mut out, &v).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let list = json!({"room":"r","channels":[
+            {"id":"g","name":"general","category":null,"archived":false,"general":true,"position":1,"muted":false},
+            {"id":"w","name":"web","category":"Build","archived":false,"general":false,"position":2,"muted":true}]});
+        assert_eq!(render(list), "1. #general  g\n2. #web [Build] (muted)  w\n");
+        assert_eq!(
+            render(json!({"room":"r","channel":"w","name":"web","muted":true})),
+            "#web muted: your pigeon won't answer here\n"
+        );
+        assert_eq!(
+            render(json!({"room":"r","channel":"w","name":"w\u{1b}eb","muted":false})),
+            "#w\u{fffd}eb unmuted\n"
+        );
     }
     #[test]
     fn render_inert() {

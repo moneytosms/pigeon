@@ -1474,6 +1474,49 @@ fn old_databases_migrate_to_many_replies() {
     assert_eq!(tail(&mut h, &room).as_array().unwrap().len(), 4);
 }
 
+/// The owner's pigeon decides per channel (local mute) from this field.
+#[test]
+fn targeted_questions_carry_their_channel() {
+    let (mut host, mut guest) = (peer("Host"), peer("Guest"));
+    let room = local(&mut host, json!({"op":"invite"}))["room"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let web = local(
+        &mut host,
+        json!({"op":"channel_create","room":room,"name":"web"}),
+    );
+    invite(&mut host, &mut guest, &room);
+    exchange(&mut host, &mut guest, &room);
+    let general = local(
+        &mut guest,
+        json!({"op":"send","room":room,"text":"General?","target":host.me}),
+    );
+    let scoped = local(
+        &mut guest,
+        json!({"op":"send","room":room,"channel":"web","text":"Web?","target":host.me}),
+    );
+    exchange(&mut host, &mut guest, &room);
+    exchange(&mut host, &mut guest, &room);
+    let rows = local(
+        &mut host,
+        json!({"op":"targeted_asks","room":room,"from":general["at"],"through":scoped["at"]}),
+    );
+    let channels = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["id"].clone(), r["channel"].clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        channels,
+        [
+            (general["id"].clone(), json!(room)),
+            (scoped["id"].clone(), web["id"].clone())
+        ]
+    );
+}
+
 fn refused(s: &mut State, v: Value) -> String {
     let err = s.local(&v, 0).unwrap_err();
     err.downcast_ref::<crate::db::Refused>()

@@ -255,6 +255,11 @@ impl Server {
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
             "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
             | "ask_settings" | "ask_clear" => crate::asks::owner_request(&self.home, req),
+            // Mute is local pigeon state; only the channel list is read from the room.
+            "channel_mute" | "channel_unmute" => {
+                crate::asks::channel_mute(&self.home, req, |list| rooms(&self.home, list))
+            }
+            "channels" => crate::asks::with_mutes(&self.home, rooms(&self.home, req)?),
             "send" if req.get("reply_to").is_some() => {
                 let sent = rooms(&self.home, req)?;
                 // Answering a teammate's question yourself stops your pigeon.
@@ -267,8 +272,8 @@ impl Server {
             }
             "invite" | "join" | "rooms" | "members" | "remove" | "approve" | "decline" | "send"
             | "tail" | "read" | "room_rename" | "room_extend" | "room_end" | "room_leave"
-            | "channels" | "channel_create" | "channel_rename" | "channel_archive"
-            | "channel_move" | "channel_topic" | "pin" | "unpin" | "pins" => rooms(&self.home, req),
+            | "channel_create" | "channel_rename" | "channel_archive" | "channel_move"
+            | "channel_topic" | "pin" | "unpin" | "pins" => rooms(&self.home, req),
             _ => Err("unsupported".into()),
         }
     }
