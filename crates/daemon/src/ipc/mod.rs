@@ -49,8 +49,9 @@ pub(crate) fn rooms(home: &Path, req: &Value) -> Out<Value> {
     }
     let mut trusted = req.clone();
     trusted["local_name"] = json!(&*name);
-    pigeon_rooms::request(home, &trusted).map_err(|_| {
+    pigeon_rooms::request(home, &trusted).map_err(|e| {
         match req["op"].as_str() {
+            _ if e == pigeon_rooms::DEVICE_KEY_ERROR => pigeon_rooms::DEVICE_KEY_ERROR,
             Some("join") => "invalid_invite",
             Some("send") => "send_refused",
             _ => "room_unavailable",
@@ -362,7 +363,12 @@ pub fn serve() -> Out<()> {
     });
     let listener = bind(&home)?;
     let _cleanup = Cleanup(home.join("daemon.sock"));
-    rooms(&home, &json!({"op":"rooms"}))?;
+    // A locked OS secret store keeps rooms closed but the daemon up. Each
+    // later room request retries, so unlocking the store brings rooms back.
+    match rooms(&home, &json!({"op":"rooms"})) {
+        Err(e) if e == pigeon_rooms::DEVICE_KEY_ERROR => (),
+        other => drop(other?),
+    }
     crate::asks::start(home.clone());
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {

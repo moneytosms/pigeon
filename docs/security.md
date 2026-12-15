@@ -22,6 +22,7 @@ Linux x86-64 is the local validation target. Unix permission checks are not macO
 
 - Use a new private directory under a trusted parent. The Unix store checks ownership, group/other permissions, file type and hard-link count and requests SQLite no-follow. These checks do not defend against an attacker controlling a parent directory or the same OS account. Do not put state in a checkout, synced directory or shared temporary path.
 - Demo cleanup on normal exit is not crash recovery. Persistent history remains on disk after closing. The local session runs maintenance while active and on reopening; expiry cannot remove files while Pigeon is stopped. Backups, terminal scrollback, journals and prior copies may survive. Use OS disk encryption.
+- The room signing seed stays in the private database unless `PIGEON_KEYCHAIN=1` moves it to the OS secret store; see [device key storage](identity.md). Once moved, a locked or missing store stops rooms instead of making a new identity.
 - Each local session gets fresh signing material. Seed buffers and invitation wrappers use zeroizing storage, not a guarantee against copies, swap, crash dumps or clipboard history. Never log encoded invitations or message bodies. A room ID is a selector, not authentication.
 - Treat chat, mentions, display names and model text as data. Do not convert visible text into trusted member IDs, execute pasted strings, fetch embedded URLs or expose native commands to the demo. A CSP is defense in depth, not IPC authorization.
 

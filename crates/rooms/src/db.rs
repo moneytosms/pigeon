@@ -26,9 +26,19 @@ pub struct State {
     pub me: String,
     pub key: SigningKey,
     pub name: String,
+    /// Where the device seed lives, for logs.
+    pub key_store: &'static str,
 }
 impl State {
-    pub fn open(home: &Path, name: &str) -> Fallible<Self> {
+    /// Open `home/teams.sqlite`. `adopt` moves the device seed into the OS
+    /// secret store from `open_store` when one works; an existing keychain
+    /// reference is honoured either way.
+    pub fn open(
+        home: &Path,
+        name: &str,
+        adopt: bool,
+        open_store: crate::keys::OpenStore,
+    ) -> Fallible<Self> {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
         let meta = home.symlink_metadata()?;
         if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 || home.canonicalize()? != home
@@ -55,10 +65,23 @@ impl State {
             path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )?;
-        Self::initialize(db, name)
+        Self::load(db, name, adopt, open_store)
     }
 
+    /// Database-only state, for tests and in-memory peers.
+    #[cfg(test)]
     pub fn initialize(db: Connection, name: &str) -> Fallible<Self> {
+        Self::load(db, name, false, &|| {
+            Err(pigeon_keychain::Error::Unavailable("tests".into()))
+        })
+    }
+
+    fn load(
+        db: Connection,
+        name: &str,
+        adopt: bool,
+        open_store: crate::keys::OpenStore,
+    ) -> Fallible<Self> {
         db.execute_batch("
         PRAGMA trusted_schema=OFF;
         PRAGMA secure_delete=ON;
@@ -76,18 +99,9 @@ impl State {
             AND json_extract(packet,'$.message.kind')='human'
             AND json_extract(packet,'$.message.target') IS NOT NULL;
         ")?;
-        let mut seed = zeroize::Zeroizing::new([0u8; 32]);
-        if let Some(bytes) = db
-            .query_row("SELECT seed FROM identity WHERE id=1", [], |r| {
-                r.get::<_, [u8; 32]>(0)
-            })
-            .optional()?
-        {
-            *seed = bytes;
-        } else {
-            *seed = random()?;
-            db.execute("INSERT INTO identity VALUES(1,?)", [&seed[..]])?;
-        }
+        db.execute_batch(crate::keys::SCHEMA)?;
+        let loaded = crate::keys::load(&db, adopt, open_store)?;
+        let seed = loaded.seed;
         let key = SigningKey::from_bytes(&seed);
         let me = hex(&key.verifying_key().to_bytes());
         Ok(Self {
@@ -95,6 +109,7 @@ impl State {
             me,
             key,
             name: name.to_owned(),
+            key_store: loaded.store,
         })
     }
 
