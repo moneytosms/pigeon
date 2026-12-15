@@ -1,5 +1,6 @@
 //! Direct member delivery while the host is away (issue #24).
 use super::*;
+use crate::db::now;
 use rusqlite::{Connection, params};
 
 fn device(name: &str) -> State {
@@ -349,4 +350,63 @@ fn guests_get_no_roster_and_conflicting_rosters_fail_closed() {
     current.members[1].name = "Someone else".into();
     let conflicting = current.sign(&h.key).unwrap();
     assert!(State::install_roster(&a.db, &a.me, &room, &h.me, &conflicting).is_err());
+}
+
+#[test]
+fn roster_lease_stops_at_the_room_end() {
+    let (mut h, mut a) = (device("Meera"), device("Ada"));
+    let room = room(&mut h, &mut [&mut a]);
+    assert_eq!(
+        roster(&a, &room).roster.expires,
+        roster(&a, &room).roster.issued + LEASE
+    );
+
+    // The room now ends in ten minutes: the next roster stops there, and the
+    // host does not keep handing out the cached hour-long one.
+    let ends = now() + 600;
+    h.db.execute("UPDATE rooms SET ends=? WHERE id=?", params![ends, room])
+        .unwrap();
+    exchange(&mut h, &mut a, &room);
+    assert_eq!(roster(&h, &room).roster.expires, ends);
+    assert_eq!(roster(&a, &room).roster.expires, ends);
+
+    // Once the end has passed the host signs nothing new, and the room is
+    // reported as ended.
+    h.db.execute(
+        "UPDATE rooms SET ends=? WHERE id=?",
+        params![now() - 1, room],
+    )
+    .unwrap();
+    assert_eq!(
+        State::host_roster(&h.db, &h.key, &h.me, &room).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn no_direct_delivery_after_the_room_end() {
+    let (mut h, mut a, mut b) = (device("Meera"), device("Ada"), device("Ivy"));
+    let room = room(&mut h, &mut [&mut a, &mut b]);
+    host_away(&a, &room);
+    host_away(&b, &room);
+    local(&mut a, json!({"op":"send","room":room,"text":"Last call"}));
+    let req = a.peer_request(&room, &b.me).unwrap();
+
+    // Both still hold a live hour-long roster, but by their own clocks the
+    // room has ended and only the purge grace keeps it around.
+    for s in [&a, &b] {
+        s.db.execute(
+            "UPDATE rooms SET ends=? WHERE id=?",
+            params![now() - 1, room],
+        )
+        .unwrap();
+        assert!(roster(s, &room).roster.live(now()));
+    }
+    assert!(a.peer_plan().unwrap().is_empty());
+    assert!(a.peer_request(&room, &b.me).is_err());
+    assert!(matches!(
+        b.peer_accept(&a.me, req).unwrap(),
+        PeerResponse::Closed { roster: None }
+    ));
+    assert_eq!(count(&mut b, &room, "Last call"), 0);
 }
