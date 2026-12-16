@@ -74,7 +74,8 @@ import {
 
 const SILENT: NotifySettings = { enabled: false, preview: false, muted: [] };
 
-type PageName = "room" | "agents" | "board" | "requests" | "usage" | "settings" | "help";
+type PageName =
+  "room" | "agents" | "board" | "requests" | "usage" | "settings" | "help";
 type Panel =
   | "New room"
   | "Join a room"
@@ -86,8 +87,7 @@ type Panel =
   | "Room settings"
   | "Channels"
   | "Pinned messages"
-  | "Channel topic"
-  ;
+  | "Channel topic";
 type WorkspaceState = {
   name: string;
   release?: string;
@@ -144,7 +144,11 @@ const sheets = {
   "join-room": "Join a room",
 } as const satisfies Record<string, Panel>;
 
-function note({ state, compat, direct }: Pick<Room, "state" | "compat" | "direct">) {
+function note({
+  state,
+  compat,
+  direct,
+}: Pick<Room, "state" | "compat" | "direct">) {
   if (compat === "host_outdated")
     return "The host’s Pigeon is out of date. Messages will sync once they update.";
   if (compat === "update_required")
@@ -180,7 +184,9 @@ export function Workspace({ api }: { api: API }) {
   const [busy, pending] = useState(false);
   const [error, warn] = useState("");
   const [page, setPage] = useState<PageName>("room");
-  const [settingsSection, setSettingsSection] = useState<"Profile" | "Providers">("Profile");
+  const [settingsSection, setSettingsSection] = useState<
+    "Profile" | "Providers"
+  >("Profile");
   const watching = useWatchCount(api);
   const [revision, tick] = useState(0);
   const refresh = () => tick((x) => x + 1);
@@ -226,7 +232,10 @@ export function Workspace({ api }: { api: API }) {
         const [rows, inbox, settings, list] = await Promise.all([
           current && readable
             ? filtered
-              ? api<Message[]>({ ...tail, channel: channelId || active.id }).catch(() => {
+              ? api<Message[]>({
+                  ...tail,
+                  channel: channelId || active.id,
+                }).catch(() => {
                   // A channel this daemon no longer knows: show #general next time.
                   pickChannel("");
                   return api<Message[]>(tail);
@@ -237,7 +246,9 @@ export function Workspace({ api }: { api: API }) {
           // An older daemon may not know this op; stay quiet rather than offline.
           api<NotifySettings>({ op: "notify_settings" }).catch(() => SILENT),
           filtered
-            ? api<Channels>({ op: "channels", room: active.id }).catch(() => undefined)
+            ? api<Channels>({ op: "channels", room: active.id }).catch(
+                () => undefined,
+              )
             : undefined,
         ]);
         if (!live) return;
@@ -272,7 +283,8 @@ export function Workspace({ api }: { api: API }) {
     active: string,
     rows: Message[],
   ) {
-    const looking = document.visibilityState === "visible" && document.hasFocus();
+    const looking =
+      document.visibilityState === "visible" && document.hasFocus();
     const at = {
       room: view.current.agents ? "" : active,
       visible: looking,
@@ -353,11 +365,7 @@ export function Workspace({ api }: { api: API }) {
   });
   function show(next?: Panel | "Requests" | "Help") {
     warn("");
-    type(
-      next === "New room"
-          ? defaultRoomName(data?.name ?? "")
-          : "",
-    );
+    type(next === "New room" ? defaultRoomName(data?.name ?? "") : "");
     mark(false);
     reveal(undefined);
     setEnds("none");
@@ -563,7 +571,8 @@ export function Workspace({ api }: { api: API }) {
   );
   const here = asks.filter((q) => q.room === room.id);
   const readable = room.state === "open" || room.state === "offline";
-  const channels = page === "room" && !local && readable ? data.channels : undefined;
+  const channels =
+    page === "room" && !local && readable ? data.channels : undefined;
   const ending = endLine(room.ends, Date.now() / 1000);
   const extras = messageExtras({
     rows: data.rows,
@@ -596,20 +605,32 @@ export function Workspace({ api }: { api: API }) {
         <Carrier labelled />
         pigeon
       </div>
-      <button onClick={() => pageTo("agents")} aria-current={page === "agents" ? "page" : undefined}>
+      <button
+        onClick={() => pageTo("agents")}
+        aria-current={page === "agents" ? "page" : undefined}
+      >
         <Bird />
         Agents
         {watching > 0 && <b title="Agents that need you">{watching}</b>}
       </button>
-      <button onClick={() => pageTo("requests")} aria-current={page === "requests" ? "page" : undefined}>
+      <button
+        onClick={() => pageTo("requests")}
+        aria-current={page === "requests" ? "page" : undefined}
+      >
         <LockKeyhole />
         Requests{asks.length > 0 && <b>{asks.length}</b>}
       </button>
-      <button onClick={() => pageTo("board")} aria-current={page === "board" ? "page" : undefined}>
+      <button
+        onClick={() => pageTo("board")}
+        aria-current={page === "board" ? "page" : undefined}
+      >
         <LayoutDashboard />
         Board
       </button>
-      <button onClick={() => pageTo("usage")} aria-current={page === "usage" ? "page" : undefined}>
+      <button
+        onClick={() => pageTo("usage")}
+        aria-current={page === "usage" ? "page" : undefined}
+      >
         <Gauge />
         Usage
       </button>
@@ -630,7 +651,9 @@ export function Workspace({ api }: { api: API }) {
             <button
               key={r.id}
               onClick={() => go(r.id)}
-              aria-current={page === "room" && room.id === r.id ? "page" : undefined}
+              aria-current={
+                page === "room" && room.id === r.id ? "page" : undefined
+              }
               className={count ? "unread" : undefined}
             >
               <Hash />
@@ -669,15 +692,23 @@ export function Workspace({ api }: { api: API }) {
       </button>
       {data.release && (
         <p className="update-hint" role="status">
-          Pigeon {data.release} is available. Run <code>pigeon update</code>{" "}
-          in a terminal.
+          Pigeon {data.release} is available. Run <code>pigeon update</code> in
+          a terminal.
         </p>
       )}
-      <button className="help-link" onClick={() => pageTo("help")} aria-current={page === "help" ? "page" : undefined}>
+      <button
+        className="help-link"
+        onClick={() => pageTo("help")}
+        aria-current={page === "help" ? "page" : undefined}
+      >
         <CircleHelp />
         Help
       </button>
-      <button className="identity" onClick={() => pageTo("settings")} aria-current={page === "settings" ? "page" : undefined}>
+      <button
+        className="identity"
+        onClick={() => pageTo("settings")}
+        aria-current={page === "settings" ? "page" : undefined}
+      >
         <span className="badge">{initials(data.name)}</span>
         <strong>{data.name}</strong>
         <Settings2 />
@@ -745,13 +776,15 @@ export function Workspace({ api }: { api: API }) {
       <aside className="nav">{nav}</aside>
       <main>
         <header>
-          {page === "room" && <button
-            className="mobile-toggle"
-            aria-label="Show rooms"
-            onClick={() => show("Rooms")}
-          >
-            <Menu />
-          </button>}
+          {page === "room" && (
+            <button
+              className="mobile-toggle"
+              aria-label="Show rooms"
+              onClick={() => show("Rooms")}
+            >
+              <Menu />
+            </button>
+          )}
           {page === "room" ? (
             <>
               <Hash />
@@ -833,13 +866,43 @@ export function Workspace({ api }: { api: API }) {
         )}
         {error && !panel && <p role="alert">{plainError(error)}</p>}
         {page === "agents" ? (
-          <AgentsPage api={api} openSettings={() => { setSettingsSection("Providers"); pageTo("settings"); }} />
-        ) : page === "board" ? <Board api={api} />
-        : page === "usage" ? <Usage api={api} />
-        : page === "help" ? <Page title="Help" icon={<CircleHelp />} narrow><Help /></Page>
-        : page === "settings" ? <Settings api={api} section={settingsSection} input={input} changeName={type} saveName={saveName} busy={busy} notify={notify} changeNotify={changeNotify} permission={permission} allowSystem={() => void allowSystem()} />
-        : page === "requests" ? <Page title="Requests" icon={<LockKeyhole />} narrow>{asks.length ? asks.map(review) : <PageEmpty>No requests waiting for you.</PageEmpty>}</Page>
-        : (
+          <AgentsPage
+            api={api}
+            openSettings={() => {
+              setSettingsSection("Providers");
+              pageTo("settings");
+            }}
+          />
+        ) : page === "board" ? (
+          <Board api={api} />
+        ) : page === "usage" ? (
+          <Usage api={api} />
+        ) : page === "help" ? (
+          <Page title="Help" icon={<CircleHelp />} narrow>
+            <Help />
+          </Page>
+        ) : page === "settings" ? (
+          <Settings
+            api={api}
+            section={settingsSection}
+            input={input}
+            changeName={type}
+            saveName={saveName}
+            busy={busy}
+            notify={notify}
+            changeNotify={changeNotify}
+            permission={permission}
+            allowSystem={() => void allowSystem()}
+          />
+        ) : page === "requests" ? (
+          <Page title="Requests" icon={<LockKeyhole />} narrow>
+            {asks.length ? (
+              asks.map(review)
+            ) : (
+              <PageEmpty>No requests waiting for you.</PageEmpty>
+            )}
+          </Page>
+        ) : (
           <>
             {local && controls}
             {room.state === "pending" && (
@@ -922,7 +985,8 @@ export function Workspace({ api }: { api: API }) {
             )}
             {readable && !offline && channels && channel?.archived && (
               <p className="state" role="status">
-                #{channel.name} is archived. You can read it, but no one can post.
+                #{channel.name} is archived. You can read it, but no one can
+                post.
               </p>
             )}
             {readable && !offline && !(channels && channel?.archived) && (
@@ -994,7 +1058,12 @@ export function Workspace({ api }: { api: API }) {
             />
           )}
           {panel === "Channels" && channels && (
-            <ChannelManager api={api} list={channels} adding={manageAdd} done={refresh} />
+            <ChannelManager
+              api={api}
+              list={channels}
+              adding={manageAdd}
+              done={refresh}
+            />
           )}
           {panel === "Pinned messages" && channels && channel && (
             <PinList
@@ -1054,10 +1123,15 @@ export function Workspace({ api }: { api: API }) {
               {panel === "New room" && caps.lifetime && (
                 <label>
                   Room ends
-                  <select value={ends} onChange={(e) => setEnds(endPreset(e.target.value))}>
+                  <select
+                    value={ends}
+                    onChange={(e) => setEnds(endPreset(e.target.value))}
+                  >
                     {END_PRESETS.map((p) => (
                       <option key={p.value} value={p.value}>
-                        {p.value === "none" ? "No end (you end it)" : "After " + p.label}
+                        {p.value === "none"
+                          ? "No end (you end it)"
+                          : "After " + p.label}
                       </option>
                     ))}
                   </select>
@@ -1120,7 +1194,10 @@ export function Workspace({ api }: { api: API }) {
                   <button
                     onClick={() =>
                       navigator
-                        .share({ title: "Join my Pigeon room", url: invite.link })
+                        .share({
+                          title: "Join my Pigeon room",
+                          url: invite.link,
+                        })
                         .catch(() => undefined)
                     }
                   >

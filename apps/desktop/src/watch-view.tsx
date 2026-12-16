@@ -270,7 +270,9 @@ function AgentCard({
               <button onClick={() => setEditing(true)}>
                 <Pencil /> Name and look
               </button>
-              {(agent.state === "done" || agent.state === "failed" || agent.fresh === "stale") && (
+              {(agent.state === "done" ||
+                agent.state === "failed" ||
+                agent.fresh === "stale") && (
                 <button onClick={() => void forget()}>
                   <Trash2 /> Forget
                 </button>
@@ -351,8 +353,19 @@ function GraphView({
                 if (e.key === "Enter" || e.key === " ") pick(n.id);
               }}
             >
-              <rect x={n.x} y={n.y - ROW / 2 + 2} width={220} height={ROW + 22} rx={8} />
-              <foreignObject x={n.x + 8} y={n.y - ROW / 2 + 5} width="204" height="68">
+              <rect
+                x={n.x}
+                y={n.y - ROW / 2 + 2}
+                width={220}
+                height={ROW + 22}
+                rx={8}
+              />
+              <foreignObject
+                x={n.x + 8}
+                y={n.y - ROW / 2 + 5}
+                width="204"
+                height="68"
+              >
                 <div className="watch-node-card">
                   <div className="watch-node-head">
                     <ProviderIcon id={n.agent!.provider} />
@@ -370,7 +383,13 @@ function GraphView({
   );
 }
 
-export function AgentWatch({ api, view: selectedView = "Live" }: { api: API; view?: "Live" | "List" | "Timeline" }) {
+export function AgentWatch({
+  api,
+  view: selectedView = "Live",
+}: {
+  api: API;
+  view?: "Live" | "List" | "Timeline";
+}) {
   const { view, set, problem, load } = useWatch(api);
   const tab = selectedView;
   const [finished, showFinished] = useState(false);
@@ -395,8 +414,12 @@ export function AgentWatch({ api, view: selectedView = "Live" }: { api: API; vie
   return (
     <section className="watch" aria-labelledby="watch-title">
       <div className="row spread">
-        <h2 id="watch-title" className="row"><Eye /> Watch</h2>
-        <button onClick={() => void load()} aria-label="Refresh the watch"><RefreshCw /></button>
+        <h2 id="watch-title" className="row">
+          <Eye /> Watch
+        </h2>
+        <button onClick={() => void load()} aria-label="Refresh the watch">
+          <RefreshCw />
+        </button>
       </div>
       {problem && <p role="alert">{problem}</p>}
       {!view ? (
@@ -404,15 +427,22 @@ export function AgentWatch({ api, view: selectedView = "Live" }: { api: API; vie
       ) : !view.agents.length ? (
         <div className="watch-empty">
           <p>No agents running right now.</p>
-          <p>In a terminal, run <code>pigeon watch setup claude</code> (or <code>codex</code>, <code>generic</code>) and paste what it prints into that agent’s settings.</p>
-          <p>Hooks report the step and tool name only, never prompts, commands or code.</p>
+          <p>
+            In a terminal, run <code>pigeon watch setup claude</code> (or{" "}
+            <code>codex</code>, <code>generic</code>) and paste what it prints
+            into that agent’s settings.
+          </p>
+          <p>
+            Hooks report the step and tool name only, never prompts, commands or
+            code.
+          </p>
         </div>
       ) : (
         <>
           <p className="watch-counts" role="status">
-            <b>{view.needs_you}</b> need you · <b>{view.counts.working ?? 0}</b> working ·{" "}
-            <b>{view.counts.idle ?? 0}</b> your turn · <b>{finishedCount(view)}</b>{" "}
-            finished
+            <b>{view.needs_you}</b> need you · <b>{view.counts.working ?? 0}</b>{" "}
+            working · <b>{view.counts.idle ?? 0}</b> your turn ·{" "}
+            <b>{finishedCount(view)}</b> finished
           </p>
           <div className="row spread">
             <span>Live agents</span>
@@ -435,36 +465,62 @@ export function AgentWatch({ api, view: selectedView = "Live" }: { api: API; vie
           {tab === "Live" && (
             <>
               <div className="watch-live-layout">
-              <GraphView view={view} finished={finished} pick={toggle} picked={open} />
-              {open && names.get(open) && (
-                <aside className="watch-detail">
-                  <button className="watch-detail-close" aria-label="Close details" onClick={() => setOpen(undefined)}><X /></button>
-                  <AgentCard
-                    agent={names.get(open)!}
-                    now={view.now}
-                    api={api}
-                    update={set}
-                    open
-                    toggle={() => toggle(open)}
-                  />
-                </aside>
-              )}
+                <GraphView
+                  view={view}
+                  finished={finished}
+                  pick={toggle}
+                  picked={open}
+                />
+                {open && names.get(open) && (
+                  <aside className="watch-detail">
+                    <button
+                      className="watch-detail-close"
+                      aria-label="Close details"
+                      onClick={() => setOpen(undefined)}
+                    >
+                      <X />
+                    </button>
+                    <AgentCard
+                      agent={names.get(open)!}
+                      now={view.now}
+                      api={api}
+                      update={set}
+                      open
+                      toggle={() => toggle(open)}
+                    />
+                  </aside>
+                )}
               </div>
             </>
           )}
-          {tab === "List" && sections(view, finished).map((s) => (
-            <div key={s.title} className="watch-section">
-              <h3>{s.title}</h3>
-              <ul>{s.agents.map((a) => <AgentCard key={a.key} agent={a} now={view.now} api={api} update={set} open={open === a.key} toggle={() => toggle(a.key)} />)}</ul>
-            </div>
-          ))}
+          {tab === "List" &&
+            sections(view, finished).map((s) => (
+              <div key={s.title} className="watch-section">
+                <h3>{s.title}</h3>
+                <ul>
+                  {s.agents.map((a) => (
+                    <AgentCard
+                      key={a.key}
+                      agent={a}
+                      now={view.now}
+                      api={api}
+                      update={set}
+                      open={open === a.key}
+                      toggle={() => toggle(a.key)}
+                    />
+                  ))}
+                </ul>
+              </div>
+            ))}
           {tab === "Timeline" && (
             <ol className="watch-timeline">
               {view.timeline.map((s, i) => {
                 const a = names.get(s.key);
                 return (
                   <li key={`${s.key}-${s.at}-${i}`} className="row">
-                    {a && <Sprite sprite={a.sprite} color={a.color} size={22} />}
+                    {a && (
+                      <Sprite sprite={a.sprite} color={a.color} size={22} />
+                    )}
                     <small>{ago(view.now, s.at)}</small>
                     <strong dir="auto">{a?.name ?? s.key}</strong>
                     <span>

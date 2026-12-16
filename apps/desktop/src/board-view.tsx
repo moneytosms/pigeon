@@ -84,23 +84,42 @@ function Bar({ percent }: { percent: number }) {
 
 export function Board({ api }: { api: API }) {
   const [tab, pick] = useState<Tab>("Kanban");
+  // Page actions sit outside the body; each press bumps a counter it watches.
+  const [refreshes, refresh] = useState(0);
+  const [adds, add] = useState(0);
   return (
-    <Page title="Board" icon={<LayoutDashboard />} views={TABS} view={tab} pick={(v) => pick(v as Tab)} actions={<BoardActions api={api} />}>
-      <BoardBody api={api} tab={tab} />
+    <Page
+      title="Board"
+      icon={<LayoutDashboard />}
+      views={TABS}
+      view={tab}
+      pick={(v) => pick(v as Tab)}
+      actions={
+        <div className="row">
+          <button onClick={() => refresh((n) => n + 1)} title="Check GitHub and files now">
+            <RefreshCw />
+            Refresh
+          </button>
+          <button onClick={() => add((n) => n + 1)}>Add goal</button>
+        </div>
+      }
+    >
+      <BoardBody api={api} tab={tab} refreshes={refreshes} adds={adds} />
     </Page>
   );
 }
 
-function BoardActions({ api }: { api: API }) {
-  const [busy, pending] = useState(false);
-  const refresh = async () => {
-    pending(true);
-    try { await api<BoardView>({ op: "board_refresh" }); } finally { pending(false); }
-  };
-  return <div className="row"><button onClick={refresh} disabled={busy} title="Refresh"><RefreshCw className={busy ? "board-spinning" : ""} /> Refresh</button><button onClick={() => window.dispatchEvent(new Event("board-add-goal"))}>Add goal</button></div>;
-}
-
-function BoardBody({ api, tab }: { api: API; tab: Tab }) {
+function BoardBody({
+  api,
+  tab,
+  refreshes,
+  adds,
+}: {
+  api: API;
+  tab: Tab;
+  refreshes: number;
+  adds: number;
+}) {
   const [view, set] = useState<BoardView>();
   const [problem, warn] = useState("");
   const [busy, pending] = useState(false);
@@ -132,10 +151,13 @@ function BoardBody({ api, tab }: { api: API; tab: Tab }) {
   };
 
   useEffect(() => {
-    const listener = () => showAdd(true);
-    window.addEventListener("board-add-goal", listener);
-    return () => window.removeEventListener("board-add-goal", listener);
-  }, []);
+    if (adds) showAdd(true);
+  }, [adds]);
+  useEffect(() => {
+    if (refreshes) void run({ op: "board_refresh" });
+    // run is recreated each render; only a new press should refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshes]);
 
   useEffect(() => {
     let alive = true;
