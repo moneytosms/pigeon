@@ -196,12 +196,12 @@ function UsageBody({
         ),
     )
     .map((name) => ({
-    name,
-    values: data.buckets.map((b) => {
-      const cell = b.providers[name];
-      return cell ? (costMode ? cell.cost : cell.total) : 0;
-    }),
-  }));
+      name,
+      values: data.buckets.map((b) => {
+        const cell = b.providers[name];
+        return cell ? (costMode ? cell.cost : cell.total) : 0;
+      }),
+    }));
   const values = series.flatMap((line) => line.values);
   const ceiling = niceCeiling(Math.max(0, ...values));
   const x = (i: number) => 8 + (i / Math.max(1, data.buckets.length - 1)) * 88;
@@ -272,7 +272,11 @@ function UsageBody({
           <div className="usage-overview">
             <section className="usage-card">
               <strong className="usage-total">
-                {amount(totalTokens, data.totals.cost)}
+                {costMode &&
+                totalTokens > 0 &&
+                data.totals.unpriced >= totalTokens
+                  ? "Unpriced"
+                  : amount(totalTokens, data.totals.cost)}
               </strong>
               <span>{plural(data.totals.sessions, "session")}</span>
               {data.providers.map((p) => (
@@ -370,8 +374,8 @@ function UsageBody({
                         />
                         <text x="1" y={gy + 1} className="chart-tick">
                           {costMode
-                              ? formatCost((ceiling * (4 - i)) / 4)
-                              : formatTokens((ceiling * (4 - i)) / 4)}
+                            ? formatCost((ceiling * (4 - i)) / 4)
+                            : formatTokens((ceiling * (4 - i)) / 4)}
                         </text>
                       </g>
                     ))}
@@ -565,14 +569,7 @@ function UsageBody({
                               0,
                             )}
                           </td>
-                          <td>
-                            {formatCost(
-                              Object.values(b.providers).reduce(
-                                (n, c) => n + (c?.cost ?? 0),
-                                0,
-                              ),
-                            )}
-                          </td>
+                          <td>{dayCost(Object.values(b.providers))}</td>
                           <td>
                             {formatTokens(
                               Object.values(b.providers).reduce(
@@ -653,6 +650,20 @@ function UsageBody({
       </div>
     </div>
   );
+}
+
+function dayCost(
+  cells: ({ cost: number; total: number; unpriced: number } | undefined)[],
+) {
+  let cost = 0,
+    total = 0,
+    unpriced = 0;
+  for (const c of cells) {
+    cost += c?.cost ?? 0;
+    total += c?.total ?? 0;
+    unpriced += c?.unpriced ?? 0;
+  }
+  return total > 0 && unpriced >= total ? "Unpriced" : formatCost(cost);
 }
 
 function plural(n: number, word: string): string {
