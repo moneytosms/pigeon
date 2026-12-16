@@ -61,7 +61,8 @@ import { Help } from "./help.tsx";
 import { focusComposer, stepRoom, useShortcuts } from "./shortcuts.ts";
 import { Board } from "./board-view.tsx";
 import { Usage } from "./usage-view.tsx";
-import { Page, PageEmpty } from "./page.tsx";
+import { Page } from "./page.tsx";
+import { EmptyState } from "./ui/components.tsx";
 import { Settings } from "./settings-view.tsx";
 import { useWatchCount } from "./watch-view.tsx";
 import {
@@ -896,9 +897,11 @@ export function Workspace({ api }: { api: API }) {
         ) : page === "requests" ? (
           <Page title="Requests" icon={<LockKeyhole />} narrow>
             {asks.length ? (
-              asks.map(review)
+              <div className="request-list">{asks.map(review)}</div>
             ) : (
-              <PageEmpty>No requests waiting for you.</PageEmpty>
+              <EmptyState title="No requests yet">
+                Questions your teammates send to your pigeon show up here.
+              </EmptyState>
             )}
           </Page>
         ) : (
