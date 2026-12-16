@@ -1,0 +1,112 @@
+.settings-page {
+  display: grid;
+  gap: 24px;
+  max-width: 560px;
+}
+.settings-page section {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.settings-page h2 {
+  margin: 0;
+}
+.settings-page form {
+  display: grid;
+  gap: 12px;
+}
+.settings-page form label {
+  display: grid;
+  gap: 4px;
+}
+.settings-page input:not([type="checkbox"]) {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+.settings-page .notify-settings {
+  margin: 0;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 8px;
+}
+.settings-page .tick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.settings-page .tick input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.settings-page button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+.settings-page button:hover:not(:disabled) {
+  background: var(--selected);
+}
+.settings-page button:focus-visible,
+.settings-page input:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+.settings-page button:disabled {
+  opacity: 0.5;
+}
+.settings-page small {
+  color: var(--muted);
+}
+.settings-providers {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.settings-provider {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--raised);
+}
+.settings-provider .row {
+  align-items: center;
+  gap: 8px;
+}
+.settings-signin {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.settings-signin code {
+  display: block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--chat);
+  color: var(--text);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-page button {
+    transition: none;
+  }
+}
