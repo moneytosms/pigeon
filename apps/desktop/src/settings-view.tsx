@@ -4,6 +4,8 @@ import {
   Check,
   ChevronRight,
   Copy,
+  ChevronDown,
+  LoaderCircle,
   RefreshCw,
   Settings2,
 } from "lucide-react";
@@ -13,7 +15,13 @@ import { ProviderIcon, providerName } from "./provider-icon.tsx";
 import type { API, Provider } from "./view-api.ts";
 import type { NotifySettings } from "./notify.ts";
 import { initials } from "./view-api.ts";
-import { Button, IconButton, Loading } from "./ui/components.tsx";
+import {
+  Button,
+  IconButton,
+  Loading,
+  TextInput,
+  Toggle,
+} from "./ui/components.tsx";
 import "./settings.css";
 
 type Section = "Profile" | "Notifications" | "Providers";
@@ -64,7 +72,7 @@ export function Settings({
             >
               <label>
                 Display name
-                <input
+                <TextInput
                   autoComplete="off"
                   required
                   maxLength={32}
@@ -75,9 +83,13 @@ export function Settings({
               </label>
               <div className="row spread">
                 <span className="badge">{initials(input) || "?"}</span>
-                <button className="primary" disabled={busy || !input.trim()}>
-                  Save <ChevronRight />
-                </button>
+                <Button
+                  variant="primary"
+                  disabled={busy || !input.trim()}
+                  icon={<ChevronRight />}
+                >
+                  Save
+                </Button>
               </div>
             </form>
           </section>
@@ -86,28 +98,29 @@ export function Settings({
           <section>
             <h2>Notifications</h2>
             <fieldset className="notify-settings">
-              <label className="tick">
-                <input
-                  type="checkbox"
+              <div className="notify-toggle">
+                <span>Notify me about mentions and requests for my pigeon</span>
+                <Toggle
+                  label="Notify me about mentions and requests for my pigeon"
                   checked={notify.enabled}
-                  disabled={busy}
-                  onChange={(e) => {
-                    changeNotify({ enabled: e.target.checked });
-                    if (e.target.checked && permission === "default")
-                      allowSystem();
+                  onChange={(enabled) => {
+                    if (!busy) {
+                      changeNotify({ enabled });
+                      if (enabled && permission === "default") allowSystem();
+                    }
                   }}
                 />
-                Notify me about mentions and requests for my pigeon
-              </label>
-              <label className="tick">
-                <input
-                  type="checkbox"
+              </div>
+              <div className="notify-toggle">
+                <span>Show message text in notifications</span>
+                <Toggle
+                  label="Show message text in notifications"
                   checked={notify.preview}
-                  disabled={busy || !notify.enabled}
-                  onChange={(e) => changeNotify({ preview: e.target.checked })}
+                  onChange={(preview) => {
+                    if (!busy && notify.enabled) changeNotify({ preview });
+                  }}
                 />
-                Show message text in notifications
-              </label>
+              </div>
               <small>
                 {permission === "granted"
                   ? "Shown as system notifications."
@@ -118,10 +131,9 @@ export function Settings({
                       : "Pigeon shows them in this window until you allow system notifications."}
               </small>
               {permission === "default" && notify.enabled && (
-                <button onClick={allowSystem}>
-                  <Bell />
+                <Button onClick={allowSystem} icon={<Bell />}>
                   Allow system notifications
-                </button>
+                </Button>
               )}
             </fieldset>
           </section>
@@ -178,7 +190,13 @@ function NotInstalled({ providers }: { providers: Provider[] }) {
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        {providers.length} more providers not installed
+        <span>{providers.length} more providers not installed</span>
+        <span className="provider-stack">
+          {providers.slice(0, 6).map((p) => (
+            <ProviderIcon key={p.id} id={p.id} size={16} />
+          ))}
+        </span>
+        <ChevronDown size={16} className={open ? "rotated" : ""} />
       </button>
       {open && (
         <div className="provider-chips">
@@ -197,8 +215,9 @@ function NotInstalled({ providers }: { providers: Provider[] }) {
 function ProviderRow({ provider }: { provider: Provider }) {
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
+  const checking = provider.installed && provider.signed_in == null;
   const needsSignIn =
-    provider.installed && provider.signed_in !== true && !!provider.sign_in;
+    provider.installed && provider.signed_in === false && !!provider.sign_in;
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 2000);
@@ -222,9 +241,13 @@ function ProviderRow({ provider }: { provider: Provider }) {
           {providerName(provider.id)}
           {provider.version && <small>{provider.version}</small>}
         </span>
-        <span className="provider-status">{readiness(provider)}</span>
+        <span className={`provider-status ${statusClass(provider)}`}>
+          {checking && <LoaderCircle size={13} className="spin" />}
+          <i />
+          {readiness(provider)}
+        </span>
       </div>
-      {provider.approval_only ? (
+      {provider.approval_only && provider.signed_in === true ? (
         <small>
           Pigeon drafts answers with {providerName(provider.id)}; you approve
           each one in Requests before it is sent.
@@ -256,4 +279,11 @@ function readiness(p: Provider) {
   if (p.signed_in === false) return "Sign in needed";
   if (p.signed_in == null) return "Checking";
   return p.approval_only ? "You review answers" : "Ready";
+}
+function statusClass(p: Provider) {
+  return p.signed_in === false
+    ? "warning"
+    : p.signed_in === true && !p.approval_only
+      ? "ready"
+      : "muted";
 }
