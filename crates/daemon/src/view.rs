@@ -75,7 +75,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("board_metrics") => &["goal", "metrics"],
         Some("board_guess") => &["goal", "text"],
         Some("ask_stats") => &[],
-        Some("usage") => &["offset", "days", "refresh", "range", "provider"],
+        Some("usage") => &["offset", "days", "refresh", "quotas", "range", "provider"],
         // The OTLP receiver and its token stay CLI-only (`usage_otel`).
         Some("usage_set") => &[
             "enabled",
@@ -120,9 +120,8 @@ pub fn allowed(req: &serde_json::Value) -> bool {
                     "confirm_rooms" => v.as_u64().is_some_and(|n| n <= 64),
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
                     "enabled" | "paused" | "claude" | "codex" | "antigravity" | "opencode"
-                    | "refresh" | "force" | "preview" | "muted" | "archived" | "unattended" => {
-                        v.is_boolean()
-                    }
+                    | "refresh" | "quotas" | "force" | "preview" | "muted" | "archived"
+                    | "unattended" => v.is_boolean(),
                     "every" => v.as_u64().is_some_and(|n| (20..=480).contains(&n)),
                     // The autonomy clearance confirms with a boolean; the agent
                     // board confirms with the shown runs per day.
@@ -192,6 +191,7 @@ mod tests {
             json!({"op":"usage_set","limit_alert":10}),
             json!({"op":"usage","offset":999_999}),
             json!({"op":"usage","days":"7"}),
+            json!({"op":"usage","quotas":"yes"}),
             json!({"op":"agent_board_set","every":5}),
             json!({"op":"agent_board_set","enabled":"yes"}),
             json!({"op":"agent_board_set","executable":"/bin/sh"}),
@@ -269,7 +269,9 @@ mod tests {
         assert!(allowed(
             &json!({"op":"board_rename","goal":"g","item":"i","text":"Ship it"})
         ));
-        assert!(allowed(&json!({"op":"usage","offset":-18000,"days":7})));
+        assert!(allowed(
+            &json!({"op":"usage","offset":-18000,"days":7,"quotas":true})
+        ));
         assert!(allowed(
             &json!({"op":"usage_set","enabled":true,"limit_alert":90})
         ));

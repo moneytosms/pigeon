@@ -52,43 +52,54 @@ export function WorkspaceBar({
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     let disposed = false,
-      pending = false;
+      pending = false,
+      changed = false;
     async function update(event?: Event) {
-      const manual = event?.type === "bar-refresh";
-      if (document.hidden || pending) return;
+      const manual = event?.type === "usage-refresh";
+      if (event?.type === "usage-change") {
+        setReport(undefined);
+        if (pending) changed = true;
+      }
+      if (pending) return;
       pending = true;
-      if (manual) setRefreshing(true);
+      setRefreshing(true);
       try {
         const next = await api<UsageView>({
           op: "usage",
           offset: offsetNow(),
-          range: "7d",
+          quotas: true,
           ...(manual ? { refresh: true } : {}),
         });
-        if (!disposed) setReport(next);
+        if (!disposed && !changed) {
+          setReport(next);
+          window.dispatchEvent(new Event("quotas-updated"));
+        }
       } catch {
         if (!disposed) setReport(undefined);
       } finally {
         pending = false;
-        if (!disposed) setRefreshing(false);
+        if (!disposed) {
+          setRefreshing(false);
+          if (changed) {
+            changed = false;
+            void update();
+          }
+        }
       }
     }
     void update();
-    const timer = window.setInterval(update, 60000);
-    document.addEventListener("visibilitychange", update);
     window.addEventListener("usage-change", update);
-    window.addEventListener("bar-refresh", update);
+    window.addEventListener("usage-refresh", update);
     return () => {
       disposed = true;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", update);
       window.removeEventListener("usage-change", update);
-      window.removeEventListener("bar-refresh", update);
+      window.removeEventListener("usage-refresh", update);
     };
   }, [api]);
   const usage = report?.enabled ? report : undefined;
-  const today = usage?.range?.buckets.at(-1)?.providers;
-  const rows = PROVIDERS.filter((id) => prefs[id]).flatMap((id) => {
+  const rows = PROVIDERS.filter(
+    (id) => prefs[id] && usage?.signed_in?.includes(id),
+  ).flatMap((id) => {
     const limits = (usage?.limits ?? [])
       .filter(
         (l) =>
@@ -98,7 +109,6 @@ export function WorkspaceBar({
       )
       .sort((a, b) => a.window_minutes - b.window_minutes);
     const short = limits.find((l) => l.window_minutes <= 1440);
-    if (!today?.[id]?.total && !limits.length) return [];
     const detail = [
       providerName(id),
       ...limits.map(
@@ -111,7 +121,11 @@ export function WorkspaceBar({
             ? " · resets " + new Date(l.resets_at * 1000).toLocaleString()
             : ""),
       ),
-      short ? "" : "Short-window usage unavailable",
+      short?.seen_at
+        ? "Last reported " + new Date(short.seen_at * 1000).toLocaleString()
+        : short
+          ? ""
+          : "Short-window usage unavailable",
     ]
       .filter(Boolean)
       .join("\n");
@@ -215,12 +229,12 @@ export function WorkspaceBar({
           </>
         )}
       </button>
-      {usage && (
+      {report?.enabled !== false && (
         <button
           aria-label="Refresh usage"
           title="Refresh usage"
           disabled={refreshing}
-          onClick={() => window.dispatchEvent(new Event("bar-refresh"))}
+          onClick={() => window.dispatchEvent(new Event("usage-refresh"))}
         >
           <RefreshCw className={refreshing ? "spin" : ""} />
         </button>

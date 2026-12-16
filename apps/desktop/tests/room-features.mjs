@@ -83,6 +83,8 @@ try {
         switch (q.op) {
           case "status": return { name: "Me" };
           case "ask_inbox": return [];
+          case "usage": return {enabled:false};
+          case "presence": return {mode:"available",status:""};
           case "rooms": return [
             { id: ROOM, name: "Launch room", owner: true, state: "open", ends: now + 86400, mine: ME, members, pending: [] },
             ...(joined ? [{ id: PENDING, name: "Joining…", owner: false, state: "pending", ends: null, mine: ME, members: [], pending: [] }] : []),
@@ -136,6 +138,15 @@ try {
   await channels.getByRole("group", { name: "Build" }).getByRole("button", { name: "#backend", exact: true }).waitFor();
   await channels.getByRole("group", { name: "Archived" }).getByRole("button", { name: "#launch, archived" }).waitFor();
 
+  const rooms = page.getByRole("navigation", {name:"Your rooms"});
+  assert.equal(await rooms.getByRole("button",{name:"Local",exact:true}).count(),0);
+  const branch = rooms.locator(".room-branch").filter({has:button("Launch room")});
+  assert.equal(await branch.getByRole("navigation",{name:"Channels"}).count(),1);
+  if(process.env.PIGEON_UI_PROOF)await page.screenshot({path:process.env.PIGEON_UI_PROOF+"/rooms-nested.png"});
+  await button("Launch room").click();
+  await channels.waitFor({state:"detached"});
+  await button("Launch room").click();
+  await channels.waitFor();
   // Topic and context under the channel name, as text.
   await page.getByText("Daily standup notes", { exact: true }).waitFor();
   await page.getByText("Ship the beta", { exact: true }).waitFor();
@@ -147,6 +158,7 @@ try {
   await page.locator("article.their").filter({ hasText: "Is the build green?" }).getByText("Pinned").waitFor();
 
   // Reply: quote chip on the composer, then send with reply_to and channel.
+  await page.locator("article.their").filter({hasText:"Is the build green?"}).hover();
   await button("Reply to Mira’s message").click();
   await page.getByText("Replying to").waitFor();
   const input = page.getByRole("textbox", { name: "Message", exact: true });
@@ -157,6 +169,7 @@ try {
   await button("Cancel reply").waitFor({ state: "detached" });
 
   // Pin and unpin as the owner.
+  await mine.hover();
   await button("Pin your message").click();
   await called({ op: "pin", room: ROOM, channel: ROOM, message: "2".repeat(32) });
   await button("Pinned messages, 1").click();
@@ -207,7 +220,8 @@ try {
   await called({ op: "invite", room: ROOM });
   await sheet.getByText("Works once, until").waitFor();
   await sheet.getByText("9999 9999 9999 9999").waitFor();
-  await sheet.getByLabel("Link lasts").selectOption("3600");
+  await sheet.getByLabel("Link lasts").click();
+  await sheet.getByRole("option",{name:"1 hour",exact:true}).click();
   await called({ op: "invite", room: ROOM, expires: 3600 });
   await close();
 

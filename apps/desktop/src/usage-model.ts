@@ -24,6 +24,7 @@ export type LimitView = {
   provider: ProviderName;
   window_minutes: number;
   used_percent: number;
+  seen_at?: number;
   resets_at: number;
   elapsed_percent: number;
   pace: "ahead" | "on" | "under" | "reset";
@@ -62,6 +63,7 @@ export type UsageView =
   | { enabled: false; settings: UsageSettings }
   | {
       enabled: true;
+      signed_in?: ProviderName[];
       settings: UsageSettings;
       today: Totals;
       week: Totals;

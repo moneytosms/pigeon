@@ -157,6 +157,11 @@ fn vendor_env(cmd: &mut Command, binary: &Path) -> Result<(), String> {
         .env("PATH", env::join_paths(paths).map_err(|_| FAILED)?)
         .env("LANG", "C")
         .env("NO_COLOR", "1");
+    // Claude Code on macOS uses USER to locate the existing signed-in account.
+    #[cfg(target_os = "macos")]
+    if let Some(user) = env::var_os("USER") {
+        cmd.env("USER", user);
+    }
     Ok(())
 }
 

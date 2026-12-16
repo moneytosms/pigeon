@@ -19,6 +19,7 @@ mod fake;
 mod git;
 mod guard;
 mod opencode;
+pub(crate) mod quotas;
 pub use guard::NEEDS_OWNER;
 #[derive(Debug, Serialize, Clone)]
 pub struct Readiness {

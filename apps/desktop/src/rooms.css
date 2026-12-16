@@ -270,3 +270,29 @@
     display: none;
   }
 }
+
+.workspace .nav .rooms-heading {
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.workspace .nav .room-branch > button[aria-expanded="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+.workspace .room-branch .room-caret {
+  margin-left: auto;
+  width: 14px;
+  color: var(--muted);
+}
+.workspace .room-children {
+  margin: 2px 0 8px 18px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+.workspace .nav .room-children .spread { margin-top: 0; }
+.workspace .room-children .channels button { padding-block: 5px; }
+.workspace .room-children .channels button[aria-current="true"] {
+  color: var(--text);
+  background: var(--selected);
+}

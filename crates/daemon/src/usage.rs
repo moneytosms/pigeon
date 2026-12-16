@@ -3,7 +3,8 @@
 //! the OpenCode database already on this machine, read only,
 //! and keeps only token counts, model names and times in memory. An optional
 //! loopback OTLP receiver takes Claude Code's own metrics. No model is called,
-//! nothing is sent to a room and nothing leaves the machine.
+//! nothing is sent to a room. The optional quota check uses the signed-in
+//! Antigravity CLI to request account limits and reads local Orca quota data.
 use pigeon_usage::{Limit, Options, Record, antigravity, claude, codex, opencode, otel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -88,6 +89,7 @@ struct DbScan {
 struct Scan {
     files: HashMap<PathBuf, FileScan>,
     dbs: HashMap<PathBuf, DbScan>,
+    quotas: crate::provider::quotas::Snapshot,
     at: Option<Instant>,
     truncated: bool,
 }
@@ -437,7 +439,12 @@ fn report(home: &Path, req: &Value) -> Out<Value> {
         Some(_) => return Err("invalid_request".into()),
     };
     let at = now();
+    let quotas = (req["quotas"] == true).then(|| crate::provider::quotas::snapshot(&s, at));
     let mut guard = SCAN.lock().map_err(|_| "usage_unavailable")?;
+    // A provider may have been disabled during the CLI check.
+    if quotas.is_some() && settings(home) != s {
+        return Err("usage_settings_changed".into());
+    }
     let scan = guard.get_or_insert_with(Scan::default);
     if scan.at.is_none_or(|t| t.elapsed() >= RESCAN) || req["refresh"] == true {
         rescan(&s, scan, at);
@@ -448,10 +455,21 @@ fn report(home: &Path, req: &Value) -> Out<Value> {
         .flat_map(|f| f.records.iter().cloned())
         .chain(scan.dbs.values().flat_map(|d| d.records.iter().cloned()))
         .collect();
+    if let Some(snapshot) = quotas {
+        scan.quotas = snapshot;
+    }
+    let signed_in = scan.quotas.signed_in.clone();
     let limits: Vec<Limit> = scan
         .files
         .values()
         .flat_map(|f| f.limits.iter().cloned())
+        .chain(
+            scan.quotas
+                .limits
+                .iter()
+                .filter(|l| l.resets_at == 0 || l.resets_at > at)
+                .cloned(),
+        )
         .collect();
     let files = scan.files.len() + scan.dbs.len();
     let truncated = scan.truncated;
@@ -486,6 +504,7 @@ fn report(home: &Path, req: &Value) -> Out<Value> {
         .map_err(|_| "usage_unavailable")?;
     }
     out["enabled"] = json!(true);
+    out["signed_in"] = json!(signed_in);
     out["settings"] = public(&s);
     out["asks"] = asks;
     out["otel"] = otel;
@@ -546,6 +565,7 @@ fn set(home: &Path, req: &Value) -> Out<Value> {
     } else if let Ok(mut guard) = SCAN.lock()
         && let Some(scan) = guard.as_mut()
     {
+        scan.quotas = Default::default();
         scan.at = None;
     }
     Ok(public(&s))

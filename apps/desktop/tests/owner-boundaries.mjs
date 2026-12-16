@@ -31,6 +31,7 @@ try {
     window.deliveries = [];
     window.launched = [];
     window.refreshes = 0;
+    window.quotaReads=0;
     window.privateRequests = [];
     window.askReviews = [];
     window.projectLibrary = [];
@@ -54,8 +55,9 @@ try {
             case "usage": {
               const totals = {total: 1250, cost: 9, sessions: 2, unpriced: 0, cache_savings: 0,
                 tokens: {input: 1000, output: 250, cache_read: 0, cache_5m: 0, cache_1h: 0}};
+              if(q.quotas)window.quotaReads++;
               if(q.refresh)window.refreshes++;
-              return {enabled: true, today:totals, limits: [{provider:"codex",window_minutes:10080,used_percent:84,resets_at:sampleTime+36000},{provider:"codex", window_minutes:300, used_percent:37, resets_at:sampleTime+1800}],
+              return {enabled: true, signed_in:["codex","claude","antigravity"], today:totals, limits: [{provider:"opencode",window_minutes:300,used_percent:99,resets_at:sampleTime+1800},{provider:"antigravity",window_minutes:300,used_percent:25,resets_at:sampleTime+1800},{provider:"codex",window_minutes:10080,used_percent:84,resets_at:sampleTime+36000},{provider:"codex", window_minutes:300, used_percent:37, resets_at:sampleTime+1800}],
                 alerts: [{kind:"cost_spike", today:9, baseline:2}],
                 range: {totals, providers:[{...totals,provider:"codex",share:1}],models:[],
                   buckets:[sampleTime-86400,sampleTime].map(start=>({start,providers:{codex:totals,claude:{...totals,total:250}}}))}};
@@ -143,7 +145,11 @@ try {
   await page.locator(".terminal-panel").waitFor({state: "detached"});
   const bar=page.locator(".workspace-bar");
   await bar.getByText("37%").waitFor();
-  const quota=bar.locator('.bar-provider[data-quota="true"]');
+  const quota=bar.locator('.bar-provider[aria-label^="Codex"]');
+  await bar.getByText("25%").waitFor();
+  assert.equal(await bar.locator('.bar-provider[aria-label^="OpenCode"]').count(),0);
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  assert.equal(await page.evaluate(()=>window.quotaReads),1);
   assert.equal(await bar.locator('.bar-provider[data-quota="false"]').innerText(), "–");
   await quota.hover();
   assert.match(await quota.evaluate(el=>getComputedStyle(el,"::after").content), /Weekly · 84% used · resets/);

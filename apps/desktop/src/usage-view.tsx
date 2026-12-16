@@ -120,7 +120,7 @@ function UsageBody({
     [settings, setSettings] = useState(false),
     [hover, setHover] = useState(0),
     [chartActive, setChartActive] = useState(false);
-  const load = async (refresh = false) => {
+  const load = async () => {
     setBusy(true);
     try {
       setView(
@@ -129,7 +129,6 @@ function UsageBody({
           offset: offsetNow(),
           range,
           ...(provider !== "all" ? { provider } : {}),
-          ...(refresh ? { refresh: true } : {}),
         }),
       );
       warn("");
@@ -146,9 +145,9 @@ function UsageBody({
     void load();
   }, [range, provider]);
   useEffect(() => {
-    const handler = () => void load(true);
-    window.addEventListener("usage-refresh", handler);
-    return () => window.removeEventListener("usage-refresh", handler);
+    const handler = () => void load();
+    window.addEventListener("quotas-updated", handler);
+    return () => window.removeEventListener("quotas-updated", handler);
   }, [range, provider]);
   const change = async (req: Record<string, boolean | number>) => {
     try {

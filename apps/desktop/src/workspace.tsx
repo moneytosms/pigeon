@@ -22,7 +22,8 @@ import {
   CirclePlus,
   Copy,
   EllipsisVertical,
-  Hash,
+  NotebookPen,
+  ChevronDown,
   Gauge,
   LayoutDashboard,
   Link,
@@ -190,6 +191,7 @@ export function Workspace({ api }: { api: API }) {
   const [data, set] = useState<WorkspaceState>();
   const [offline, connectionLost] = useState(false);
   const [roomId, select] = useState("");
+  const [collapsed, collapse] = useState(false);
   const [panel, open] = useState<Panel>();
   const [input, type] = useState("");
   const [invite, reveal] = useState<Invite>();
@@ -435,6 +437,7 @@ export function Workspace({ api }: { api: API }) {
     if (next === "settings") type(data?.name ?? "");
   }
   function go(id: string) {
+    collapse(false);
     select(id);
     pickChannel("");
     setReply(undefined);
@@ -692,7 +695,14 @@ export function Workspace({ api }: { api: API }) {
         <Gauge />
         Usage
       </button>
-      <div className="row spread">
+      <button
+        onClick={() => go("local")}
+        aria-current={page === "room" && local ? "page" : undefined}
+        title="Private notes on this device"
+      >
+        <NotebookPen /> Local
+      </button>
+      <div className="row spread rooms-heading">
         <h3>Rooms</h3>
         <button
           aria-label="Create a room"
@@ -703,47 +713,61 @@ export function Workspace({ api }: { api: API }) {
         </button>
       </div>
       <nav aria-label="Your rooms">
-        {data.rooms.map((r) => {
-          const count = badge(r);
-          return (
-            <button
-              key={r.id}
-              onClick={() => go(r.id)}
-              aria-current={
-                page === "room" && room.id === r.id ? "page" : undefined
-              }
-              className={count ? "unread" : undefined}
-            >
-              <Hash />
-              <span dir="auto">{r.name}</span>
-              {r.pending.length > 0 && (
-                <b title="Waiting to join">{r.pending.length}</b>
-              )}
-              {count && (
-                <b
-                  className={count.mention ? "count mention" : "count"}
-                  aria-label={count.label}
-                  title={count.label}
+        {data.rooms
+          .filter((r) => r.id !== "local")
+          .map((r) => {
+            const count = badge(r);
+            const active = room.id === r.id && page === "room";
+            const expanded = active && !!channels && !collapsed;
+            return (
+              <div key={r.id} className="room-branch">
+                <button
+                  onClick={() =>
+                    active && channels ? collapse(!collapsed) : go(r.id)
+                  }
+                  aria-expanded={caps.channels ? expanded : undefined}
+                  aria-current={active && !expanded ? "page" : undefined}
+                  className={count ? "unread" : undefined}
                 >
-                  {count.text}
-                </b>
-              )}
-            </button>
-          );
-        })}
+                  <Users />
+                  <span dir="auto">{r.name}</span>
+                  {r.pending.length > 0 && (
+                    <b title="Waiting to join">{r.pending.length}</b>
+                  )}
+                  {count && (
+                    <b
+                      className={count.mention ? "count mention" : "count"}
+                      aria-label={count.label}
+                      title={count.label}
+                    >
+                      {count.text}
+                    </b>
+                  )}
+                  {caps.channels &&
+                    (expanded ? (
+                      <ChevronDown className="room-caret" />
+                    ) : (
+                      <ChevronRight className="room-caret" />
+                    ))}
+                </button>
+                {expanded && channels && (
+                  <div className="room-children">
+                    <ChannelList
+                      list={channels}
+                      current={channel}
+                      owner={room.owner}
+                      pick={goChannel}
+                      manage={(add) => {
+                        show("Channels");
+                        setManageAdd(add);
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
       </nav>
-      {channels && (
-        <ChannelList
-          list={channels}
-          current={channel}
-          owner={room.owner}
-          pick={goChannel}
-          manage={(add) => {
-            show("Channels");
-            setManageAdd(add);
-          }}
-        />
-      )}
       <button onClick={() => show("Join a room")}>
         <Link />
         Join a room
@@ -857,7 +881,7 @@ export function Workspace({ api }: { api: API }) {
           </button>
           {page === "room" ? (
             <>
-              <Hash />
+              {local ? <NotebookPen /> : <Users />}
               <h1 dir="auto">{room.name}</h1>
               {ending && <small className="ends">{ending}</small>}
               {!local && room.state === "open" && (

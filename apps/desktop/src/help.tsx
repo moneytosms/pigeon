@@ -25,7 +25,7 @@ const groups: { title: string; topics: Topic[] }[] = [
       },
       {
         title: "Usage",
-        text: "Cost and tokens from Claude Code, Codex, Antigravity and OpenCode logs on this computer. Costs are estimates at API list prices; models with no published price show as Unpriced. Pick a provider and a range from 24 hours to 90 days, switch between Cost, Tokens and Limits, and break totals down by model or day.",
+        text: "Cost and tokens from Claude Code, Codex, Antigravity and OpenCode logs on this computer. Claude limits require local Orca readings. Antigravity uses its signed-in usage command. Costs are estimates at API list prices. Models with no published price show as Unpriced. Pick a provider and a range from 24 hours to 90 days, switch between Cost, Tokens and Limits, and break totals down by model or day.",
       },
     ],
   },
@@ -46,7 +46,7 @@ const groups: { title: string; topics: Topic[] }[] = [
       },
       {
         title: "Workspace controls",
-        text: "Alt+B toggles the sidebar. The bottom bar shows running agents and the percentage of each reported short-term limit used. Hover over a provider for resets. Settings > Workspace controls appearance and visible items. Ctrl + backtick opens your preferred desktop terminal. Use the arrow beside the terminal button to choose another.",
+        text: "Alt+B toggles the sidebar. The bottom bar shows running agents and the percentage of each reported short-term limit used. Only signed-in providers appear. Hover for weekly limits and resets. Refresh checks quotas on demand. Settings > Workspace controls appearance and visible items. Ctrl + backtick opens your preferred desktop terminal. Use the arrow beside the terminal button to choose another.",
       },
     ],
   },

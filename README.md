@@ -104,6 +104,8 @@ status alone never grants permission to publish.
 - **Board and usage:** `pigeon board` tracks milestones, lists and lanes with an
   estimated finish range. `pigeon usage on` reads local Claude Code, Codex,
   Antigravity and OpenCode records. Costs are API list-price estimates.
+  The status bar checks signed-in providers on demand. Claude limits require
+  Orca’s local readings. Antigravity uses its own CLI to check account limits.
   [Commands](docs/lean.md).
 - **Rules:** `pigeon autonomy --room ROOM ask|draft|auto` sets how far your pigeon
   goes in a room. [Permissions](docs/pigeon-permissions.md).
