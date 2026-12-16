@@ -263,7 +263,7 @@ impl Server {
                 crate::watch::request(&self.home, req)
             }
             "board" | "board_refresh" | "board_add" | "board_remove" | "board_item"
-            | "board_check" | "board_metrics" | "board_guess" => {
+            | "board_check" | "board_rename" | "board_metrics" | "board_guess" => {
                 crate::board::request(&self.home, req)
             }
             "usage" | "usage_set" | "usage_otel" => crate::usage::request(&self.home, req),
