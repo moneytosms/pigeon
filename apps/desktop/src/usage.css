@@ -101,12 +101,17 @@
   font-size: 20px;
   font-weight: 500;
 }
-.usage-alerts {
-  margin: 0;
-  padding: 8px 12px 8px 28px;
-  border-radius: 6px;
-  background: var(--raised);
-  color: var(--warning);
+.usage-limit-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-limit-summary strong {
+  color: var(--text);
+  font-weight: 500;
 }
 .usage-settings {
   display: grid;

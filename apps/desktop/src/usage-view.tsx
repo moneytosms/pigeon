@@ -15,7 +15,6 @@ import "./usage.css";
 import type { API } from "./view-api.ts";
 import { plainError } from "./capabilities.ts";
 import {
-  alertText,
   formatCost,
   formatShare,
   formatTokens,
@@ -229,21 +228,7 @@ function UsageBody({
   const tokenSum = tokenTypes.reduce((n, [, v]) => n + v, 0);
   return (
     <div className="usage">
-      {metric !== "limits" && (
-        <p className="usage-note">
-          Read from Claude Code, Codex, Antigravity and OpenCode logs on this
-          device. Costs are estimates at API list prices; subscription plans
-          aren't billed per token.
-        </p>
-      )}
       {problem && <p role="alert">{problem}</p>}
-      {view.alerts.length > 0 && (
-        <ul className="usage-alerts">
-          {view.alerts.map((a, i) => (
-            <li key={i}>{alertText(a)}</li>
-          ))}
-        </ul>
-      )}
       {metric === "limits" ? (
         <section className="usage-card">
           <h2>Limits</h2>
@@ -599,6 +584,16 @@ function UsageBody({
           </section>
         </>
       )}
+      {metric !== "limits" && view.limits.length > 0 && (
+        <div className="usage-limit-summary">
+          {view.limits.map((l) => (
+            <span key={l.provider + l.window_minutes}>
+              {providerName(l.provider)} {windowName(l.window_minutes)}{" "}
+              <strong>{Math.round(l.used_percent)}%</strong>
+            </span>
+          ))}
+        </div>
+      )}
       <div className="usage-settings">
         <Button onClick={() => setSettings(!settings)}>Usage settings</Button>
         {settings && (
@@ -662,6 +657,12 @@ function UsageBody({
           </section>
         )}
       </div>
+      {metric !== "limits" && (
+        <small className="usage-note">
+          Based on local Claude Code, Codex, Antigravity and OpenCode logs.
+          Costs use API list prices and may differ from your subscription bill.
+        </small>
+      )}
     </div>
   );
 }

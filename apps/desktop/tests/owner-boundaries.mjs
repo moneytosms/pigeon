@@ -30,6 +30,9 @@ try {
     window.deliveries = [];
     window.privateRequests = [];
     window.askReviews = [];
+    window.projectLibrary = [];
+    window.roomProjects = [];
+    window.projectRequests = [];
     window.finishPrivate = undefined;
     window.unexpected = [];
     window.__TAURI_INTERNALS__ = {
@@ -41,8 +44,17 @@ try {
             throw "invalid_request";
           switch (q.op) {
             case "presence": return { mode: "available", status: "" };
-            case "usage": return { enabled: true, limits: [{ provider: "codex", window_minutes: 300, used_percent: 37, resets_at: sampleTime + 1800 }] };
-            case "ask_settings": return {configured: true, project: "/fixture/alpha", provider: "codex", trusted: [], paused: false, profile: window.savedProfile};
+            case "usage": {
+              const totals = {total: 1250, cost: 9, sessions: 2, unpriced: 0, cache_savings: 0,
+                tokens: {input: 1000, output: 250, cache_read: 0, cache_5m: 0, cache_1h: 0}};
+              return {enabled: true, limits: [{provider:"codex", window_minutes:300, used_percent:37, resets_at:sampleTime+1800}],
+                alerts: [{kind:"cost_spike", today:9, baseline:2}],
+                range: {totals, providers:[{...totals,provider:"codex",share:1}],models:[],
+                  buckets:[sampleTime-86400,sampleTime].map(start=>({start,providers:{codex:totals}}))}};
+            }
+            case "ask_settings": return {configured: true, project: "/fixture/alpha", projects: window.roomProjects, library: window.projectLibrary, provider: "codex", trusted: [], paused: false, profile: window.savedProfile};
+            case "project_save": window.projectRequests.push(q); window.projectLibrary = [{name: q.name, folders: q.folders, rooms: 0}]; return {};
+            case "ask_binding": window.projectRequests.push(q); window.roomProjects = q.projects; return {};
             case "ask_profile_set": window.savedProfile = q; return { saved: true };
             case "ask_log": return [];
             case "autonomy_get": return { rooms: [{room: "First", provider: "codex", level: "ask", provider_cleared: false}] };
@@ -118,6 +130,24 @@ try {
   await page.locator(".terminal-panel").waitFor({state: "detached"});
   await page.getByText("37% used").waitFor();
   await page.getByRole("button", { name: "Your pigeon", exact: true }).click();
+  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByLabel("Project name").fill("Fixture project");
+  await page.getByLabel("Folder 1").fill("/fixture/alpha");
+  await page.getByRole("button", { name: "Add folder" }).click();
+  await page.getByRole("textbox", { name: "Folder 2" }).fill("/fixture/beta");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const project = page.getByRole("checkbox", { name: "Fixture project" });
+  await project.waitFor();
+  assert.equal(await project.isChecked(), true);
+  await project.uncheck();
+  await project.check();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Save for this room" }).click();
+  await page.waitForFunction(() => window.roomProjects.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.projectRequests), [
+    {op: "project_save", name: "Fixture project", folders: ["/fixture/alpha", "/fixture/beta"]},
+    {op: "ask_binding", room: "First", provider: "codex", projects: ["Fixture project"]},
+  ]);
   await page.getByText("Prompt and model").click();
   await page.getByLabel("System prompt").fill("Use two sentences.");
   await page.getByLabel("Codex model").fill("fixture-model");
@@ -127,6 +157,7 @@ try {
   assert.equal(await page.evaluate(() => window.savedProfile.model), "fixture-model");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Your pigeon", exact: true }).click();
+  assert.equal(await page.getByRole("checkbox", { name: "Fixture project" }).isChecked(), true);
   await page.getByText("Prompt and model").click();
   assert.equal(await page.getByLabel("System prompt").inputValue(), "Use two sentences.");
   if (process.env.PIGEON_UI_PROOF) await page.screenshot({path: join(process.env.PIGEON_UI_PROOF, "profile.png")});
@@ -233,6 +264,13 @@ try {
     { op: "cancel", request_id: privateRequests[0].request_id },
   ]);
   assert.equal(await page.evaluate(() => window.deliveries.length), 2, "private query never sends a room message");
+  await page.getByRole("button", { name: "Usage", exact:true }).click();
+  await page.locator(".usage-total").waitFor();
+  assert.equal(await page.locator(".usage-alerts").count(), 0);
+  assert.equal(await page.getByText(/twice the 7-day average/).count(), 0);
+  assert.match(await page.locator(".usage-limit-summary").innerText(), /37%/);
+  assert.equal(await page.locator(".usage > :last-child.usage-note").count(), 1);
+  if (process.env.PIGEON_UI_PROOF) await page.screenshot({path:join(process.env.PIGEON_UI_PROOF,"usage-clean.png")});
   assert.deepEqual(await page.evaluate(() => window.unexpected), []);
   assert.deepEqual(errors, []);
   console.log("Workspace message, attribution and room boundaries passed");
