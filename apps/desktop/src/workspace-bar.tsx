@@ -129,7 +129,8 @@ export function WorkspaceBar({
     ]
       .filter(Boolean)
       .join("\n");
-    return [{ id, detail, percent: short?.used_percent }];
+    // A spent weekly pool disables the short one, so fall back to it.
+    return [{ id, detail, percent: (short ?? limits.at(-1))?.used_percent }];
   });
   const app = terminals.find((t) => t.value === prefs.terminal);
   const mode =
