@@ -9,6 +9,17 @@ import {
   tokenCount,
   windowName,
 } from "../src/usage-model.ts";
+import { formatTokens, formatCost, formatShare } from "../src/usage-model.ts";
+
+test("formats usage report values", () => {
+  assert.equal(formatTokens(1_400_000_000), "1.40B");
+  assert.equal(formatTokens(379_000_000), "379M");
+  assert.equal(formatTokens(32_200), "32.2K");
+  assert.equal(formatTokens(812), "812");
+  assert.equal(formatCost(194.21), "$194.21");
+  assert.equal(formatCost(1234.5), "$1,234.50");
+  assert.equal(formatShare(0.471), "47.1%");
+});
 
 test("formats counts, windows and alerts", () => {
   assert.equal(compact(1500), "1.5K");

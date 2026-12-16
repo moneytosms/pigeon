@@ -71,7 +71,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("board_metrics") => &["goal", "metrics"],
         Some("board_guess") => &["goal", "text"],
         Some("ask_stats") => &[],
-        Some("usage") => &["offset", "days", "refresh"],
+        Some("usage") => &["offset", "days", "refresh", "range", "provider"],
         // The OTLP receiver and its token stay CLI-only (`usage_otel`).
         Some("usage_set") => &["enabled", "claude", "codex", "limit_alert"],
         Some("agent_board") => &[],

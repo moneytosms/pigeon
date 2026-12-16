@@ -124,6 +124,243 @@ pub struct Report {
     pub alerts: Vec<Alert>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct RangeCell {
+    pub tokens: Tokens,
+    pub total: u64,
+    pub cost: f64,
+    pub unpriced: u64,
+    pub sessions: u64,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct RangeBucket {
+    pub start: u64,
+    pub providers: BTreeMap<Provider, RangeCell>,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct RangeProvider {
+    pub provider: Provider,
+    pub sessions: u64,
+    pub tokens: Tokens,
+    pub total: u64,
+    pub cost: f64,
+    pub unpriced: u64,
+    pub share: f64,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct RangeModel {
+    pub provider: Provider,
+    pub model: String,
+    pub priced: bool,
+    pub tokens: Tokens,
+    pub total: u64,
+    pub cost: Option<f64>,
+    pub sessions: u64,
+    pub share: f64,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct RangeTotals {
+    pub tokens: Tokens,
+    pub total: u64,
+    pub sessions: u64,
+    pub cost: f64,
+    pub unpriced: u64,
+    pub cache_savings: Option<f64>,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct RangeReport {
+    pub name: String,
+    pub start: u64,
+    pub end: u64,
+    pub buckets: Vec<RangeBucket>,
+    pub providers: Vec<RangeProvider>,
+    pub totals: RangeTotals,
+    pub models: Vec<RangeModel>,
+}
+type ProviderAcc = (Tokens, u64, f64, u64, HashSet<String>);
+type ModelAcc = (Tokens, u64, f64, u64, HashSet<String>, bool);
+
+pub fn build_range(
+    records: &[Record],
+    now: u64,
+    offset: i64,
+    name: &str,
+    filter: Option<Provider>,
+) -> RangeReport {
+    let hourly = name == "24h";
+    let span = if hourly {
+        24 * 3600
+    } else {
+        (match name {
+            "7d" => 7,
+            "30d" => 30,
+            _ => 90,
+        }) * DAY
+    };
+    let end = now.saturating_add(1);
+    let start = end.saturating_sub(span);
+    let bucket_count = if hourly { 24 } else { span / DAY } as usize;
+    let step = if hourly { 3600 } else { DAY };
+    let bucket_start = |at: u64| {
+        if hourly {
+            ((local(at, offset)).div_euclid(step as i64) * step as i64 - offset).max(0) as u64
+        } else {
+            ((local(at, offset)).div_euclid(DAY as i64) * DAY as i64 - offset).max(0) as u64
+        }
+    };
+    let first = if hourly {
+        bucket_start(end - 1).saturating_sub(23 * step)
+    } else {
+        bucket_start(end - 1).saturating_sub((bucket_count as u64 - 1) * DAY)
+    };
+    let starts: Vec<u64> = (0..bucket_count).map(|i| first + i as u64 * step).collect();
+    let mut buckets: Vec<RangeBucket> = starts
+        .into_iter()
+        .map(|start| RangeBucket {
+            start,
+            providers: BTreeMap::new(),
+        })
+        .collect();
+    let mut pmap: HashMap<Provider, ProviderAcc> = HashMap::new();
+    let mut mmap: HashMap<(Provider, String), ModelAcc> = HashMap::new();
+    let mut all = Tokens::default();
+    let mut cost = 0.0;
+    let mut unpriced = 0;
+    let mut savings = 0.0;
+    let mut priced = 0;
+    let mut all_sessions = HashSet::new();
+    let mut bucket_sessions: Vec<HashSet<(Provider, String)>> =
+        (0..bucket_count).map(|_| HashSet::new()).collect();
+    for r in records
+        .iter()
+        .filter(|r| r.at >= start && r.at < end && filter.is_none_or(|p| p == r.provider))
+    {
+        let idx = if hourly {
+            (r.at / step).saturating_sub(first) as usize
+        } else {
+            bucket_start(r.at).saturating_sub(first).div_euclid(step) as usize
+        };
+        let c = price::cost(&r.model, &r.tokens, r.fast);
+        let cell = buckets[idx]
+            .providers
+            .entry(r.provider)
+            .or_insert_with(|| RangeCell {
+                tokens: Tokens::default(),
+                total: 0,
+                cost: 0.0,
+                unpriced: 0,
+                sessions: 0,
+            });
+        cell.tokens.add(&r.tokens);
+        cell.total += r.tokens.total();
+        let (pc, pu) = if let Some(v) = c {
+            cell.cost += v;
+            (v, 0)
+        } else {
+            cell.unpriced += r.tokens.total();
+            (0.0, r.tokens.total())
+        };
+        let session = !r.session.is_empty();
+        if session {
+            bucket_sessions[idx].insert((r.provider, r.session.clone()));
+        }
+        let pe = pmap
+            .entry(r.provider)
+            .or_insert_with(|| (Tokens::default(), 0, 0.0, 0, HashSet::new()));
+        pe.0.add(&r.tokens);
+        pe.1 += r.tokens.total();
+        pe.2 += pc;
+        pe.3 += pu;
+        if session {
+            pe.4.insert(r.session.clone());
+            all_sessions.insert((r.provider, r.session.clone()));
+        }
+        let model = price::normalize(&r.model);
+        let me = mmap
+            .entry((r.provider, model.clone()))
+            .or_insert_with(|| (Tokens::default(), 0, 0.0, 0, HashSet::new(), c.is_some()));
+        me.0.add(&r.tokens);
+        me.1 += r.tokens.total();
+        me.2 += pc;
+        me.3 += pu;
+        if session {
+            me.4.insert(r.session.clone());
+        }
+        all.add(&r.tokens);
+        if let Some(v) = c {
+            cost += v;
+            if let Some(p) = price::lookup(&r.model, r.tokens.prompt()) {
+                let scale = if r.fast && p.fast { 2.0 } else { 1.0 };
+                savings += r.tokens.cache_read as f64 * (p.input - p.read) * scale / 1_000_000.0;
+            }
+            priced += 1;
+        } else {
+            unpriced += r.tokens.total();
+        }
+    }
+    for (b, ss) in buckets.iter_mut().zip(bucket_sessions) {
+        for (provider, cell) in &mut b.providers {
+            cell.sessions = ss.iter().filter(|(p, _)| p == provider).count() as u64;
+        }
+    }
+    let total = all.total();
+    let providers: Vec<RangeProvider> = pmap
+        .into_iter()
+        .map(|(provider, (tokens, t, c, u, s))| RangeProvider {
+            provider,
+            sessions: s.len() as u64,
+            tokens,
+            total: t,
+            cost: c,
+            unpriced: u,
+            share: if total == 0 {
+                0.0
+            } else {
+                t as f64 / total as f64
+            },
+        })
+        .collect();
+    let models: Vec<RangeModel> = mmap
+        .into_iter()
+        .map(
+            |((provider, model), (tokens, t, c, _u, s, priced))| RangeModel {
+                provider,
+                model,
+                priced,
+                tokens,
+                total: t,
+                cost: priced.then_some(c),
+                sessions: s.len() as u64,
+                share: if total == 0 {
+                    0.0
+                } else {
+                    t as f64 / total as f64
+                },
+            },
+        )
+        .collect();
+    let mut providers = providers;
+    providers.sort_by_key(|a| std::cmp::Reverse(a.total));
+    let mut models = models;
+    models.sort_by_key(|a| std::cmp::Reverse(a.total));
+    RangeReport {
+        name: name.into(),
+        start,
+        end,
+        buckets,
+        providers,
+        totals: RangeTotals {
+            tokens: all,
+            total,
+            sessions: all_sessions.len() as u64,
+            cost,
+            unpriced,
+            cache_savings: (priced > 0).then_some(savings),
+        },
+        models,
+    }
+}
+
 fn local(at: u64, offset: i64) -> i64 {
     at as i64 + offset
 }

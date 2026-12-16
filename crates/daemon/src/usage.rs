@@ -23,7 +23,7 @@ use std::{
 
 type Out<T> = Result<T, String>;
 
-const KEEP_SECS: u64 = 35 * 86_400;
+const KEEP_SECS: u64 = 92 * 86_400;
 const MAX_FILES: usize = 4000;
 const MAX_DEPTH: usize = 6;
 const MAX_LINE: usize = 4 * 1024 * 1024;
@@ -341,6 +341,19 @@ fn report(home: &Path, req: &Value) -> Out<Value> {
             .filter(|d| (1..=30).contains(d))
             .ok_or("invalid_request")? as u32,
     };
+    let range = match req.get("range") {
+        None => None,
+        Some(Value::String(v)) if ["24h", "7d", "30d", "90d"].contains(&v.as_str()) => {
+            Some(v.as_str())
+        }
+        Some(_) => return Err("invalid_request".into()),
+    };
+    let provider = match req.get("provider") {
+        None => None,
+        Some(Value::String(v)) if v == "claude" => Some(pigeon_usage::Provider::Claude),
+        Some(Value::String(v)) if v == "codex" => Some(pigeon_usage::Provider::Codex),
+        Some(_) => return Err("invalid_request".into()),
+    };
     let at = now();
     let mut guard = SCAN.lock().map_err(|_| "usage_unavailable")?;
     let scan = guard.get_or_insert_with(Scan::default);
@@ -383,6 +396,12 @@ fn report(home: &Path, req: &Value) -> Out<Value> {
         Value::Null
     };
     let mut out = serde_json::to_value(built).map_err(|_| "usage_unavailable")?;
+    if let Some(name) = range {
+        out["range"] = serde_json::to_value(pigeon_usage::build_range(
+            &records, at, offset, name, provider,
+        ))
+        .map_err(|_| "usage_unavailable")?;
+    }
     out["enabled"] = json!(true);
     out["settings"] = public(&s);
     out["asks"] = asks;
