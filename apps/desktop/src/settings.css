@@ -76,6 +76,52 @@
   padding: 0;
   list-style: none;
 }
+.provider-status {
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 12px;
+}
+.provider-disclosure {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.provider-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+.provider-chips span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.provider-chips img {
+  flex: none;
+}
+.settings-provider > .row {
+  flex-wrap: wrap;
+}
+.settings-provider > .row > .row {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.settings-provider > .row > .row small {
+  color: var(--muted);
+}
+.settings-signin {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.settings-signin small {
+  grid-column: 1/-1;
+}
 .settings-provider {
   display: grid;
   gap: 8px;

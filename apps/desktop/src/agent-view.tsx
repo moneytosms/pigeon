@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Clock3, LockKeyhole } from "lucide-react";
 import { ProviderIcon, providerName } from "./provider-icon.tsx";
+import { Button, Select } from "./ui/components.tsx";
 import { time, type API, type Provider, type Session } from "./view-api.ts";
 
 export function useProviders(api: API) {
@@ -29,16 +30,20 @@ export function readiness(p: Provider) {
   if (!p.installed) return "Not installed";
   if (p.signed_in === false) return "Sign in required";
   if (p.signed_in == null) return "Sign-in not verified";
-  return p.approval_only ? "Review required" : "Ready";
+  return p.approval_only ? "You review answers" : "Ready";
 }
 
-export function Agents({ api }: { api: API }) {
+export function Agents({
+  api,
+  openSettings = () => {},
+}: {
+  api: API;
+  openSettings?: () => void;
+}) {
   const { all, problem, refresh } = useProviders(api);
   const [selected, choose] = useState("");
-  const provider =
-    all?.find((p) => p.id === selected) ??
-    all?.find((p) => p.installed) ??
-    all?.[0];
+  const installed = all?.filter((p) => p.installed) ?? [];
+  const provider = installed.find((p) => p.id === selected) ?? installed[0];
   return (
     <section className="owner-panel">
       <div className="row">
@@ -55,32 +60,49 @@ export function Agents({ api }: { api: API }) {
         </p>
       ) : !all ? (
         <p>Checking installed providers…</p>
-      ) : !all.length ? (
+      ) : !installed.length ? (
         <p>No providers found.</p>
       ) : (
         <label className="agents-provider">
           Provider{" "}
-          <select
+          <Select
+            label="Provider"
             value={provider?.id ?? ""}
-            onChange={(e) => choose(e.target.value)}
-          >
-            {all.map((p) => (
-              <option key={p.id} value={p.id}>
-                {providerName(p.id)} · {readiness(p)}
-              </option>
-            ))}
-          </select>
-          {provider && <ProviderIcon id={provider.id} />}
+            onChange={choose}
+            options={installed.map((p) => ({
+              value: p.id,
+              label: providerName(p.id),
+              icon: <ProviderIcon id={p.id} />,
+              hint: p.approval_only
+                ? "You review answers"
+                : p.signed_in === false
+                  ? "Sign in needed"
+                  : "Ready",
+            }))}
+          />
         </label>
       )}
       {provider && (
-        <ProjectInspector key={provider.id} api={api} provider={provider} />
+        <ProjectInspector
+          key={provider.id}
+          api={api}
+          provider={provider}
+          openSettings={openSettings}
+        />
       )}
     </section>
   );
 }
 
-function ProjectInspector({ api, provider }: { api: API; provider: Provider }) {
+function ProjectInspector({
+  api,
+  provider,
+  openSettings,
+}: {
+  api: API;
+  provider: Provider;
+  openSettings: () => void;
+}) {
   const [project, pick] = useState("");
   const [scope, useScope] = useState("");
   const [sessions, list] = useState<Session[]>();
@@ -151,7 +173,18 @@ function ProjectInspector({ api, provider }: { api: API; provider: Provider }) {
       }
     };
   }, [request, api, session, scope, question, provider.id]);
-  if (!enabled) return <p>{"This provider is not ready for questions yet."}</p>;
+  if (!enabled)
+    return (
+      <div>
+        <p>
+          {provider.signed_in === false
+            ? `${providerName(provider.id)} needs sign-in before it can answer.`
+            : `${providerName(provider.id)} is still checking sign-in status.`}{" "}
+          Run its sign-in command in Settings, then refresh.
+        </p>
+        <Button onClick={openSettings}>Open Settings</Button>
+      </div>
+    );
   const groups = new Map<string, Session[]>();
   for (const row of sessions ?? []) {
     if (!groups.has(row.project)) groups.set(row.project, []);
@@ -226,7 +259,9 @@ function ProjectInspector({ api, provider }: { api: API; provider: Provider }) {
               placeholder="What changed?"
             />
           </label>
-          <small>Sent to {provider.id}, never to your room.</small>
+          <small>
+            Sent to {providerName(provider.id)}, never to your room.
+          </small>
           {request ? (
             <button
               onClick={() => {

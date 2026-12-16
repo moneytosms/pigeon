@@ -13,6 +13,7 @@ import { ProviderIcon, providerName } from "./provider-icon.tsx";
 import type { API, Provider } from "./view-api.ts";
 import type { NotifySettings } from "./notify.ts";
 import { initials } from "./view-api.ts";
+import { Button, IconButton, Loading } from "./ui/components.tsx";
 import "./settings.css";
 
 type Section = "Profile" | "Notifications" | "Providers";
@@ -137,10 +138,10 @@ function Providers({ api }: { api: API }) {
     <section>
       <div className="row spread">
         <h2>Providers</h2>
-        <button onClick={refresh}>
+        <Button onClick={refresh}>
           <RefreshCw />
           Refresh
-        </button>
+        </Button>
       </div>
       {problem ? (
         <p role="alert">
@@ -148,17 +149,48 @@ function Providers({ api }: { api: API }) {
           refresh.
         </p>
       ) : !all ? (
-        <p>Checking installed providers…</p>
+        <Loading label="Checking providers" />
       ) : !all.length ? (
         <p>No providers found.</p>
       ) : (
-        <ul className="settings-providers">
-          {all.map((p) => (
-            <ProviderRow key={p.id} provider={p} />
-          ))}
-        </ul>
+        <>
+          <h3>Set up</h3>
+          <ul className="settings-providers">
+            {all
+              .filter((p) => p.installed)
+              .map((p) => (
+                <ProviderRow key={p.id} provider={p} />
+              ))}
+          </ul>
+          <NotInstalled providers={all.filter((p) => !p.installed)} />
+        </>
       )}
     </section>
+  );
+}
+
+function NotInstalled({ providers }: { providers: Provider[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button
+        className="provider-disclosure"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {providers.length} more providers not installed
+      </button>
+      {open && (
+        <div className="provider-chips">
+          {providers.map((p) => (
+            <span key={p.id} title={p.sign_in || providerName(p.id)}>
+              <ProviderIcon id={p.id} size={16} />
+              {providerName(p.id)}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -186,21 +218,28 @@ function ProviderRow({ provider }: { provider: Provider }) {
     <li className="settings-provider">
       <div className="row spread">
         <span className="row">
-          <ProviderIcon id={provider.id} />
+          <ProviderIcon id={provider.id} size={24} />
           {providerName(provider.id)}
           {provider.version && <small>{provider.version}</small>}
         </span>
-        <small>{readiness(provider)}</small>
+        <span className="provider-status">{readiness(provider)}</span>
       </div>
-      {!provider.installed && <small>Not installed on this computer.</small>}
+      {provider.approval_only ? (
+        <small>
+          Pigeon drafts answers with {providerName(provider.id)}; you approve
+          each one in Requests before it is sent.
+        </small>
+      ) : null}
       {needsSignIn && (
         <div className="settings-signin">
           <code>{provider.sign_in}</code>
-          <button onClick={copy}>
-            {copied ? <Check /> : <Copy />}
-            {copied ? "Copied" : "Copy"}
-          </button>
-          <small>Run this in a terminal, then press Refresh.</small>
+          <IconButton
+            aria-label="Copy sign-in command"
+            title={copied ? "Copied" : "Copy command"}
+            onClick={copy}
+            icon={copied ? <Check /> : <Copy />}
+          />
+          <small>Run in a terminal, then Refresh</small>
           {failed && (
             <small role="alert">
               Couldn’t copy. Select the command and copy it yourself.
@@ -214,7 +253,7 @@ function ProviderRow({ provider }: { provider: Provider }) {
 
 function readiness(p: Provider) {
   if (!p.installed) return "Not installed";
-  if (p.signed_in === false) return "Sign in required";
-  if (p.signed_in == null) return "Sign-in not verified";
-  return p.approval_only ? "Review required" : "Ready";
+  if (p.signed_in === false) return "Sign in needed";
+  if (p.signed_in == null) return "Checking";
+  return p.approval_only ? "You review answers" : "Ready";
 }

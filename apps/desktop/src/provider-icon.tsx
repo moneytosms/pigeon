@@ -13,6 +13,23 @@ const names: Record<string, string> = {
   claude: "Claude Code",
   codex: "Codex",
   opencode: "OpenCode",
+  gemini: "Gemini CLI",
+  qwen: "Qwen Code",
+  goose: "goose",
+  kimi: "Kimi CLI",
+  kilo: "Kilo Code",
+  cline: "Cline",
+  auggie: "Auggie (Augment)",
+  codebuddy: "CodeBuddy Code",
+  copilot: "GitHub Copilot CLI",
+  cursor: "Cursor Agent",
+  devin: "Devin",
+  droid: "Factory Droid",
+  hermes: "Hermes Agent",
+  kiro: "Kiro CLI",
+  mimo: "MiMo Code",
+  "qoder-cn": "Qoder CLI (China)",
+  dsh: "DeepSeek Harness",
 };
 
 export function providerName(id: string): string {
