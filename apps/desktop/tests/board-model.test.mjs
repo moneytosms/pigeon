@@ -166,7 +166,7 @@ test("agent board: quota and run wording", async () => {
   );
   assert.match(
     runText({ at: 1, trigger: "owner", outcome: "failed:invalid_spec", repeat: 0 }),
-    /not usable/,
+    /wasn.t usable/,
   );
   assert.equal(agentError("confirm_quota"), "Check the run count, then turn it on again.");
 });
