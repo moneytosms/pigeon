@@ -1,0 +1,74 @@
+/* Request cards: sender and room, a short reason, a status chip, then actions. */
+.workspace .request {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--border);
+}
+.workspace .request-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.workspace .request-head > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--subtle);
+  flex: none;
+}
+.workspace .request-who {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workspace .request-meta {
+  color: var(--subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.workspace .request-chip {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.workspace .request-chip.request-review {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.workspace .request-chip.request-failed {
+  color: var(--warning);
+}
+.workspace .request-reason {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.workspace .request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.workspace .request-actions small {
+  margin-right: auto;
+}
+.workspace .request-field {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.workspace .request-field > span {
+  color: var(--muted);
+}
+.workspace .request-list {
+  display: grid;
+  gap: 12px;
+}

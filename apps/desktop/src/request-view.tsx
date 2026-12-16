@@ -10,6 +10,24 @@ import {
 } from "./view-api.ts";
 import { readiness, useProviders } from "./agent-view.tsx";
 import { plainError } from "./capabilities.ts";
+import { ProviderIcon, providerName } from "./provider-icon.tsx";
+import {
+  Button,
+  Checkbox,
+  Select,
+  TextArea,
+  TextInput,
+} from "./ui/components.tsx";
+import "./request-view.css";
+
+const statusLabel: Record<string, string> = {
+  checking: "Checking",
+  running: "Drafting",
+  review: "Ready to review",
+  publishing: "Sending",
+  failed: "Failed",
+};
+
 export function RequestReview({
   row,
   room,
@@ -45,13 +63,22 @@ export function RequestReview({
     }
   }
   return (
-    <section className="review">
-      <div className="row">
-        <Bird />
-        <strong>{name} asked your pigeon</strong>
-        <small>{time(row.at)}</small>
-      </div>
-      <p dir="auto">{row.question}</p>
+    <section className="review request">
+      <header className="request-head">
+        <Bird aria-hidden="true" />
+        <span className="request-who">
+          <strong>{name}</strong> asked your pigeon
+        </span>
+        <span className="request-meta">
+          {room.name} · {time(row.at)}
+        </span>
+        <span className={`request-chip request-${row.status}`}>
+          {statusLabel[row.status] ?? row.status}
+        </span>
+      </header>
+      <p className="request-reason" dir="auto">
+        {row.question}
+      </p>
       {row.held ? (
         <small>Not sent on its own: {row.held}.</small>
       ) : (
@@ -65,51 +92,57 @@ export function RequestReview({
             Preparing a draft shares the question and selected project context
             with your provider.
           </small>
-          <div className="row">
-            <button disabled={busy} onClick={() => decide("decline")}>
+          <div className="request-actions">
+            <Button disabled={busy} onClick={() => decide("decline")}>
               Decline
-            </button>
-            <button
+            </Button>
+            <Button
               disabled={busy}
-              className="primary"
+              variant="primary"
               onClick={() => decide("prepare")}
             >
               Prepare draft
-            </button>
+            </Button>
           </div>
         </>
       ) : row.status === "review" ? (
         <>
-          <label>
+          <label className="request-field">
             Private draft
-            <textarea
+            <TextArea
               rows={3}
               value={text}
               onChange={(e) => edit(e.target.value)}
             />
           </label>
-          <div className="row">
-            <button disabled={busy} onClick={() => decide("decline")}>
-              <X />
+          <div className="request-actions">
+            <Button
+              disabled={busy}
+              icon={<X />}
+              onClick={() => decide("decline")}
+            >
               Decline
-            </button>
-            <button
+            </Button>
+            <Button
               disabled={busy || !text.trim()}
-              className="primary"
+              variant="primary"
+              icon={<Check />}
               onClick={() => decide("approve")}
             >
-              <Check />
               Approve and send
-            </button>
+            </Button>
           </div>
         </>
       ) : row.status === "running" ? (
-        <div className="row">
+        <div className="request-actions">
           <small role="status">Preparing a private draft…</small>
-          <button disabled={busy} onClick={() => decide("decline")}>
-            <X />
+          <Button
+            disabled={busy}
+            icon={<X />}
+            onClick={() => decide("decline")}
+          >
             Cancel draft
-          </button>
+          </Button>
         </div>
       ) : (
         <small>
@@ -191,24 +224,26 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
     <div className="settings">
       <small>Private to you · {room.name}</small>
       {problem && <p role="alert">Provider status is unavailable.</p>}
-      <label>
-        Provider
-        <select value={provider} onChange={(e) => choose(e.target.value)}>
-          <option value="">Choose a provider</option>
-          {all?.map((p) => (
-            <option
-              key={p.id}
-              value={p.id}
-              disabled={!p.installed || p.signed_in === false}
-            >
-              {p.id} · {readiness(p)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
+      <div className="request-field">
+        <span>Provider</span>
+        <Select
+          label="Provider"
+          width="full"
+          value={provider}
+          placeholder="Choose a provider"
+          onChange={choose}
+          options={(all ?? []).map((p) => ({
+            value: p.id,
+            label: providerName(p.id),
+            icon: <ProviderIcon id={p.id} size={16} />,
+            hint: readiness(p),
+            disabled: !p.installed || p.signed_in === false,
+          }))}
+        />
+      </div>
+      <label className="request-field">
         Project directory
-        <input
+        <TextInput
           value={project}
           onChange={(e) => pick(e.target.value)}
           placeholder="/absolute/path/to/project"
@@ -218,8 +253,8 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
         Questions and relevant project material can go to your provider. You
         review replies before sharing unless you turn on more below.
       </p>
-      <button
-        className="primary"
+      <Button
+        variant="primary"
         disabled={
           busy ||
           !state ||
@@ -238,37 +273,35 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
         }
       >
         Save for this room
-      </button>
+      </Button>
       {state && (
-        <button
+        <Button
           disabled={busy}
+          icon={<CirclePause />}
           onClick={() => save({ op: "ask_pause", paused: !state.paused })}
         >
-          <CirclePause />
           {state.paused ? "Resume auto-replies" : "Pause all auto-replies"}
-        </button>
+        </Button>
       )}
       {unchanged && active && mine && (
         <>
           <h3>When teammates ask</h3>
-          <label>
-            Your pigeon
-            <select
+          <div className="request-field">
+            <span>Your pigeon</span>
+            <Select
+              label="Your pigeon"
+              width="full"
               value={mine.level}
-              disabled={busy}
-              onChange={(e) =>
-                save({
-                  op: "autonomy_set",
-                  room: room.id,
-                  level: e.target.value,
-                })
+              onChange={(level) =>
+                save({ op: "autonomy_set", room: room.id, level })
               }
-            >
-              <option value="ask">Asks you before it starts</option>
-              <option value="draft">Drafts on its own, you send</option>
-              <option value="auto">Drafts and sends when allowed</option>
-            </select>
-          </label>
+              options={[
+                { value: "ask", label: "Asks you before it starts" },
+                { value: "draft", label: "Drafts on its own, you send" },
+                { value: "auto", label: "Drafts and sends when allowed" },
+              ]}
+            />
+          </div>
           {mine.stepped_down && (
             <p role="status">
               Switched back to drafts after three replies in a row were held for
@@ -276,44 +309,38 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
             </p>
           )}
           {mine.level !== "ask" && !mine.provider_cleared && (
-            <label className="tick">
-              <input
-                type="checkbox"
-                checked={false}
-                disabled={busy || active.signed_in !== true}
-                onChange={() => {
-                  if (
-                    window.confirm(
-                      `Let ${active.id} answer teammates' questions with nobody watching? Questions and project material go to it without you seeing them first. This stops when ${active.id} updates or signs out.`,
-                    )
+            <Checkbox
+              label={`Let ${active.id} run with nobody watching`}
+              checked={false}
+              disabled={busy || active.signed_in !== true}
+              onChange={() => {
+                if (
+                  window.confirm(
+                    `Let ${active.id} answer teammates' questions with nobody watching? Questions and project material go to it without you seeing them first. This stops when ${active.id} updates or signs out.`,
                   )
-                    save({
-                      op: "autonomy_provider",
-                      provider: active.id,
-                      enabled: true,
-                      accept: true,
-                    });
-                }}
-              />
-              Let {active.id} run with nobody watching
-            </label>
-          )}
-          {mine.provider_cleared && (
-            <label className="tick">
-              <input
-                type="checkbox"
-                checked
-                disabled={busy}
-                onChange={() =>
+                )
                   save({
                     op: "autonomy_provider",
                     provider: active.id,
-                    enabled: false,
-                  })
-                }
-              />
-              {active.id} can run with nobody watching
-            </label>
+                    enabled: true,
+                    accept: true,
+                  });
+              }}
+            />
+          )}
+          {mine.provider_cleared && (
+            <Checkbox
+              label={`${active.id} can run with nobody watching`}
+              checked
+              disabled={busy}
+              onChange={() =>
+                save({
+                  op: "autonomy_provider",
+                  provider: active.id,
+                  enabled: false,
+                })
+              }
+            />
           )}
           {mine.level === "auto" && auto && (
             <small>
@@ -333,22 +360,20 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
             room.members
               .filter((p) => !p.mine)
               .map((p) => (
-                <label key={p.id} className="tick">
-                  <input
-                    type="checkbox"
-                    checked={state.trusted.includes(p.id)}
-                    disabled={busy}
-                    onChange={(e) =>
-                      save({
-                        op: "ask_trust",
-                        room: room.id,
-                        member: p.id,
-                        enabled: e.target.checked,
-                      })
-                    }
-                  />
-                  {p.name} · {p.id.slice(0, 8)}
-                </label>
+                <Checkbox
+                  key={p.id}
+                  label={`${p.name} · ${p.id.slice(0, 8)}`}
+                  checked={state.trusted.includes(p.id)}
+                  disabled={busy}
+                  onChange={(e) =>
+                    save({
+                      op: "ask_trust",
+                      room: room.id,
+                      member: p.id,
+                      enabled: e.target.checked,
+                    })
+                  }
+                />
               ))
           )}
         </>

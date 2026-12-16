@@ -1,12 +1,30 @@
 import { ExternalLink } from "lucide-react";
 import { SHORTCUTS } from "./shortcuts.ts";
+import { Keycap } from "./ui/components.tsx";
+import "./help.css";
 
 const GUIDE = "https://moneytosms.github.io/pigeon/guide/";
 
 const topics: { title: string; text: string }[] = [
   {
-    title: "The Local room",
-    text: "The sidebar links to Agents, Board, Requests, Usage and Settings. Local stays on this device. Nobody else can see it, so use it for notes or to try things out.",
+    title: "The local room",
+    text: "Local stays on this device. Nobody else can see it, so use it for notes or to try things out.",
+  },
+  {
+    title: "Pages",
+    text: "The sidebar links to Agents, Requests, Board and Usage. Settings is at the bottom of the sidebar.",
+  },
+  {
+    title: "Agents",
+    text: "See what your agents on this computer are doing, and ask your own providers private questions. Views: Live, List, Timeline and Ask. Sign in from Settings > Providers with each provider’s own login command. Never paste an API key into Pigeon.",
+  },
+  {
+    title: "Board",
+    text: "The room’s work in seven views: Kanban, Table, Lanes, Activity, Metrics, Agent and Team. Drag cards between Kanban columns, or edit titles and status in Table.",
+  },
+  {
+    title: "Usage",
+    text: "Cost and tokens for your agents, with Today, the last 7 days and a 14-day chart. Break totals down by model, and see limits and alerts under Limits.",
   },
   {
     title: "Start a room",
@@ -28,10 +46,6 @@ const topics: { title: string; text: string }[] = [
     title: "Requests",
     text: "When a teammate asks your pigeon, it shows in Requests. Prepare a private draft, edit it, then approve to send it or decline. Nothing leaves until you approve.",
   },
-  {
-    title: "Agents",
-    text: "See what your agents on this computer are doing, and ask your own providers private questions. Sign in from Settings > Providers with each provider’s own login command. Never paste an API key into Pigeon.",
-  },
 ];
 
 export function Help() {
@@ -46,15 +60,12 @@ export function Help() {
       <section>
         <h3>Keyboard shortcuts</h3>
         <p>Open Settings with Cmd+, on Mac or Ctrl+, on other computers.</p>
-        <dl className="keys">
+        <dl className="help-shortcuts">
           {SHORTCUTS.map((s) => (
             <div key={s.keys.join("+") + s.label}>
               <dt>
-                {s.keys.map((k, i) => (
-                  <span key={k}>
-                    {i > 0 && " + "}
-                    <kbd>{k}</kbd>
-                  </span>
+                {s.keys.map((k) => (
+                  <Keycap key={k}>{k}</Keycap>
                 ))}
               </dt>
               <dd>{s.label}</dd>
