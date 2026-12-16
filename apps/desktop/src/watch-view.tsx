@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Eye, GitBranch, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import type { API } from "./view-api.ts";
 import { Sprite } from "./watch-sprite.tsx";
+import { ProviderIcon } from "./provider-icon.tsx";
 import {
   COLORS,
   ROW,
@@ -12,7 +13,7 @@ import {
   finishedCount,
   labelRequest,
   layout,
-  sections,
+  liveLine,
   stateLabel,
   type LabelForm,
   type WatchAgent,
@@ -20,8 +21,6 @@ import {
 } from "./watch-model.ts";
 import "./watch.css";
 
-type Tab = "Agents" | "Graph" | "Timeline";
-const TABS: Tab[] = ["Agents", "Graph", "Timeline"];
 const POLL_MS = 3000;
 
 function useWatch(api: API) {
@@ -351,12 +350,18 @@ function GraphView({
                 if (e.key === "Enter" || e.key === " ") pick(n.id);
               }}
             >
-              <rect x={n.x} y={n.y - ROW / 2 + 6} width={200} height={ROW - 12} rx={10} />
-              <Sprite sprite={n.agent!.sprite} color={n.agent!.color} size={30} x={n.x + 8} y={n.y - 15} />
-              <text x={n.x + 46} y={n.y - 2}>
+              <rect x={n.x} y={n.y - ROW / 2 + 2} width={220} height={ROW + 22} rx={8} />
+              <foreignObject x={n.x + 8} y={n.y - ROW / 2 + 5} width="204" height="68">
+                <div className="watch-node-card">
+                  <div className="watch-node-head"><ProviderIcon id={n.agent!.provider} /><strong>{n.label}</strong><span>{stateLabel(n.agent!)}</span></div>
+                  <small>{liveLine(n.agent!, view.now)}</small>
+                </div>
+              </foreignObject>
+              {/* legacy labels retained for graph accessibility */}
+              <text x={n.x + 46} y={n.y - 2} className="sr-only">
                 {n.label.length > 19 ? `${n.label.slice(0, 18)}…` : n.label}
               </text>
-              <text x={n.x + 46} y={n.y + 14} className="sub">
+              <text x={n.x + 46} y={n.y + 14} className="sub sr-only">
                 {stateLabel(n.agent!)}
                 {n.agent!.tool && n.agent!.state === "working" ? ` · ${n.agent!.tool}` : ""}
               </text>
@@ -368,9 +373,9 @@ function GraphView({
   );
 }
 
-export function AgentWatch({ api }: { api: API }) {
+export function AgentWatch({ api, view: selectedView = "Live" }: { api: API; view?: "Live" | "Timeline" }) {
   const { view, set, problem, load } = useWatch(api);
-  const [tab, pick] = useState<Tab>("Agents");
+  const tab = selectedView;
   const [finished, showFinished] = useState(false);
   const [open, setOpen] = useState<string>();
   const toggle = (key: string) => setOpen((k) => (k === key ? undefined : key));
@@ -385,28 +390,13 @@ export function AgentWatch({ api }: { api: API }) {
   const hidden = view ? finishedCount(view) : 0;
   return (
     <section className="watch" aria-labelledby="watch-title">
-      <div className="row spread">
-        <h2 id="watch-title" className="row">
-          <Eye /> Watch
-        </h2>
-        <button onClick={() => void load()} aria-label="Refresh the watch">
-          <RefreshCw />
-        </button>
-      </div>
+      <div className="row spread"><h2 id="watch-title" className="row"><Eye /> Watch</h2><button onClick={() => void load()} aria-label="Refresh the watch"><RefreshCw /></button></div>
       {problem && <p role="alert">{problem}</p>}
       {!view ? (
         <p>Reading your agents…</p>
       ) : !view.agents.length ? (
         <div className="watch-empty">
-          <p>
-            No agents have reported yet. Connect an agent once and every session shows up here,
-            with who needs you first.
-          </p>
-          <p>
-            In a terminal, run <code>pigeon watch setup claude</code> (or <code>codex</code>,{" "}
-            <code>generic</code>) and paste what it prints into that agent’s settings. Hooks
-            report the step and tool name only, never your prompts, commands or code.
-          </p>
+          <p>No agents running right now. Start Claude Code or Codex in a terminal and it shows up here.</p>
         </div>
       ) : (
         <>
@@ -416,19 +406,7 @@ export function AgentWatch({ api }: { api: API }) {
             finished
           </p>
           <div className="row spread">
-            <div className="row" role="tablist" aria-label="Watch views">
-              {TABS.map((t) => (
-                <button
-                  key={t}
-                  role="tab"
-                  aria-selected={tab === t}
-                  aria-pressed={tab === t}
-                  onClick={() => pick(t)}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
+            <span>Live agents</span>
             <div className="row">
               <label className="row">
                 <input
@@ -445,30 +423,11 @@ export function AgentWatch({ api }: { api: API }) {
               )}
             </div>
           </div>
-          {tab === "Agents" &&
-            sections(view, finished).map((s) => (
-              <div key={s.title} className="watch-section">
-                <h3>{s.title}</h3>
-                <ul>
-                  {s.agents.map((a) => (
-                    <AgentCard
-                      key={a.key}
-                      agent={a}
-                      now={view.now}
-                      api={api}
-                      update={set}
-                      open={open === a.key}
-                      toggle={() => toggle(a.key)}
-                    />
-                  ))}
-                </ul>
-              </div>
-            ))}
-          {tab === "Graph" && (
+          {tab === "Live" && (
             <>
               <GraphView view={view} finished={finished} pick={toggle} picked={open} />
               {open && names.get(open) && (
-                <ul className="watch-section">
+                <ul className="watch-section watch-detail">
                   <AgentCard
                     agent={names.get(open)!}
                     now={view.now}
