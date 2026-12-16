@@ -93,10 +93,13 @@ export function eventLabel(event: string, tool?: string) {
     sub_stop: "Helper finished",
     end: "Finished",
     done: "Finished",
+    idle: "Your turn",
+    stop: "Stopped",
   };
   if (event === "tool") return `${tool ? "Ran" : "Used"} ${tool ?? "a tool"}`;
   if (event === "waiting" && tool) return `Waiting to run ${tool}`;
-  return labels[event] ?? event.replaceAll("_", " ");
+  const raw = event.replaceAll("_", " ");
+  return labels[event] ?? raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
 /** One plain line on what the agent is doing or waiting for. */
@@ -110,19 +113,27 @@ export function doing(a: WatchAgent) {
     return a.detail ? `${a.tool} · ${a.detail}` : a.tool;
   }
   if (a.state === "idle") return a.why ?? "Ready for your next message";
-  return "Finished";
+  // Done: the chip already says so.
+  return "";
+}
+
+/** "5m ago", or "just now" when under a minute. */
+export function since(now: number, at: number) {
+  const a = ago(now, at);
+  return a === "now" ? "just now" : `${a} ago`;
 }
 
 export function liveLine(a: WatchAgent, now: number) {
   if (a.needs_you) return `Waiting for you · ${a.why ?? "response"}`;
   if (a.state === "working")
-    return `${a.tool ?? "Working"}${a.detail ? ` · ${a.detail}` : ""} · ${ago(now, a.last_at)} ago`;
-  if (a.state === "idle") return `Idle ${ago(now, a.last_at)}`;
-  return `${stateLabel(a)} · ${ago(now, a.last_at)} ago`;
+    return `${a.tool ?? "Working"}${a.detail ? ` · ${a.detail}` : ""} · ${since(now, a.last_at)}`;
+  if (a.state === "idle") return `Your turn · ${since(now, a.last_at)}`;
+  // The chip next to this line already names the state.
+  return since(now, a.last_at);
 }
 
 export function stateLabel(a: WatchAgent) {
-  if (a.state === "waiting") return "Needs you";
+  if (a.needs_you || a.state === "waiting") return "Needs you";
   if (a.state === "failed") return "Failed";
   if (a.looping) return "Looping?";
   if (a.quiet) return "Quiet";

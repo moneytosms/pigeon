@@ -55,9 +55,9 @@
 .workspace .watch-card.needs {
   border-color: var(--warning);
 }
-.workspace .watch-card.state-done,
-.workspace .watch-card.state-failed:not(.needs) {
-  opacity: 0.7;
+.workspace .watch-card.state-done .watch-name strong,
+.workspace .watch-card.state-failed:not(.needs) .watch-name strong {
+  color: var(--muted);
 }
 .workspace .watch-head {
   gap: 10px;
@@ -277,8 +277,8 @@
   stroke: var(--warning);
   stroke-width: 2;
 }
-.workspace .watch-graph .node.state-done {
-  opacity: 0.6;
+.workspace .watch-graph .node.state-done strong {
+  color: var(--muted);
 }
 .workspace .watch-graph .edge {
   fill: none;
@@ -307,16 +307,32 @@
   overflow-x: auto;
   scrollbar-width: auto;
 }
+/* One panel: the agent card inside it is flat, and the close button sits
+   in the corner instead of a header that repeats the name. */
 .workspace .watch-detail {
+  position: relative;
   min-width: 0;
   overflow: auto;
-  border: 0;
-  background: transparent;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--sidebar);
 }
 .workspace .watch-detail-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+.workspace .watch-detail ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workspace .watch-detail .watch-card {
+  margin: 0;
+  padding: 0 32px 0 0;
+  border: 0;
+  background: none;
 }
 .workspace .watch-node-card {
   height: 68px;
@@ -406,4 +422,47 @@
 .workspace .watch-graph .node.needs rect {
   stroke: color-mix(in srgb, var(--warning) 70%, transparent);
   stroke-width: 1;
+}
+.workspace .watch-setup {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--chat);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.workspace .watch-node-card .watch-node-head strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace .watch-node-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--subtle);
+}
+.workspace .watch-node-state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.workspace .watch-node-state[data-variant="warn"] {
+  color: var(--warning);
+}
+.workspace .watch-node-state[data-variant="ok"] {
+  color: var(--success, #79c9a0);
+}
+.workspace .watch-node-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

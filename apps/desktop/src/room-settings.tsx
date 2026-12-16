@@ -78,7 +78,10 @@ export function RoomSettings({
               onChange={(e) => setName(e.target.value)}
             />
           </label>
-          <button disabled={busy || !trimmed || trimmed === room.name}>
+          <button
+            className="ui-btn ui-btn-secondary"
+            disabled={busy || !trimmed || trimmed === room.name}
+          >
             <Check />
             Rename for everyone
           </button>

@@ -243,7 +243,12 @@ function UsageBody({
                 {Math.round(l.used_percent)}% used · {paceText(l.pace)}
               </span>
               <small>
-                Resets {new Date(l.resets_at * 1000).toLocaleTimeString()}
+                Resets{" "}
+                {new Date(l.resets_at * 1000).toLocaleString([], {
+                  weekday: "short",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
               </small>
             </div>
           ))}

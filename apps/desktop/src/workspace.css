@@ -103,7 +103,7 @@ body {
   font-weight: 500;
 }
 .workspace :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
   outline-offset: 2px;
 }
 .workspace :is(button, input, textarea, select) {
@@ -385,7 +385,8 @@ body {
   line-height: 1.5;
   border-radius: 3px 13px 13px;
   background: var(--raised);
-  max-width: 100%;
+  /* Long messages stay a readable measure instead of spanning the pane. */
+  max-width: min(100%, 68ch);
 }
 .workspace .bubble > span {
   white-space: pre-wrap;
@@ -420,7 +421,11 @@ body {
   position: relative;
 }
 .workspace .compose:focus-within {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+/* One ring for the composer: its frame, not the textarea too. */
+.workspace .compose textarea:focus-visible {
+  outline: none;
 }
 .workspace .compose textarea {
   resize: none;
@@ -825,7 +830,7 @@ body {
     [role="button"],
     [role="tab"]
   ):focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
   outline-offset: 2px;
 }
 .workspace :is(input, select, textarea) {
@@ -851,4 +856,8 @@ body {
   .workspace :is(button, input, select, textarea) {
     transition: none;
   }
+}
+/* A dialog taking focus itself is not a control: no ring around the card. */
+.workspace dialog:focus-visible {
+  outline: none;
 }

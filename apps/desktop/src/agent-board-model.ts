@@ -64,7 +64,8 @@ export type AgentBoardView = {
 /** What turning the schedule on costs, said before it is turned on. */
 export function quotaText(v: AgentBoardView, provider = v.provider): string {
   const who = provider ?? "your agent";
-  return `Asks ${who} up to ${v.runs_per_day} times a day (every ${v.every} minutes while Pigeon runs), skipped when the board hasn't changed. Each run uses your ${who} quota.`;
+  const quota = provider ? `your ${provider}` : "your agent’s";
+  return `Asks ${who} up to ${v.runs_per_day} times a day (every ${v.every} minutes while Pigeon runs), skipped when the board hasn't changed. Each run uses ${quota} quota.`;
 }
 
 /** Reasons a failed run can store. Anything else is shown as a generic failure. */

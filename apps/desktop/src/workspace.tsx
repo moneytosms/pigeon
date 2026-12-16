@@ -63,7 +63,7 @@ import { focusComposer, stepRoom, useShortcuts } from "./shortcuts.ts";
 import { Board } from "./board-view.tsx";
 import { Usage } from "./usage-view.tsx";
 import { Page } from "./page.tsx";
-import { EmptyState } from "./ui/components.tsx";
+import { Button, EmptyState } from "./ui/components.tsx";
 import { Settings } from "./settings-view.tsx";
 import { useWatchCount } from "./watch-view.tsx";
 import {
@@ -113,6 +113,11 @@ function Sheet({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
+    // showModal focuses the first button (Close); a sheet with a field
+    // should start in that field so typing goes somewhere.
+    ref.current
+      ?.querySelector<HTMLElement>("input:not([type=hidden]), textarea")
+      ?.focus();
     return () => ref.current?.close();
   }, []);
   return (
@@ -900,8 +905,15 @@ export function Workspace({ api }: { api: API }) {
             {asks.length ? (
               <div className="request-list">{asks.map(review)}</div>
             ) : (
-              <EmptyState title="No requests yet">
+              <EmptyState
+                icon={<LockKeyhole />}
+                title="No requests yet"
+                action={
+                  <Button onClick={() => show("New room")}>Create a room</Button>
+                }
+              >
                 Questions your teammates send to your pigeon show up here.
+                Start a room and invite them to ask.
               </EmptyState>
             )}
           </Page>
@@ -974,6 +986,7 @@ export function Workspace({ api }: { api: API }) {
                 firstUnread={room.first_unread}
                 unread={room.unread}
                 read={markRead}
+                alone={!local && room.members.length <= 1}
                 above={extras.above}
                 tools={extras.tools}
                 emptyHint={

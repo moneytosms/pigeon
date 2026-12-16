@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Trash2,
   Pencil,
+  ChevronRight,
 } from "lucide-react";
 import type { API } from "./view-api.ts";
 import { Page, PageEmpty } from "./page.tsx";
@@ -639,7 +640,7 @@ function BoardBody({
                 </ul>
                 {own && (
                   <form
-                    className="row"
+                    className="row board-lane-add"
                     onSubmit={(e) => {
                       e.preventDefault();
                       const text = (draft[lane.goal] ?? "").trim();
@@ -739,8 +740,11 @@ function BoardBody({
                       )}
                     </div>
                   ))}
-                <details>
-                  <summary>Show on this lane</summary>
+                <details className="board-more">
+                  <summary>
+                    <ChevronRight size={14} aria-hidden="true" />
+                    Show on this lane
+                  </summary>
                   {METRICS.map((x) => (
                     <label key={x.name}>
                       <Checkbox

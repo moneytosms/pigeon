@@ -251,3 +251,23 @@
     transition: none;
   }
 }
+
+/* The approval note sits under its provider's name, not mid-gap. */
+.settings-provider:has(> .provider-note) > .row {
+  min-height: 44px;
+  padding-top: 4px;
+}
+.settings-provider > .provider-note {
+  padding: 0 0 12px 32px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Avatar, name and Save on one line. */
+.settings-page .profile-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { GitBranch, Pencil, Trash2, X } from "lucide-react";
+import { GitBranch, Pencil, Radio, Trash2, X } from "lucide-react";
 import type { API } from "./view-api.ts";
 import { Sprite } from "./watch-sprite.tsx";
 import { ProviderIcon, providerName } from "./provider-icon.tsx";
@@ -239,9 +239,11 @@ function AgentCard({
           {ago(now, agent.last_at)}
         </small>
       </div>
-      <p className="watch-doing" dir="auto">
-        {doing(agent)}
-      </p>
+      {doing(agent) && (
+        <p className="watch-doing" dir="auto">
+          {doing(agent)}
+        </p>
+      )}
       {agent.task && (
         <p className="watch-task" dir="auto">
           {agent.task}
@@ -380,10 +382,15 @@ function GraphView({
                 <div className="watch-node-card">
                   <div className="watch-node-head">
                     <ProviderIcon id={n.agent!.provider} />
-                    <strong>{n.label}</strong>
-                    <Chip
-                      variant={
-                        n.agent!.needs_you
+                    <strong title={n.label}>{n.label}</strong>
+                  </div>
+                  {/* State as a coloured dot plus words on the second line, so
+                      the name keeps the whole first line. */}
+                  <small className="watch-node-line">
+                    <span
+                      className="watch-node-state"
+                      data-variant={
+                        stateLabel(n.agent!) === "Needs you"
                           ? "warn"
                           : n.agent!.state === "working"
                             ? "ok"
@@ -391,9 +398,11 @@ function GraphView({
                       }
                     >
                       {stateLabel(n.agent!)}
-                    </Chip>
-                  </div>
-                  <small>{liveLine(n.agent!, view.now)}</small>
+                    </span>
+                    {n.agent!.needs_you
+                      ? (n.agent!.why ?? "")
+                      : liveLine(n.agent!, view.now)}
+                  </small>
                 </div>
               </foreignObject>
             </g>
@@ -439,6 +448,12 @@ export function AgentWatch({
         <p>Reading your agents…</p>
       ) : !view.agents.length ? (
         <EmptyState
+          icon={<Radio />}
+          action={
+            tab === "Live" ? (
+              <code className="watch-setup">pigeon watch setup claude</code>
+            ) : undefined
+          }
           title={
             tab === "Live"
               ? "No agents running"
@@ -496,11 +511,6 @@ export function AgentWatch({
                 {open && names.get(open) && (
                   <aside className="watch-detail">
                     <header className="watch-detail-header">
-                      <strong>
-                        <ProviderIcon id={names.get(open)!.provider} />{" "}
-                        {providerName(names.get(open)!.provider)} ·{" "}
-                        {names.get(open)!.name}
-                      </strong>
                       <button
                         className="watch-detail-close"
                         aria-label="Close details"
@@ -509,14 +519,16 @@ export function AgentWatch({
                         <X />
                       </button>
                     </header>
-                    <AgentCard
-                      agent={names.get(open)!}
-                      now={view.now}
-                      api={api}
-                      update={set}
-                      open
-                      toggle={() => toggle(open)}
-                    />
+                    <ul>
+                      <AgentCard
+                        agent={names.get(open)!}
+                        now={view.now}
+                        api={api}
+                        update={set}
+                        open
+                        toggle={() => toggle(open)}
+                      />
+                    </ul>
                   </aside>
                 )}
               </div>

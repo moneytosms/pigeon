@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   Bell,
   Check,
-  ChevronRight,
   Copy,
   ChevronDown,
   LoaderCircle,
@@ -70,9 +69,13 @@ export function Settings({
                 saveName();
               }}
             >
-              <label>
-                Display name
+              <label htmlFor="profile-name">Display name</label>
+              <div className="profile-row">
+                <span className="badge" aria-hidden="true">
+                  {initials(input) || "?"}
+                </span>
                 <TextInput
+                  id="profile-name"
                   autoComplete="off"
                   required
                   maxLength={32}
@@ -80,14 +83,7 @@ export function Settings({
                   onChange={(e) => changeName(e.target.value)}
                   placeholder="Your name"
                 />
-              </label>
-              <div className="row spread">
-                <span className="badge">{initials(input) || "?"}</span>
-                <Button
-                  variant="primary"
-                  disabled={busy || !input.trim()}
-                  icon={<ChevronRight />}
-                >
+                <Button variant="primary" disabled={busy || !input.trim()}>
                   Save
                 </Button>
               </div>
@@ -248,7 +244,7 @@ function ProviderRow({ provider }: { provider: Provider }) {
         </span>
       </div>
       {provider.approval_only && provider.signed_in === true ? (
-        <small>
+        <small className="provider-note">
           Pigeon drafts answers with {providerName(provider.id)}; you approve
           each one in Requests before it is sent.
         </small>

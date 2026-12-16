@@ -121,9 +121,14 @@
 }
 .limit-row {
   display: grid;
-  grid-template-columns: 20px minmax(130px, 1fr) minmax(100px, 2fr) auto;
+  grid-template-columns: 20px minmax(140px, 1fr) minmax(120px, 2fr) max-content max-content;
   align-items: center;
-  gap: 10px;
+  gap: 8px 16px;
+  min-height: 44px;
+}
+.limit-row :is(span, small) {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .limit-bar {
   height: 6px;
@@ -144,9 +149,12 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .limit-row {
-    grid-template-columns: 20px 1fr auto;
+    grid-template-columns: 20px 1fr max-content;
   }
   .limit-bar {
+    grid-column: 2 / -1;
+  }
+  .limit-row span {
     grid-column: 2;
   }
   .limit-row small {

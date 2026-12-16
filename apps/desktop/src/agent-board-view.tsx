@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import type { API } from "./view-api.ts";
-import { Button, Checkbox, Select, TextArea } from "./ui/components.tsx";
+import {
+  Button,
+  Checkbox,
+  Select,
+  Spinner,
+  TextArea,
+} from "./ui/components.tsx";
+import { ProviderIcon, providerName } from "./provider-icon.tsx";
 import { ago, finishText, safeLink, METRICS } from "./board-model.ts";
 import {
   agentError,
@@ -32,6 +39,7 @@ export function AgentBoard({ api }: { api: API }) {
   const [view, set] = useState<AgentBoardView>();
   const [problem, warn] = useState("");
   const [busy, pending] = useState(false);
+  const [running, setRunning] = useState(false);
   const [wish, write] = useState<string>();
   const [provider, choose] = useState<string>();
   const [every, setEvery] = useState<number>();
@@ -125,7 +133,11 @@ export function AgentBoard({ api }: { api: API }) {
               value={picked}
               options={[
                 { value: "", label: "Pick one", disabled: true },
-                ...PROVIDERS.map((p) => ({ value: p, label: p })),
+                ...PROVIDERS.map((p) => ({
+                  value: p,
+                  label: providerName(p),
+                  icon: <ProviderIcon id={p} />,
+                })),
               ]}
               disabled={busy || view.enabled}
               onChange={choose}
@@ -146,7 +158,8 @@ export function AgentBoard({ api }: { api: API }) {
           </label>
         </div>
         <small>
-          {quotaText(draft, picked || null)} It sends: {view.sends}
+          {quotaText(draft, picked ? providerName(picked) : null)} It sends:{" "}
+          {view.sends}
         </small>
         <div className="agent-row">
           {view.enabled ? (
@@ -168,10 +181,21 @@ export function AgentBoard({ api }: { api: API }) {
             onClick={async () => {
               if (picked !== view.provider)
                 await run({ op: "agent_board_set", provider: picked });
-              await run({ op: "agent_board_run" });
+              setRunning(true);
+              try {
+                await run({ op: "agent_board_run" });
+              } finally {
+                setRunning(false);
+              }
             }}
           >
-            Run now
+            {running ? (
+              <>
+                <Spinner /> Running…
+              </>
+            ) : (
+              "Run now"
+            )}
           </button>
           {view.board && (
             <button

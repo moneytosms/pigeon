@@ -123,6 +123,16 @@ type SelectOption = {
   hint?: string;
   disabled?: boolean;
 };
+/** Where a popover mounts: inside an open modal dialog, so it shares the
+ * dialog's top layer and gets pointer events, else inside the themed app
+ * root, so the theme variables apply. */
+export function popoverHost(from: Element | null): Element {
+  return (
+    from?.closest("dialog[open]") ??
+    from?.closest(".workspace, .app") ??
+    document.body
+  );
+}
 export function Select({
   label,
   value,
@@ -285,11 +295,17 @@ export function Select({
                 return;
               }
               if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
                 setOpen(false);
                 trigger.current?.focus();
               }
               if (e.key === "Tab") setOpen(false);
               if (e.key === "Enter") {
+                // Without this the Enter also clicks the refocused trigger
+                // and the list opens again.
+                e.preventDefault();
+                if (options[active]?.disabled) return;
                 onChange(options[active].value);
                 setOpen(false);
                 trigger.current?.focus();
@@ -318,7 +334,7 @@ export function Select({
               </button>
             ))}
           </div>,
-          document.body,
+          popoverHost(trigger.current),
         )}
     </>
   );

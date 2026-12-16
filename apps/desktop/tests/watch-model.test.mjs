@@ -107,6 +107,11 @@ test("plain lines for each state", () => {
     stateLabel(agent("a", { state: "working", quiet: true })),
     "Quiet",
   );
+  assert.equal(
+    stateLabel(agent("a", { state: "working", quiet: true, needs_you: true })),
+    "Needs you",
+    "the chip agrees with the needs-you summary",
+  );
   assert.equal(ago(200, 100), "1m");
   assert.equal(ago(200, 250), "now");
 });
@@ -122,7 +127,7 @@ test("live line reports current work and age", () => {
       }),
       200,
     ),
-    "Edit · board.rs · now ago",
+    "Edit · board.rs · just now",
   );
   assert.equal(
     liveLine(
@@ -133,7 +138,7 @@ test("live line reports current work and age", () => {
   );
   assert.equal(
     liveLine(agent("a", { state: "idle", last_at: 20 }), 200),
-    "Idle 3m",
+    "Your turn · 3m ago",
   );
 });
 

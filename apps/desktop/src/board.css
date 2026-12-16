@@ -419,3 +419,39 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Table titles read as text; the field look and pencil show on hover. */
+.workspace .board-table button.board-title-edit {
+  min-height: 28px;
+  margin-left: -8px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-weight: 400;
+  justify-content: flex-start;
+}
+.workspace .board-table button.board-title-edit:not(:disabled):hover {
+  border-color: var(--border);
+  background: var(--raised);
+}
+.board-lane-add {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.board-more summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+.board-more summary::-webkit-details-marker {
+  display: none;
+}
+.board-more summary svg {
+  transition: transform 140ms ease;
+}
+.board-more[open] summary svg {
+  transform: rotate(90deg);
+}

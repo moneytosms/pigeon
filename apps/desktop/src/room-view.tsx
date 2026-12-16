@@ -10,6 +10,7 @@ import {
   ArrowUp,
   AtSign,
   Bird,
+  Check,
   CheckCheck,
   Clock3,
   Reply,
@@ -38,8 +39,11 @@ export function ChatHistory({
   above,
   tools,
   emptyHint = "Write the first one below.",
+  alone = false,
 }: {
   rows: Message[];
+  // Nobody else is in the room: a sent message is saved, not delivered.
+  alone?: boolean;
   firstUnread?: string | null;
   unread?: number;
   read?: (through: string) => void;
@@ -95,6 +99,17 @@ export function ChatHistory({
     if (!end.current) return;
     pane.current.scrollTop = pane.current.scrollHeight;
   }, [last?.id, last?.delivered]);
+  useEffect(() => {
+    // The composer grows (reply banner, longer draft) and the list shrinks:
+    // stay pinned to the newest message if the owner was already there.
+    const box = pane.current;
+    if (!box) return;
+    const keep = new ResizeObserver(() => {
+      if (end.current) box.scrollTop = box.scrollHeight;
+    });
+    keep.observe(box);
+    return () => keep.disconnect();
+  }, []);
   useEffect(() => {
     const update = () =>
       setVisible(document.visibilityState === "visible" && document.hasFocus());
@@ -219,7 +234,11 @@ export function ChatHistory({
                       {time(m.at)}
                       {m.mine &&
                         (m.delivered ? (
-                          <CheckCheck aria-label="Delivered" />
+                          alone ? (
+                            <Check aria-label="Sent" />
+                          ) : (
+                            <CheckCheck aria-label="Delivered" />
+                          )
                         ) : (
                           <Clock3 aria-label="Pending" />
                         ))}
