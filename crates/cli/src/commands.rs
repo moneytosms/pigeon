@@ -633,7 +633,7 @@ pub fn ensure() -> Result<(), String> {
 /// A failure to report. `ours` text is written by this program and may span
 /// lines; anything else came from the daemon and is printed as one inert line.
 #[derive(Debug)]
-struct Fail {
+pub(super) struct Fail {
     code: u8,
     text: String,
     ours: bool,
@@ -838,7 +838,7 @@ fn wait_for_host(room: &str) -> Result<Value, Fail> {
     }
 }
 
-fn resolve_room(value: &str) -> Result<String, Fail> {
+pub(super) fn resolve_room(value: &str) -> Result<String, Fail> {
     if is_room_id(value) {
         return Ok(value.to_owned());
     }
