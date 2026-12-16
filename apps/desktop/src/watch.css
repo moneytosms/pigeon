@@ -374,21 +374,31 @@
 }
 .workspace .watch-timeline-row {
   display: grid;
-  grid-template-columns: 48px 20px minmax(100px, 180px) minmax(0, 1fr);
+  grid-template-columns: 72px 20px minmax(120px, 220px) minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  min-height: 36px;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 4px;
 }
 .workspace .watch-timeline-row > small {
   color: var(--subtle);
-  text-align: right;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.workspace .watch-timeline-row > :is(strong, span) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .workspace .watch-timeline-row > strong {
   font-weight: 500;
 }
 .workspace .watch-timeline-row > span {
   color: var(--subtle);
+}
+.workspace .watch-timeline h4 {
+  margin: 20px 4px 8px;
 }
 .workspace .watch-node-card .ui-chip {
   font-weight: 500;

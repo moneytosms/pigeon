@@ -1,20 +1,62 @@
+.workspace .help {
+  display: grid;
+  gap: 32px;
+  max-width: 1040px;
+}
+.workspace .help-group {
+  display: grid;
+  gap: 12px;
+}
+.workspace .help-group h2 {
+  margin: 0;
+  color: var(--subtle);
+  font-size: 13px;
+  font-weight: 500;
+}
+.workspace .help-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.workspace .help article {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 16px 20px;
+  border: 1px solid rgba(240, 242, 246, 0.08);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--raised) 40%, transparent);
+}
+.workspace .help h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.workspace .help p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.55;
+}
 /* Shortcut list: keys sit right beside each name, in two columns. */
 .workspace .help-shortcuts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 32px;
-  margin: 10px 0 12px;
+  gap: 10px 32px;
+  margin: 0 0 8px;
 }
 .workspace .help-shortcuts > div {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 .workspace .help-shortcuts dt {
   display: flex;
   gap: 4px;
   flex: none;
+  min-width: 72px;
 }
 .workspace .help-shortcuts dd {
   margin: 0;
@@ -22,6 +64,7 @@
   min-width: 0;
 }
 @media (max-width: 760px) {
+  .workspace .help-cards,
   .workspace .help-shortcuts {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -383,3 +383,39 @@
   display: grid;
   gap: 8px;
 }
+
+/* Activity log: time, state, title and goal each keep one aligned column. */
+.board-activity {
+  gap: 0;
+  border-top: 1px solid var(--border);
+}
+.board-activity li {
+  display: grid;
+  grid-template-columns: 72px 88px minmax(0, 1fr) minmax(0, 200px);
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: normal;
+}
+.board-activity li > small:first-child {
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.board-activity li > .ui-chip {
+  justify-self: start;
+}
+.board-activity li > :nth-child(3) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-activity li > small:last-child {
+  color: var(--subtle);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

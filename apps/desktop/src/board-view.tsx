@@ -19,6 +19,7 @@ import {
   TextInput,
   Checkbox,
   IconButton,
+  Chip,
 } from "./ui/components.tsx";
 import {
   addRequest,
@@ -769,13 +770,21 @@ function BoardBody({
           {view.activity.map((a) => (
             <li key={a.goal + a.key}>
               <small>{ago(a.at)}</small>
-              <span>
+              <Chip
+                variant={
+                  a.event === "done"
+                    ? "ok"
+                    : a.event === "in_progress"
+                      ? "warn"
+                      : "muted"
+                }
+              >
                 {a.event === "done"
                   ? "Done"
                   : a.event === "in_progress"
                     ? "Doing"
                     : "Updated"}
-              </span>
+              </Chip>
               <Title item={a} />
               <small dir="auto">{a.lane}</small>
             </li>
