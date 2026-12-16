@@ -166,6 +166,7 @@ const VALUED: &[&str] = &[
     "--limit",
     "--provider",
     "--project",
+    "--projects",
     "--request-id",
     "--session-id",
     "--room",
@@ -194,6 +195,18 @@ fn command_word(args: &[String]) -> Option<&str> {
         }
     }
     None
+}
+
+fn project_names(value: &Value) -> String {
+    match value["projects"].as_array().filter(|a| !a.is_empty()) {
+        Some(names) => names
+            .iter()
+            .filter_map(Value::as_str)
+            .map(clean)
+            .collect::<Vec<_>>()
+            .join(", "),
+        None => clean(value["project"].as_str().unwrap_or("?")),
+    }
 }
 
 fn channel(c: &Value) -> String {
@@ -342,9 +355,9 @@ fn parse(args: &[String]) -> Result<Action, String> {
             "--follow" | "-f" if !follow => follow = true,
             "--check" if !check => check = true,
             "--no-wait" if !no_wait => no_wait = true,
-            "--limit" | "--provider" | "--project" | "--request-id" | "--session-id" | "--room"
-            | "--name" | "--target" | "--expires" | "--ends" | "--confirm" | "--reply-to"
-            | "--channel" | "--category" | "--as" => {
+            "--limit" | "--provider" | "--project" | "--projects" | "--request-id"
+            | "--session-id" | "--room" | "--name" | "--target" | "--expires" | "--ends"
+            | "--confirm" | "--reply-to" | "--channel" | "--category" | "--as" => {
                 let key = arg[2..].replace('-', "_");
                 let value = iter
                     .next()
@@ -538,6 +551,7 @@ fn parse(args: &[String]) -> Result<Action, String> {
         "ask_inbox" | "ask_log" | "ask_pause" | "autonomy_get" => (&[], &["room"]),
         "autonomy_set" => (&["room"], &[]),
         "notify_settings" if req.get("muted").is_some() => (&["room"], &[]),
+        "ask_binding" if opts.contains_key("projects") => (&["room", "provider", "projects"], &[]),
         "ask_binding" => (&["room", "provider", "project"], &[]),
         "ask" => (&["provider", "project"], &["request_id"]),
         "query" => (&["provider", "project", "session_id"], &["request_id"]),
@@ -603,6 +617,18 @@ fn parse(args: &[String]) -> Result<Action, String> {
     }
     if opts.contains_key("channel") && !opts.contains_key("room") {
         return Err("--channel requires --room".into());
+    }
+    if let Some(list) = opts.get_mut("projects") {
+        let names: Vec<_> = list
+            .as_str()
+            .ok_or("invalid --projects")?
+            .split(',')
+            .map(str::trim)
+            .collect();
+        if names.iter().any(|s| s.is_empty()) {
+            return Err("Choose comma-separated project names.".into());
+        }
+        *list = json!(names);
     }
     if let Some(path) = opts.get_mut("project") {
         let canonical = std::fs::canonicalize(path.as_str().ok_or("invalid --project")?)
@@ -1007,7 +1033,7 @@ fn human(req: &Value, data: &Value) -> Option<String> {
         ),
         "ask_binding" => format!(
             "Your pigeon will draft answers from {} using {}.",
-            clean(req["project"].as_str().unwrap_or("?")),
+            project_names(req),
             clean(req["provider"].as_str().unwrap_or("?"))
         ),
         "ask_settings" if data["configured"] != true => format!(
@@ -1021,7 +1047,7 @@ fn human(req: &Value, data: &Value) -> Option<String> {
         "ask_settings" => format!(
             "Provider: {}\nProject: {}\nTrusted members: {}\nAuto-replies: {}",
             clean(data["provider"].as_str().unwrap_or("?")),
-            clean(data["project"].as_str().unwrap_or("?")),
+            project_names(data),
             data["trusted"].as_array().map_or(0, Vec::len),
             if data["paused"] == true || data["room_paused"] == true {
                 "paused"
@@ -1480,6 +1506,35 @@ mod tests {
     }
     #[test]
     fn parse_operations() {
+        assert_eq!(
+            req(&[
+                "bind",
+                "--room",
+                "Sprint",
+                "--provider",
+                "codex",
+                "--projects",
+                "API, Web UI"
+            ]),
+            Ok(Action::Request(
+                json!({"op":"ask_binding","room":"Sprint","provider":"codex","projects":["API","Web UI"]}),
+                false
+            ))
+        );
+        assert!(
+            req(&[
+                "bind",
+                "--room",
+                "Sprint",
+                "--provider",
+                "codex",
+                "--projects",
+                "API",
+                "--project",
+                "."
+            ])
+            .is_err()
+        );
         assert_eq!(
             req(&["send", "--", "--name"]),
             Ok(Action::Request(

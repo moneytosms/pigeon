@@ -11,7 +11,10 @@ import {
 import { readiness, useProviders } from "./agent-view.tsx";
 import { plainError } from "./capabilities.ts";
 import { ProviderIcon, providerName } from "./provider-icon.tsx";
-import { PigeonRoomProfile, type RoomPigeonProfile } from "./pigeon-room-profile.tsx";
+import {
+  PigeonRoomProfile,
+  type RoomPigeonProfile,
+} from "./pigeon-room-profile.tsx";
 import {
   Button,
   Checkbox,
@@ -20,6 +23,7 @@ import {
   TextInput,
 } from "./ui/components.tsx";
 import "./request-view.css";
+import { RoomProjects } from "./room-projects.tsx";
 
 const statusLabel: Record<string, string> = {
   checking: "Checking",
@@ -163,6 +167,7 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
   const { all, problem } = useProviders(api);
   const [state, set] = useState<Settings>();
   const [provider, choose] = useState("");
+  const [projects, selectProjects] = useState<string[]>([]);
   const [project, pick] = useState("");
   const [sent, log] = useState<Inbox[]>([]);
   const [busy, loading] = useState(false);
@@ -172,6 +177,7 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
   const [auto, setAuto] = useState<Autonomy>();
   useEffect(() => {
     let alive = true;
+    if (!state) return;
     api<Autonomy>({ op: "autonomy_get", room: room.id }).then(
       (r) => {
         if (alive) setAuto(r);
@@ -180,12 +186,19 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
         if (alive) setAuto(undefined);
       },
     );
+    return () => {
+      alive = false;
+    };
+  }, [api, room.id, state]);
+  useEffect(() => {
+    let alive = true;
     api<Settings>({ op: "ask_settings", room: room.id }).then(
       (r) => {
         if (alive) {
           set(r);
           choose(r.provider ?? "");
-          pick(r.project ?? "");
+          pick(r.projects?.length ? "" : (r.project ?? ""));
+          selectProjects(r.projects ?? []);
           setProfile(r.profile ?? {});
         }
       },
@@ -222,7 +235,10 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
   const unchanged =
     state?.configured &&
     state.provider === provider &&
-    project === state.project;
+    (projects.length
+      ? projects.length === state.projects?.length &&
+        projects.every((n) => state.projects?.includes(n))
+      : project === state.project);
   return (
     <div className="settings">
       <small>Private to you · {room.name}</small>
@@ -244,14 +260,29 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
           }))}
         />
       </div>
-      <label className="request-field">
-        Project directory
-        <TextInput
-          value={project}
-          onChange={(e) => pick(e.target.value)}
-          placeholder="/absolute/path/to/project"
+      {state?.library ? (
+        <RoomProjects
+          api={api}
+          room={room.id}
+          library={state.library}
+          selected={projects}
+          legacy={project}
+          change={selectProjects}
+          refresh={(next) => {
+            set(next);
+            if (next.projects?.length) pick("");
+          }}
         />
-      </label>
+      ) : (
+        <label className="request-field">
+          Project directory
+          <TextInput
+            value={project}
+            onChange={(e) => pick(e.target.value)}
+            placeholder="/absolute/path/to/project"
+          />
+        </label>
+      )}
       <p>
         Questions and relevant project material can go to your provider. You
         review replies before sharing unless you turn on more below.
@@ -263,19 +294,30 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
           !state ||
           !active?.installed ||
           active.signed_in === false ||
-          !project.trim() ||
+          (!project.trim() && !projects.length && !state.projects?.length) ||
           unchanged
         }
-        onClick={() =>
-          save({
+        onClick={() => {
+          if (
+            state?.configured &&
+            !confirm(
+              "Change room access? This cancels pending drafts, clears Pigeon memory and resets trust and automatic replies to Ask.",
+            )
+          )
+            return;
+          void save({
             op: "ask_binding",
             room: room.id,
             provider,
-            project: project.trim(),
-          })
-        }
+            ...(projects.length || state?.projects?.length
+              ? { projects }
+              : { project: project.trim() }),
+          });
+        }}
       >
-        Save for this room
+        {state?.projects?.length && !projects.length
+          ? "Disconnect projects"
+          : "Save for this room"}
       </Button>
       {state && (
         <Button
@@ -294,7 +336,11 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
             profile={profile}
             modelEffortSupported={active.id === "codex"}
             apply={(value) => {
-              return api({ op: "ask_profile_set", room: room.id, ...value }).then(() => {
+              return api({
+                op: "ask_profile_set",
+                room: room.id,
+                ...value,
+              }).then(() => {
                 setProfile(value);
                 recheck((n) => n + 1);
               });

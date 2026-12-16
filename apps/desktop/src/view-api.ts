@@ -88,6 +88,8 @@ export type Inbox = {
     | "failed";
 };
 export type Settings = {
+  library?: import("./room-projects.tsx").Project[];
+  projects?: string[] | null;
   configured: boolean;
   provider: string;
   project: string;
@@ -111,7 +113,7 @@ export type Autonomy = {
     provider_cleared: boolean;
   }[];
 };
-export type Request = { op: string; [key: string]: string | boolean | number };
+export type Request = { op: string; [key: string]: string | boolean | number | string[] };
 export type API = <T>(request: Request) => Promise<T>;
 
 export function transport(): API {

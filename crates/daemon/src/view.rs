@@ -45,7 +45,9 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("join") => &["link"],
         Some("approve" | "decline" | "remove") => &["room", "member"],
         Some("ask_settings" | "ask_log" | "ask_clear") => &["room"],
-        Some("ask_binding") => &["room", "provider", "project"],
+        Some("ask_binding") => &["room", "provider", "project", "projects"],
+        Some("project_save") => &["name", "previous", "folders", "confirm_rooms"],
+        Some("project_remove") => &["name"],
         Some("ask_profile_set") => &["room", "prompt", "model", "effort", "summary", "verbosity"],
         Some("ask_trust") => &["room", "member", "enabled"],
         Some("ask_pause") => &["paused", "room"],
@@ -106,6 +108,16 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         map.iter().all(|(k, v)| {
             (k == "op" || keys.contains(&k.as_str()))
                 && match k.as_str() {
+                    "projects" | "folders" => v.as_array().is_some_and(|a| {
+                        (k == "projects" || !a.is_empty())
+                            && a.len() <= 8
+                            && a.iter().all(|s| {
+                                s.as_str().is_some_and(|t| {
+                                    !t.is_empty() && t.len() <= 4096 && !t.contains('\0')
+                                })
+                            })
+                    }),
+                    "confirm_rooms" => v.as_u64().is_some_and(|n| n <= 64),
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
                     "enabled" | "paused" | "claude" | "codex" | "antigravity" | "opencode"
                     | "refresh" | "force" | "preview" | "muted" | "archived" | "unattended" => {

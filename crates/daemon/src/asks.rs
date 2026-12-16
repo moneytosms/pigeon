@@ -1,4 +1,5 @@
 //! Owner-side teammate request state. Only verified room events may enter this queue.
+pub(crate) mod projects;
 use crate::autonomy::{self, Effect, Hold, Level, Rule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -26,6 +27,8 @@ static LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Binding {
+    #[serde(default)]
+    projects: Vec<String>,
     project: PathBuf,
     project_dev: u64,
     project_ino: u64,
@@ -97,6 +100,8 @@ impl Entry {
 #[derive(Default, Deserialize, Serialize)]
 struct State {
     #[serde(default)]
+    projects: projects::Library,
+    #[serde(default)]
     memory: crate::memory::Memory,
     rooms: BTreeMap<String, Binding>,
     queue: BTreeMap<String, Entry>,
@@ -164,6 +169,7 @@ fn count(s: &mut State, now: u64, apply: impl FnOnce(&mut Tally)) {
 }
 
 pub struct Job {
+    sources: Vec<projects::Source>,
     pub request_id: String,
     pub room: String,
     pub project: PathBuf,
@@ -464,6 +470,11 @@ pub fn next(home: &Path, automatic_providers: &[&str]) -> Result<Option<Job>, St
         };
         e.phase = Phase::Running;
         Ok(Some(Job {
+            sources: if binding.projects.is_empty() {
+                vec![]
+            } else {
+                projects::resolve(&s.projects, &binding.projects)?
+            },
             request_id: request_id.clone(),
             room: e.room.clone(),
             question: e.question.clone(),
@@ -1019,11 +1030,13 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
             ))
         }
         "ask_stats" => Ok(stats(&s.tally, clock())),
+        "project_save" | "project_remove" => projects::change(s, req),
         "ask_settings" => {
             let room = raw(req, "room")?;
             let binding = s.rooms.get(room);
             Ok(
                 json!({"configured":binding.is_some(),"provider":binding.map(|b| &b.provider),
+                    "projects":binding.map(|b| &b.projects), "library":projects::library(s),
                     "project":binding.map(|b| &b.project),"trusted":binding.map(|b| b.trusted.as_slice()).unwrap_or_default(),
                     "profile":binding.map(|b| &b.profile),
                     "paused":s.paused,"room_paused":s.room_paused(room)}),
@@ -1032,31 +1045,50 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
         "ask_binding" => {
             let room = raw(req, "room")?;
             let provider = raw(req, "provider")?;
-            let project = PathBuf::from(raw(req, "project")?);
-            if !id(room, 32)
-                // Every listed adapter, including approval-only ACP agents; the
-                // test double is listed only when PIGEON_TEST_PROVIDER=1.
-                || crate::provider::get(provider).is_err()
-                || !project.is_absolute()
-                || !project.is_dir()
-                || project.canonicalize().ok().as_ref() != Some(&project)
-            {
+            if !id(room, 32) || crate::provider::get(provider).is_err() {
                 return Err(fail("invalid_binding"));
             }
+            let (names, first) = match (req.get("projects"), req.get("project")) {
+                (Some(list), None) => {
+                    let names: Vec<String> = serde_json::from_value(list.clone())
+                        .map_err(|_| fail("invalid_binding"))?;
+                    if names.is_empty() {
+                        let cancelled = projects::invalidate(s, room);
+                        s.rooms.remove(room);
+                        return Ok(json!({"configured":false,"cancelled":cancelled}));
+                    }
+                    let roots = projects::resolve(&s.projects, &names)?;
+                    if !roots.iter().all(|r| r.folder.current()) {
+                        return Err(fail("invalid_folder"));
+                    }
+                    (names, roots[0].folder.clone())
+                }
+                (None, Some(Value::String(path))) => (
+                    vec![],
+                    projects::Folder::open(path).map_err(|_| fail("invalid_binding"))?,
+                ),
+                _ => return Err(fail("invalid_binding")),
+            };
             if s.rooms.len() >= 64 && !s.rooms.contains_key(room) {
                 return Err(fail("too_many_bindings"));
             }
-            let meta = fs::metadata(&project).map_err(|_| fail("invalid_binding"))?;
+            let profile = s
+                .rooms
+                .get(room)
+                .filter(|b| b.provider == provider)
+                .map(|b| b.profile.clone())
+                .unwrap_or_default();
             let epoch = s.rooms.get(room).map_or(1, |b| b.epoch.saturating_add(1));
-            s.memory.forget(room);
+            let cancelled = projects::invalidate(s, room);
             s.rooms.insert(
                 room.to_owned(),
                 Binding {
-                    project,
-                    project_dev: meta.dev(),
-                    project_ino: meta.ino(),
+                    projects: names,
+                    project: first.path,
+                    project_dev: first.dev,
+                    project_ino: first.ino,
                     provider: provider.to_owned(),
-                    profile: RoomProfile::default(),
+                    profile,
                     epoch,
                     trusted: Vec::new(),
                     // A new provider or project starts with autonomy off.
@@ -1066,7 +1098,7 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
                     stepped_down: false,
                 },
             );
-            Ok(json!({"configured":true}))
+            Ok(json!({"configured":true,"cancelled":cancelled}))
         }
         "ask_profile_set" => {
             let room = raw(req, "room")?;
@@ -1289,6 +1321,14 @@ pub(crate) fn owner_request(home: &Path, req: &Value) -> Result<Value, String> {
         return Ok(json!({"sent":sent}));
     }
     let result = request(home, req)?;
+    if matches!(req["op"].as_str(), Some("project_save" | "ask_binding")) {
+        cancel_jobs(&result["cancelled"]);
+        return Ok(if req["op"] == "project_save" {
+            json!({"saved":true})
+        } else {
+            json!({"configured":result["configured"]})
+        });
+    }
     if req["op"] == "presence" {
         cancel_jobs(&result["cancelled"]);
         let presence =
@@ -1504,6 +1544,7 @@ pub(crate) fn start(home: PathBuf) {
                             &json!({"op":"ask","request_id":job.request_id,
                                 "provider":job.provider,"project":job.project,"question":job.question,"memory":job.memory,
                                 "profile":job.profile}),
+                            &job.sources,
                             || {
                                 let same_project = job.project.canonicalize().ok().as_ref()
                                     == Some(&job.project)
@@ -1514,7 +1555,7 @@ pub(crate) fn start(home: PathBuf) {
                                     });
                                 // After the provider registers cancellation, check
                                 // current consent and binding before invoking it.
-                                same_project
+                                same_project && job.sources.iter().all(|r| r.folder.current())
                                     && transaction(&ask_home, |s| {
                                         Ok(s.queue.get(&job.request_id).is_some_and(|e| {
                                             e.phase == Phase::Running
@@ -2074,6 +2115,7 @@ mod tests {
         crate::provider::request_if_authorized(
             &json!({"op":"ask","request_id":request_id,"provider":"codex",
                 "project":home,"question":"Which test?"}),
+            &[],
             || {
                 owner_request(home, &action).unwrap();
                 true

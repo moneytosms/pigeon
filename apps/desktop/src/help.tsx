@@ -37,6 +37,10 @@ const groups: { title: string; topics: Topic[] }[] = [
         text: "Use **bold**, lists, quotes and tables. Wrap inline code in backticks. Put three backticks on separate lines around a code block, with an optional language after the opening fence. Copy takes just the code.",
       },
       {
+        title: "Choose projects for a room",
+        text: "In Your pigeon, create a named project with one or more folders. Select projects and choose Save for this room. Pigeon searches up to eight assigned folders and labels sources by project and folder. Editing a shared project changes access in every room using it.",
+      },
+      {
         title: "Connect a coding agent",
         text: "Copy skills/pigeon from the Pigeon repository into your agent’s skills folder. Try asking it to summarize a room and draft a reply. In a terminal, run pigeon help send for message and targeting options.",
       },

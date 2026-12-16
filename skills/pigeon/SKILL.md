@@ -7,6 +7,10 @@ description: Use the local Pigeon CLI to check room messages, ask a teammate’s
 
 Run `pigeon daemon status` and `pigeon --json rooms`. If the daemon is offline, tell the owner. Use `pigeon help COMMAND` to check the installed syntax. Keep private results local.
 
+## Project access
+
+Only change access at the owner’s explicit request. Create reusable projects in Your pigeon. To assign existing projects, use `pigeon bind --room ROOM --provider codex --projects "API,Web UI"` with the requested provider and names. Keep project and folder labels when citing evidence across repositories. Keep absolute paths private.
+
 ## Read a room
 
 Resolve the room ID, then inspect only what the task needs.

@@ -45,7 +45,7 @@ Channels
 
 Your pigeon (answers teammates' questions)
   providers                      Installed agents and sign-in state
-  bind --room ROOM --provider ID --project PATH
+  bind --room ROOM --provider ID (--project PATH | --projects NAMES)
   settings --room ROOM           Binding, trust and pause state
   inbox | log [--room ROOM]      Requests waiting for you, or the sent log
   review REQUEST_ID prepare | decline | approve [EDITED_TEXT]
@@ -257,8 +257,8 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "bind",
-        "pigeon bind --room ROOM --provider ID --project PATH",
-        "Choose the provider and project your pigeon uses to draft answers in a room. Use a project you're happy to answer questions about.",
+        "pigeon bind --room ROOM --provider ID (--project PATH | --projects NAMES)",
+        "Choose one folder or a comma-separated list of named projects from Your pigeon. Changing access resets trust and automatic replies.",
         "pigeon bind --room Sprint --provider codex --project .",
     ),
     cmd(

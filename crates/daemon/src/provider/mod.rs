@@ -82,6 +82,7 @@ impl RoomProfile {
 
 #[derive(Default)]
 pub struct RoomContext<'a> {
+    sources: &'a [crate::asks::projects::Source],
     profile: RoomProfile,
     memory: Option<&'a Value>,
 }
@@ -200,13 +201,14 @@ pub(crate) fn automatic_provider_ready(id: &str, cleared: &Cleared) -> bool {
 }
 
 pub fn request(req: &Value) -> Result<Value, String> {
-    request_if_authorized(req, || true)
+    request_if_authorized(req, &[], || true)
 }
 
 /// For a queued teammate ask, check owner authorization only after the job
 /// can be cancelled. Keep this gate private to trusted local daemon code.
 pub(crate) fn request_if_authorized(
     req: &Value,
+    sources: &[crate::asks::projects::Source],
     authorized: impl FnOnce() -> bool,
 ) -> Result<Value, String> {
     let op = req["op"].as_str().ok_or("invalid")?;
@@ -279,6 +281,7 @@ pub(crate) fn request_if_authorized(
         .ok_or("invalid_question")?;
     let board = op == "board";
     let context = RoomContext {
+        sources,
         profile: req
             .get("profile")
             .map(|v| RoomProfile::parse(v, provider))

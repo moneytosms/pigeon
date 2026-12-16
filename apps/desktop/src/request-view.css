@@ -89,3 +89,30 @@
 .workspace .pigeon-room-profile form { margin-top: 14px; gap: 14px; }
 .workspace .pigeon-room-profile textarea { width: 100%; resize: vertical; }
 .workspace .pigeon-room-profile .pair-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.workspace .room-projects,
+.workspace .room-projects fieldset,
+.workspace .room-projects fieldset label {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+.workspace .room-projects { margin: 14px 0; }
+.workspace .room-projects fieldset { border: 0; padding: 0; margin: 0; }
+.workspace .project-heading,
+.workspace .project-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.workspace .project-heading { justify-content: space-between; }
+.workspace .project-heading input.ui-input { flex: 1; min-width: 0; }
+.workspace .project-entry { border-top: 1px solid var(--border); padding-top: 8px; }
+.workspace .project-entry summary {
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  margin-left: 24px;
+}
+.workspace .project-entry code { display: block; margin: 5px 0 0 24px; font-size: 12px; }
+.workspace .project-actions { flex-wrap: wrap; }
