@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Clock3, LockKeyhole } from "lucide-react";
+import { ProviderIcon, providerName } from "./provider-icon.tsx";
 import {
   time,
   type API,
@@ -62,19 +63,7 @@ export function Agents({ api }: { api: API }) {
       ) : !all.length ? (
         <p>No providers found.</p>
       ) : (
-        <div className="providers">
-          {all.map((p) => (
-            <button
-              key={p.id}
-              aria-pressed={p.id === provider?.id}
-              onClick={() => choose(p.id)}
-            >
-              <strong>{p.id}</strong>
-              <small>{readiness(p)}</small>
-              {p.version && <small>{p.version}</small>}
-            </button>
-          ))}
-        </div>
+        <label className="agents-provider">Provider <select value={provider?.id ?? ""} onChange={(e) => choose(e.target.value)}>{all.map((p) => <option key={p.id} value={p.id}>{providerName(p.id)} · {readiness(p)}</option>)}</select>{provider && <ProviderIcon id={provider.id} />}</label>
       )}
       {provider && (
         <ProjectInspector key={provider.id} api={api} provider={provider} />
@@ -155,9 +144,7 @@ function ProjectInspector({ api, provider }: { api: API; provider: Provider }) {
     };
   }, [request, api, session, scope, question, provider.id]);
   if (!enabled)
-    return (
-      <p>{provider.sign_in || "Open the provider’s own app to check setup."}</p>
-    );
+    return <p>{"This provider is not ready for questions yet."}</p>;
   const groups = new Map<string, Session[]>();
   for (const row of sessions ?? []) {
     if (!groups.has(row.project)) groups.set(row.project, []);

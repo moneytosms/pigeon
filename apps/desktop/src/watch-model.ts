@@ -98,6 +98,13 @@ export function doing(a: WatchAgent) {
   return "Finished";
 }
 
+export function liveLine(a: WatchAgent, now: number) {
+  if (a.needs_you) return `Waiting for you · ${a.why ?? "response"}`;
+  if (a.state === "working") return `${a.tool ?? "Working"}${a.detail ? ` · ${a.detail}` : ""} · ${ago(now, a.last_at)} ago`;
+  if (a.state === "idle") return `Idle ${ago(now, a.last_at)}`;
+  return `${stateLabel(a)} · ${ago(now, a.last_at)} ago`;
+}
+
 export function stateLabel(a: WatchAgent) {
   if (a.state === "waiting") return "Needs you";
   if (a.state === "failed") return "Failed";

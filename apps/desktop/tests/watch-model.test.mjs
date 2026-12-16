@@ -8,6 +8,7 @@ import {
   hiddenFinished,
   labelRequest,
   layout,
+  liveLine,
   sections,
   stateLabel,
 } from "../src/watch-model.ts";
@@ -87,6 +88,12 @@ test("plain lines for each state", () => {
   assert.equal(stateLabel(agent("a", { state: "working", quiet: true })), "Quiet");
   assert.equal(ago(200, 100), "1m");
   assert.equal(ago(200, 250), "now");
+});
+
+test("live line reports current work and age", () => {
+  assert.equal(liveLine(agent("a", { state: "working", tool: "Edit", detail: "board.rs", last_at: 196 }), 200), "Edit · board.rs · now ago");
+  assert.equal(liveLine(agent("a", { state: "waiting", needs_you: true, why: "permission" }), 200), "Waiting for you · permission");
+  assert.equal(liveLine(agent("a", { state: "idle", last_at: 20 }), 200), "Idle 3m");
 });
 
 test("label requests carry only allowed values", () => {
