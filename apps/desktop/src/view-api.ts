@@ -175,7 +175,7 @@ export function initials(name: string) {
     .trim()
     .split(/\s+/)
     .slice(0, 2)
-    .map((p) => Array.from(p)[0])
+    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, "")[0] ?? "")
     .join("")
     .toUpperCase();
 }

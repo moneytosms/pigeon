@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Gauge, RefreshCw } from "lucide-react";
-import { Page } from "./page.tsx";
+import { Page, PageEmpty } from "./page.tsx";
 import "./usage.css";
 import type { API } from "./view-api.ts";
 import {
@@ -19,7 +19,7 @@ const POLL_MS = 60_000;
 
 export function Usage({ api }: { api: API }) {
   return (
-    <Page title="Usage" icon={<Gauge />}>
+    <Page title="Usage" icon={<Gauge />} narrow>
       <UsageBody api={api} />
     </Page>
   );
@@ -63,7 +63,7 @@ function UsageBody({ api }: { api: API }) {
     return () => clearInterval(timer);
   }, []);
 
-  if (!view) return <p>{problem || "Loading…"}</p>;
+  if (!view) return <PageEmpty>{problem || "Reading usage…"}</PageEmpty>;
   if (!view.enabled)
     return (
       <div className="board">

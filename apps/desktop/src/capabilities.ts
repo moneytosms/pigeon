@@ -65,6 +65,20 @@ export function errorCode(error: unknown): string {
   return typeof error === "string" ? error : "";
 }
 
+const PLAIN_ERRORS: Record<string, string> = {
+  invalid_frame: "Pigeon received an invalid response. Try again.",
+  no_provider: "No provider is set up yet. Add one in Settings.",
+  room_unavailable: "This room is unavailable. Check your connection and try again.",
+  unavailable: "This feature is unavailable right now.",
+  disconnected: "Pigeon is disconnected. Reconnect and try again.",
+  unauthorized: "This action is not allowed.",
+};
+
+export function plainError(error: unknown): string {
+  const code = errorCode(error);
+  return PLAIN_ERRORS[code] ?? "Something went wrong. Try again.";
+}
+
 // A success or any other refusal means a handler for the operation ran.
 export function supported(outcome: { ok: true } | { error: unknown }): boolean {
   if ("ok" in outcome) return true;
