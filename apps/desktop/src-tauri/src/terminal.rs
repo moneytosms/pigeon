@@ -61,14 +61,14 @@ pub fn terminal_start(
     let killer = child.clone_killer();
     std::thread::spawn(move || {
         let mut buffer = [0u8; 4096];
+        let mut pending = Vec::new();
         loop {
             match reader.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    if output
-                        .send(String::from_utf8_lossy(&buffer[..n]).to_string())
-                        .is_err()
-                    {
+                    pending.extend_from_slice(&buffer[..n]);
+                    let text = take_utf8(&mut pending);
+                    if !text.is_empty() && output.send(text).is_err() {
                         break;
                     }
                 }
@@ -146,6 +146,18 @@ pub fn terminal_close(
     Ok(())
 }
 
+/// Takes the decodable prefix of `pending`, keeping a character split across
+/// reads for the next one.
+fn take_utf8(pending: &mut Vec<u8>) -> String {
+    let end = match std::str::from_utf8(pending) {
+        Err(e) if e.error_len().is_none() => e.valid_up_to(),
+        _ => pending.len(),
+    };
+    let text = String::from_utf8_lossy(&pending[..end]).into_owned();
+    pending.drain(..end);
+    text
+}
+
 pub(super) fn authorized(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "workspace" && window.url().is_ok_and(|url| super::preview_document(&url))
     {
@@ -168,6 +180,17 @@ fn uuid() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn split_characters_wait_for_their_last_byte() {
+        let bytes = "é ✓".as_bytes();
+        let mut pending = bytes[..1].to_vec();
+        assert_eq!(take_utf8(&mut pending), "");
+        pending.extend_from_slice(&bytes[1..bytes.len() - 1]);
+        assert_eq!(take_utf8(&mut pending), "é ");
+        pending.extend_from_slice(&bytes[bytes.len() - 1..]);
+        assert_eq!(take_utf8(&mut pending), "✓");
+        assert!(pending.is_empty());
+    }
     #[test]
     fn isolated_fixture_pty_returns_output_without_a_user_shell() {
         let pty = native_pty_system();
