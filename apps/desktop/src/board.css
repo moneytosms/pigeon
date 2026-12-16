@@ -234,6 +234,14 @@
   min-height: 56px;
   margin-top: 4px;
 }
+.agent-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+.agent-settings [role="alert"] {
+  margin: 0;
+  justify-self: start;
+}
 .agent-row {
   display: flex;
   flex-wrap: wrap;

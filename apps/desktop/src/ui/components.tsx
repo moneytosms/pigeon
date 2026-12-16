@@ -129,6 +129,7 @@ export function Select({
   placeholder,
   size = "md",
   width = "auto",
+  disabled = false,
 }: {
   label: string;
   value: string;
@@ -137,6 +138,7 @@ export function Select({
   placeholder?: string;
   size?: "sm" | "md";
   width?: "auto" | "full";
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false),
     [active, setActive] = useState(0),
@@ -183,6 +185,7 @@ export function Select({
       <button
         ref={trigger}
         className={`ui-select ui-${size} ${width === "full" ? "ui-full" : ""}`}
+        disabled={disabled}
         aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={open}
