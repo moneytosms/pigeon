@@ -2,7 +2,10 @@
 //! `token_count` events (cumulative totals, so deltas are taken), the model
 //! from the latest `turn_context`, and limits from `rate_limits`. Compressed
 //! rollouts and copied history in forked rollouts are not handled, so Codex
-//! token totals are approximate. Codex has no price table here.
+//! token totals are approximate. `input_tokens` includes the cached part, so
+//! cached tokens are split out once and never counted twice; reasoning is
+//! already inside `output_tokens`. A Fast (formerly Priority) service tier
+//! from `thread_settings_applied` marks calls for Fast rates.
 use crate::{Limit, Provider, Record, Tokens, contains, parse_time};
 use serde::Deserialize;
 
@@ -11,6 +14,7 @@ pub struct State {
     model: String,
     session: String,
     total: Option<Raw>,
+    fast: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
@@ -70,6 +74,12 @@ struct Payload {
     model: Option<String>,
     info: Option<Info>,
     rate_limits: Option<Limits>,
+    thread_settings: Option<Settings>,
+}
+
+#[derive(Deserialize)]
+struct Settings {
+    service_tier: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -102,7 +112,8 @@ pub fn parse_line(
 ) {
     if !(contains(line, b"token_count")
         || contains(line, b"turn_context")
-        || contains(line, b"session_meta"))
+        || contains(line, b"session_meta")
+        || contains(line, b"thread_settings_applied"))
     {
         return;
     }
@@ -119,6 +130,11 @@ pub fn parse_line(
         "turn_context" => {
             if let Some(model) = p.model.filter(|m| !m.is_empty()) {
                 state.model = model.chars().take(80).collect();
+            }
+        }
+        "event_msg" if p.kind.as_deref() == Some("thread_settings_applied") => {
+            if let Some(tier) = p.thread_settings.and_then(|t| t.service_tier) {
+                state.fast = matches!(tier.as_str(), "fast" | "priority");
             }
         }
         "event_msg" if p.kind.as_deref() == Some("token_count") => {
@@ -168,7 +184,7 @@ pub fn parse_line(
                 },
                 session: state.session.clone(),
                 tokens: delta.tokens(),
-                fast: false,
+                fast: state.fast,
                 key: None,
                 context,
                 window: info.model_context_window.filter(|w| *w > 0),

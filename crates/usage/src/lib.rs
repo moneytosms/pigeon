@@ -1,11 +1,14 @@
 //! Local usage, limits and cost estimates for the owner's coding agents (#75).
 //! Parsers read only token counts, model ids, session ids and times from
-//! Claude Code transcripts and Codex rollouts. Message text is skipped while
-//! parsing and is never stored or returned.
+//! Claude Code transcripts, Codex rollouts, Antigravity conversation files and
+//! the OpenCode database. Message text is skipped while parsing and is never
+//! stored or returned.
 use serde::{Deserialize, Serialize};
 
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
+pub mod opencode;
 pub mod otel;
 pub mod price;
 mod report;
@@ -50,6 +53,8 @@ impl Tokens {
 pub enum Provider {
     Claude,
     Codex,
+    Antigravity,
+    OpenCode,
 }
 
 /// One model call.
@@ -98,4 +103,38 @@ pub(crate) fn contains(hay: &[u8], needle: &[u8]) -> bool {
 pub fn parse_time(s: &str) -> Option<u64> {
     let t = time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).ok()?;
     u64::try_from(t.unix_timestamp()).ok()
+}
+
+pub(crate) mod db {
+    use rusqlite::{Connection, OpenFlags};
+    use std::path::Path;
+    use std::time::Duration;
+
+    /// Another app's database, read-only. A live WAL database opens normally;
+    /// if that fails (no write access for the shared-memory file), it opens
+    /// as immutable, which may miss the newest unsaved rows until next scan.
+    pub fn open(path: &Path) -> Option<Connection> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = match Connection::open_with_flags(path, flags)
+            .and_then(|c| c.query_row("SELECT 1", [], |_| Ok(())).map(|_| c))
+        {
+            Ok(c) => c,
+            Err(_) => {
+                let mut uri = String::from("file:");
+                for ch in path.to_str()?.chars() {
+                    match ch {
+                        ' ' => uri.push_str("%20"),
+                        '?' => uri.push_str("%3F"),
+                        '#' => uri.push_str("%23"),
+                        '%' => uri.push_str("%25"),
+                        c => uri.push(c),
+                    }
+                }
+                uri.push_str("?immutable=1");
+                Connection::open_with_flags(uri, flags | OpenFlags::SQLITE_OPEN_URI).ok()?
+            }
+        };
+        conn.busy_timeout(Duration::from_millis(200)).ok()?;
+        Some(conn)
+    }
 }

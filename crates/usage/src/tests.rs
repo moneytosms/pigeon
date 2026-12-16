@@ -56,6 +56,85 @@ fn prices_follow_ids() {
 }
 
 #[test]
+fn prices_for_codex_antigravity_and_opencode_models() {
+    // OpenAI Standard: input $2, cached $0.10, output $10 per MTok for Sol;
+    // Long rates above 272,000 input tokens; Fast is twice Standard.
+    let t = Tokens {
+        input: 60,
+        cache_read: 40,
+        output: 10,
+        reasoning: 5,
+        ..Tokens::default()
+    };
+    let usd = price::cost("gpt-6.2-sol", &t, false).unwrap();
+    // reasoning is inside output and cached tokens are billed once, at the
+    // cached rate
+    assert!((usd - (60.0 * 2.0 + 40.0 * 0.10 + 10.0 * 10.0) / 1e6).abs() < 1e-12);
+    assert!((price::cost("gpt-6.2-sol", &t, true).unwrap() - usd * 2.0).abs() < 1e-12);
+    assert_eq!(price::lookup("gpt-6-luna", 0).unwrap().input, 0.10);
+    assert_eq!(price::lookup("gpt-6-luna", 300_000).unwrap().input, 0.20);
+    assert_eq!(price::lookup("gpt-6.1-terra", 0).unwrap().read, 0.05);
+    assert_eq!(
+        price::lookup("gpt-6.1-terra", 272_001).unwrap().output,
+        7.50
+    );
+    assert_eq!(
+        price::context_window("gpt-6-luna"),
+        None,
+        "Codex reports its own window"
+    );
+    // Antigravity ids carry a thinking level; the base model's price applies.
+    assert_eq!(
+        price::normalize("gemini-4-hydrogen-tiered-xhigh"),
+        "gemini-4-hydrogen"
+    );
+    assert_eq!(
+        price::normalize("claude-opus-5-5-medium"),
+        "claude-opus-5-5"
+    );
+    assert_eq!(price::lookup("gemini-4-neon", 0).unwrap().output, 15.0);
+    assert_eq!(
+        price::lookup("gemini-4-hydrogen-tiered-high", 0)
+            .unwrap()
+            .read,
+        0.075
+    );
+    assert_eq!(
+        price::lookup("claude-opus-5-5-medium", 0).unwrap().input,
+        4.0
+    );
+    // OpenCode Zen lists these as free: priced, at zero.
+    assert_eq!(price::cost("big-pickle", &t, false), Some(0.0));
+    assert_eq!(
+        price::cost("opencode/deepseek-v4.1-flash-free", &t, false),
+        Some(0.0)
+    );
+    // No published price: stays unpriced.
+    assert!(price::lookup("gpt-6-cyber-unlisted", 0).is_none());
+    assert!(price::lookup("gemini-4-unknown", 0).is_none());
+}
+
+#[test]
+fn codex_fast_tier_marks_calls() {
+    let lines = [
+        r#"{"timestamp":"2026-12-15T05:00:00Z","type":"turn_context","payload":{"model":"gpt-6-luna"}}"#,
+        r#"{"timestamp":"2026-12-15T05:00:01Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"service_tier":"fast"}}}"#,
+        r#"{"timestamp":"2026-12-15T05:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"output_tokens":1}}}}"#,
+        r#"{"timestamp":"2026-12-15T05:00:03Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"service_tier":"default"}}}"#,
+        r#"{"timestamp":"2026-12-15T05:00:04Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":20,"output_tokens":2}}}}"#,
+    ];
+    let mut st = codex::State::default();
+    let (mut recs, mut lims) = (Vec::new(), Vec::new());
+    for l in lines {
+        codex::parse_line(&mut st, l.as_bytes(), &mut recs, &mut lims);
+    }
+    assert_eq!(
+        recs.iter().map(|r| r.fast).collect::<Vec<_>>(),
+        [true, false]
+    );
+}
+
+#[test]
 fn codex_deltas_and_limits() {
     let lines = [
         r#"{"timestamp":"2026-12-15T05:00:00Z","type":"session_meta","payload":{"id":"cx1","base_instructions":"long"}}"#,
@@ -205,4 +284,122 @@ fn otel_keeps_only_safe_attributes_and_deltas() {
     assert_eq!(s.totals(0)["claude_code.token.usage|type=input"], 250.0);
     assert!(!serde_json::to_string(&s).unwrap().contains("a@b.c"));
     assert!(otel::parse(b"nope").is_err());
+}
+
+/// Protobuf helpers for the Antigravity fixture.
+fn pb_varint(mut v: u64, out: &mut Vec<u8>) {
+    while v >= 0x80 {
+        out.push((v as u8) | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+fn pb_int(field: u64, v: u64) -> Vec<u8> {
+    let mut o = Vec::new();
+    pb_varint(field << 3, &mut o);
+    pb_varint(v, &mut o);
+    o
+}
+fn pb_bytes(field: u64, b: &[u8]) -> Vec<u8> {
+    let mut o = Vec::new();
+    pb_varint((field << 3) | 2, &mut o);
+    pb_varint(b.len() as u64, &mut o);
+    o.extend_from_slice(b);
+    o
+}
+
+#[test]
+fn antigravity_reads_counts_model_and_step_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("conv-1.db");
+    let c = rusqlite::Connection::open(&path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE steps (idx integer primary key, metadata blob);
+         CREATE TABLE gen_metadata (idx integer primary key, data blob);",
+    )
+    .unwrap();
+    let usage = [
+        pb_int(1, 1532),
+        pb_int(2, 1000),
+        pb_int(3, 505),
+        pb_int(5, 9000),
+        pb_bytes(7, b"msg-id"),
+        pb_int(9, 332),
+        pb_int(10, 173),
+    ]
+    .concat();
+    let entry = [pb_bytes(1, b"last_step_index"), pb_bytes(2, b"4")].concat();
+    let call = [
+        pb_bytes(4, &usage),
+        pb_bytes(19, b"gemini-4-hydrogen-tiered-xhigh"),
+        pb_bytes(20, &entry),
+        pb_bytes(21, b"secret prompt words"),
+    ]
+    .concat();
+    c.execute(
+        "INSERT INTO gen_metadata VALUES (0, ?1)",
+        [pb_bytes(1, &call)],
+    )
+    .unwrap();
+    let meta = pb_bytes(1, &pb_int(1, 1_797_382_248));
+    c.execute("INSERT INTO steps VALUES (4, ?1)", [meta])
+        .unwrap();
+    drop(c);
+    let recs = antigravity::read(&path, 0);
+    assert_eq!(recs.len(), 1);
+    let r = &recs[0];
+    assert_eq!(r.provider, Provider::Antigravity);
+    assert_eq!(r.at, 1_797_382_248);
+    assert_eq!(r.session, "conv-1");
+    assert_eq!(r.tokens.input, 1000);
+    assert_eq!(r.tokens.cache_read, 9000);
+    assert_eq!(r.tokens.output, 505);
+    assert_eq!(r.tokens.reasoning, 332);
+    assert_eq!(price::normalize(&r.model), "gemini-4-hydrogen");
+    assert!(!format!("{r:?}").contains("secret"));
+    // $1.50 in, $0.075 cached, $7.50 out per MTok
+    let usd = price::cost(&r.model, &r.tokens, false).unwrap();
+    assert!((usd - (1000.0 * 1.5 + 9000.0 * 0.075 + 505.0 * 7.5) / 1e6).abs() < 1e-12);
+    assert!(antigravity::read(&path, 1_797_382_249).is_empty());
+}
+
+#[test]
+fn opencode_reads_counts_not_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("opencode.db");
+    let c = rusqlite::Connection::open(&path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE session_message (id text, session_id text, type text,
+           time_created integer, data text);",
+    )
+    .unwrap();
+    let data = r#"{"model":{"id":"deepseek-v4.1-flash-free","providerID":"opencode"},
+        "content":[{"text":"secret words"}],
+        "tokens":{"input":499,"output":46,"reasoning":80,"cache":{"read":15872,"write":3}}}"#;
+    c.execute(
+        "INSERT INTO session_message VALUES ('m1','ses_1','assistant',1797380205389,?1)",
+        [data],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO session_message VALUES ('m2','ses_1','user',1797380205000,'{}')",
+        [],
+    )
+    .unwrap();
+    drop(c);
+    let recs = opencode::read(&path, 0);
+    assert_eq!(recs.len(), 1);
+    let r = &recs[0];
+    assert_eq!(r.provider, Provider::OpenCode);
+    assert_eq!(r.at, 1_797_380_205);
+    assert_eq!(r.session, "ses_1");
+    assert_eq!(r.model, "deepseek-v4.1-flash-free");
+    assert_eq!(r.tokens.input, 499);
+    assert_eq!(r.tokens.output, 126, "reasoning bills as output");
+    assert_eq!(r.tokens.cache_read, 15872);
+    assert_eq!(r.tokens.cache_5m, 3);
+    assert!(!format!("{r:?}").contains("secret"));
+    assert_eq!(price::cost(&r.model, &r.tokens, false), Some(0.0));
+    assert!(opencode::read(&path, 1_797_380_206).is_empty());
+    assert!(opencode::read(&dir.path().join("missing.db"), 0).is_empty());
 }

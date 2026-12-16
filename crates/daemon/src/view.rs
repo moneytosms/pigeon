@@ -73,7 +73,14 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("ask_stats") => &[],
         Some("usage") => &["offset", "days", "refresh", "range", "provider"],
         // The OTLP receiver and its token stay CLI-only (`usage_otel`).
-        Some("usage_set") => &["enabled", "claude", "codex", "limit_alert"],
+        Some("usage_set") => &[
+            "enabled",
+            "claude",
+            "codex",
+            "antigravity",
+            "opencode",
+            "limit_alert",
+        ],
         Some("agent_board") => &[],
         Some("agent_board_set") => &[
             "enabled",
@@ -98,8 +105,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
             (k == "op" || keys.contains(&k.as_str()))
                 && match k.as_str() {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
-                    "enabled" | "paused" | "claude" | "codex" | "refresh" | "force" | "preview"
-                    | "muted" | "archived" | "unattended" => v.is_boolean(),
+                    "enabled" | "paused" | "claude" | "codex" | "antigravity" | "opencode"
+                    | "refresh" | "force" | "preview" | "muted" | "archived" | "unattended" => {
+                        v.is_boolean()
+                    }
                     "every" => v.as_u64().is_some_and(|n| (20..=480).contains(&n)),
                     // The autonomy clearance confirms with a boolean; the agent
                     // board confirms with the shown runs per day.

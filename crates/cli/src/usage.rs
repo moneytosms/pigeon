@@ -5,16 +5,18 @@ use serde_json::{Value, json};
 use std::process::Command;
 
 pub const HELP: &str = r#"pigeon usage                       Today, this week, limits and alerts
-pigeon usage on|off                Read local Claude Code and Codex logs (off by default)
+pigeon usage on|off                Read local agent logs (off by default)
 pigeon usage claude on|off         Include Claude Code
 pigeon usage codex on|off          Include Codex
+pigeon usage antigravity on|off    Include Antigravity
+pigeon usage opencode on|off       Include OpenCode
 pigeon usage alert PERCENT         Warn when a limit window passes PERCENT (50 to 100)
 pigeon usage otel on|off [--port N] [--new-token]
                                    Local receiver for Claude Code's own metrics
 
 Pigeon reads token counts, model names and times from the logs already on
 this machine. It calls no model and sends nothing anywhere. Costs are an
-estimate at API prices; Pro and Max plans are not billed per token."#;
+estimate at API list prices; subscription plans are not billed per token."#;
 
 #[derive(Debug, PartialEq)]
 pub enum Usage {
@@ -40,7 +42,9 @@ pub fn parse(args: &[String]) -> Result<Usage, &'static str> {
     Ok(match words.as_slice() {
         [] => Usage::Show,
         [w @ ("on" | "off")] => Usage::Set(json!({"enabled":switch(Some(w))?})),
-        [which @ ("claude" | "codex"), w] => Usage::Set(json!({ *which: switch(Some(w))? })),
+        [which @ ("claude" | "codex" | "antigravity" | "opencode"), w] => {
+            Usage::Set(json!({ *which: switch(Some(w))? }))
+        }
         ["alert", n] => Usage::Set(json!({"limit_alert":
             n.parse::<u64>().ok().filter(|n| (50..=100).contains(n)).ok_or("alert takes 50 to 100")?})),
         ["otel", w, rest @ ..] => {
