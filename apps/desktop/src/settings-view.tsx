@@ -1,7 +1,9 @@
-import { useState } from "react";
-import { Bell, ChevronRight, Settings2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bell, Check, ChevronRight, Copy, RefreshCw, Settings2 } from "lucide-react";
 import { Page } from "./page.tsx";
-import type { API } from "./view-api.ts";
+import { useProviders } from "./agent-view.tsx";
+import { ProviderIcon, providerName } from "./provider-icon.tsx";
+import type { API, Provider } from "./view-api.ts";
 import type { NotifySettings } from "./notify.ts";
 import { initials } from "./view-api.ts";
 
@@ -33,7 +35,6 @@ export function Settings({
   section?: Section;
 }) {
   const [view, pick] = useState<Section>(section);
-  void api;
   return (
     <Page
       title="Settings"
@@ -116,7 +117,98 @@ export function Settings({
             </fieldset>
           </section>
         )}
+        {view === "Providers" && <Providers api={api} />}
       </div>
     </Page>
   );
+}
+
+function Providers({ api }: { api: API }) {
+  const { all, problem, refresh } = useProviders(api);
+  return (
+    <section>
+      <div className="row spread">
+        <h2>Providers</h2>
+        <button onClick={refresh}>
+          <RefreshCw />
+          Refresh
+        </button>
+      </div>
+      {problem ? (
+        <p role="alert">
+          Couldn’t read provider status. Check that Pigeon is running, then
+          refresh.
+        </p>
+      ) : !all ? (
+        <p>Checking installed providers…</p>
+      ) : !all.length ? (
+        <p>No providers found.</p>
+      ) : (
+        <ul className="settings-providers">
+          {all.map((p) => (
+            <ProviderRow key={p.id} provider={p} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ProviderRow({ provider }: { provider: Provider }) {
+  const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const needsSignIn =
+    provider.installed && provider.signed_in !== true && !!provider.sign_in;
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(provider.sign_in);
+      setFailed(false);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+      setFailed(true);
+    }
+  }
+  return (
+    <li className="settings-provider">
+      <div className="row spread">
+        <span className="row">
+          <ProviderIcon id={provider.id} />
+          {providerName(provider.id)}
+          {provider.version && <small>{provider.version}</small>}
+        </span>
+        <small>{readiness(provider)}</small>
+      </div>
+      {!provider.installed && (
+        <small>Not installed on this computer.</small>
+      )}
+      {needsSignIn && (
+        <div className="settings-signin">
+          <code>{provider.sign_in}</code>
+          <button onClick={copy}>
+            {copied ? <Check /> : <Copy />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+          <small>Run this in a terminal, then press Refresh.</small>
+          {failed && (
+            <small role="alert">
+              Couldn’t copy. Select the command and copy it yourself.
+            </small>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function readiness(p: Provider) {
+  if (!p.installed) return "Not installed";
+  if (p.signed_in === false) return "Sign in required";
+  if (p.signed_in == null) return "Sign-in not verified";
+  return p.approval_only ? "Review required" : "Ready";
 }
