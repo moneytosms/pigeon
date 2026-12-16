@@ -15,7 +15,7 @@ try {
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", route => {
     const { origin: host, pathname } = new URL(route.request().url());
-    if (host === origin && /^\/(?:index\.html|pigeon\.svg|assets\/[\w-]+\.(?:js|css))$/.test(pathname))
+    if (host === origin && /^\/(?:index\.html|pigeon\.svg|assets\/[\w-]+\.(?:js|css|svg))$/.test(pathname))
       return route.fulfill({ path: fileURLToPath(new URL("../dist" + pathname, import.meta.url)) });
     errors.push("unexpected request");
     return route.abort();
@@ -165,8 +165,9 @@ try {
     { op: "send", room: "First", text: "@Mira literal" },
     { op: "send", room: "Second", text: "ordinary text" },
   ]);
-  await page.getByRole("button", { name: "Your agents" }).click();
-  await page.getByRole("heading", { name: "Your agents", level: 2 }).waitFor();
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page.getByRole("heading", { name: "Agents", level: 1, exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Ask", exact: true }).click();
   const choose = prefix => page.getByRole("button", { name: new RegExp(prefix) }).click();
   const question = page.getByPlaceholder("What changed?");
   await choose("alpha-thre");

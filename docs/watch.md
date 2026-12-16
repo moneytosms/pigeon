@@ -39,9 +39,10 @@ Sprites: pigeon, owl, crow, parrot, robot, ghost, slime, cat. Colors: coral, amb
 
 ## Views
 
-- **Agents:** needs you first, then working, your turn and finished, with subagents under their parent. Open one for its branch, counts and recent steps.
-- **Graph:** folders on the left, agents in the middle, subagents (and their subagents) to the right. Edges to working agents move.
+- **Live:** graph of agents and subagents, one live line each: folders on the left, agents in the middle, subagents (and their subagents) to the right. Edges to working agents move.
+- **List:** needs you first, then working, your turn and finished, with subagents under their parent. Open one for its branch, counts and recent steps.
 - **Timeline:** the latest steps of every agent, newest first.
+- **Ask:** private questions to one of your own provider's sessions. Nothing goes to a room.
 
 The **Agents** sidebar item shows how many agents need you.
 
