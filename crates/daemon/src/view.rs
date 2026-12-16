@@ -67,6 +67,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("board_remove") => &["goal"],
         Some("board_item") => &["goal", "text"],
         Some("board_check") => &["goal", "item", "state"],
+        Some("board_rename") => &["goal", "item", "text"],
         Some("board_metrics") => &["goal", "metrics"],
         Some("board_guess") => &["goal", "text"],
         Some("ask_stats") => &[],
@@ -238,6 +239,9 @@ mod tests {
         ));
         assert!(allowed(
             &json!({"op":"board_check","goal":"g","item":"i","state":"done"})
+        ));
+        assert!(allowed(
+            &json!({"op":"board_rename","goal":"g","item":"i","text":"Ship it"})
         ));
         assert!(allowed(&json!({"op":"usage","offset":-18000,"days":7})));
         assert!(allowed(

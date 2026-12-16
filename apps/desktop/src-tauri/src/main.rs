@@ -104,6 +104,8 @@ fn main() {
             let builder =
                 WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
                     .title("Pigeon")
+                    // The board uses HTML5 drag and drop; no file drops are taken.
+                    .disable_drag_drop_handler()
                     .inner_size(1300.0, 820.0)
                     .min_inner_size(680.0, 480.0)
                     .use_https_scheme(cfg!(windows))

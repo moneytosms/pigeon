@@ -390,6 +390,8 @@ function BoardBody({
                   onDragStart={(e) => {
                     drag(`${card.goal}\u0000${card.key}\u0000${c.state}`);
                     e.dataTransfer.effectAllowed = "move";
+                    // WebKit only starts a drag that carries data.
+                    e.dataTransfer.setData("text/plain", card.title);
                   }}
                   onDragEnd={() => {
                     drag("");

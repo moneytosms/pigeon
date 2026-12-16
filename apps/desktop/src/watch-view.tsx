@@ -321,7 +321,7 @@ function GraphView({
           height: `${g.height}px`,
         }}
         viewBox={`0 0 ${g.width} ${g.height}`}
-        role="img"
+        role="group"
         aria-label="Agents by folder, with subagents to the right"
       >
         {g.edges.map((e) => {
