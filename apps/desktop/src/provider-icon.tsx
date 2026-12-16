@@ -1,9 +1,9 @@
 import { Bot } from "lucide-react";
-import acp from "./assets/providers/acp.svg";
-import agy from "./assets/providers/agy.svg";
-import claude from "./assets/providers/claude.svg";
-import codex from "./assets/providers/codex.svg";
-import opencode from "./assets/providers/opencode.svg";
+import acp from "./assets/providers/acp.svg?no-inline";
+import agy from "./assets/providers/agy.svg?no-inline";
+import claude from "./assets/providers/claude.svg?no-inline";
+import codex from "./assets/providers/codex.svg?no-inline";
+import opencode from "./assets/providers/opencode.svg?no-inline";
 
 const marks: Record<string, string> = { acp, agy, claude, codex, opencode };
 

@@ -315,7 +315,11 @@ function GraphView({
       <svg
         width={g.width}
         height={g.height}
-        style={{ display: "block", height: `${g.height}px` }}
+        style={{
+          display: "block",
+          width: `${g.width}px`,
+          height: `${g.height}px`,
+        }}
         viewBox={`0 0 ${g.width} ${g.height}`}
         role="img"
         aria-label="Agents by folder, with subagents to the right"

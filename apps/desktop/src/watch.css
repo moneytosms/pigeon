@@ -8,9 +8,7 @@
   overflow: visible;
 }
 .workspace .watch {
-  padding: clamp(16px, 4vw, 60px) clamp(16px, 4vw, 60px) 0;
   width: min(1100px, 100%);
-  margin-inline: auto;
 }
 .workspace .watch h2 {
   margin: 0;
