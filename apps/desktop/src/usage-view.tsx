@@ -105,18 +105,37 @@ function UsageBody({ api }: { api: API }) {
     costMode = metric === "cost",
     amount = (tokens: number, cost: number) =>
       costMode ? formatCost(cost) : formatTokens(tokens);
-  const vals = data.buckets.map((b) =>
-    Object.entries(b.providers)
-      .filter(([p]) => provider === "all" || p === provider)
-      .reduce((s, [, c]) => s + (costMode ? c!.cost : c!.total), 0),
-  );
-  const max = Math.max(1, ...vals),
-    points = vals
-      .map(
-        (v, i) =>
-          `${(i / Math.max(1, vals.length - 1)) * 100},${100 - (v / max) * 90}`,
-      )
-      .join(" ");
+  const shownProviders: ProviderName[] =
+    provider === "all" ? ["claude", "codex"] : [provider as ProviderName];
+  const series = shownProviders.map((name) => ({
+    name,
+    values: data.buckets.map((b) => {
+      const cell = b.providers[name];
+      return cell ? (costMode ? cell.cost : cell.total) : 0;
+    }),
+  }));
+  const values = series.flatMap((line) => line.values);
+  const ceiling = niceCeiling(Math.max(0, ...values));
+  const x = (i: number) => 8 + (i / Math.max(1, data.buckets.length - 1)) * 88;
+  const y = (v: number) => 92 - (v / ceiling) * 84;
+  const chartPaths = series.map((line) => ({
+    ...line,
+    path: monotonePath(line.values.map((v, i) => [x(i), y(v)] as const)),
+  }));
+  const bucketLabel = (start: number) =>
+    new Date(start * 1000).toLocaleDateString(
+      undefined,
+      range === "24h"
+        ? { hour: "numeric" }
+        : { month: "short", day: "numeric" },
+    );
+  const tokenTypes = [
+    ["Input", data.totals.tokens.input],
+    ["Cache read", data.totals.tokens.cache_read],
+    ["Cache write", data.totals.tokens.cache_5m + data.totals.tokens.cache_1h],
+    ["Output", data.totals.tokens.output],
+  ] as const;
+  const tokenSum = tokenTypes.reduce((n, [, v]) => n + v, 0);
   return (
     <div className="usage">
       <div className="usage-toolbar">
@@ -233,55 +252,179 @@ function UsageBody({ api }: { api: API }) {
                 {range === "24h" ? "Hourly" : "Daily"}{" "}
                 {costMode ? "cost" : "processed tokens"}
               </h2>
-              <div
-                className="chart-wrap"
-                tabIndex={0}
-                aria-label="Usage chart"
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowRight")
-                    setHover(Math.min(vals.length - 1, hover + 1));
-                  if (e.key === "ArrowLeft") setHover(Math.max(0, hover - 1));
-                }}
-                onMouseMove={(e) =>
-                  setHover(
-                    Math.min(
-                      vals.length - 1,
-                      Math.floor(
-                        (e.nativeEvent.offsetX / e.currentTarget.clientWidth) *
-                          vals.length,
+              <div className="chart-shell">
+                <div className="chart-axis">
+                  {[4, 3, 2, 1, 0].map((n) => (
+                    <span key={n}>
+                      {costMode
+                        ? formatCost((ceiling * n) / 4)
+                        : formatTokens((ceiling * n) / 4)}
+                    </span>
+                  ))}
+                </div>
+                <div
+                  className="chart-main"
+                  tabIndex={0}
+                  role="group"
+                  aria-label="Usage chart; use left and right arrows to inspect buckets"
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowRight") {
+                      e.preventDefault();
+                      setHover(Math.min(data.buckets.length - 1, hover + 1));
+                    }
+                    if (e.key === "ArrowLeft") {
+                      e.preventDefault();
+                      setHover(Math.max(0, hover - 1));
+                    }
+                  }}
+                  onMouseMove={(e) => {
+                    const ratio =
+                      (e.nativeEvent.offsetX / e.currentTarget.clientWidth -
+                        0.08) /
+                      0.88;
+                    setHover(
+                      Math.max(
+                        0,
+                        Math.min(
+                          data.buckets.length - 1,
+                          Math.round(
+                            ratio * Math.max(1, data.buckets.length - 1),
+                          ),
+                        ),
                       ),
-                    ),
-                  )
-                }
-              >
-                <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-                  <path
-                    d={`M 0,100 L ${points} L 100,100 Z`}
-                    fill="#8b8b8b"
-                    opacity=".14"
-                  />
-                  <polyline
-                    points={points}
-                    fill="none"
-                    stroke={COLORS.claude}
-                    strokeWidth=".7"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </svg>
-                <span className="chart-tip" aria-live="polite">
-                  {data.buckets[hover]?.start
-                    ? new Date(
-                        data.buckets[hover].start * 1000,
-                      ).toLocaleDateString()
-                    : ""}{" "}
-                  ·{" "}
-                  {costMode
-                    ? formatCost(vals[hover] ?? 0)
-                    : formatTokens(vals[hover] ?? 0)}
-                </span>
+                    );
+                  }}
+                >
+                  <svg
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    {[8, 29, 50, 71, 92].map((gy, i) => (
+                      <g key={gy}>
+                        <line
+                          x1="8"
+                          x2="96"
+                          y1={gy}
+                          y2={gy}
+                          className="chart-grid"
+                        />
+                        <text x="1" y={gy + 1} className="chart-tick">
+                          {i === 0
+                            ? formatCost(ceiling)
+                            : costMode
+                              ? formatCost((ceiling * (4 - i)) / 4)
+                              : formatTokens((ceiling * (4 - i)) / 4)}
+                        </text>
+                      </g>
+                    ))}
+                    {chartPaths.map((line) => (
+                      <g key={line.name}>
+                        <path
+                          d={`${line.path} L 96,92 L 8,92 Z`}
+                          fill={COLORS[line.name]}
+                          opacity=".12"
+                        />
+                        <path
+                          d={line.path}
+                          fill="none"
+                          stroke={COLORS[line.name]}
+                          strokeWidth="2"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      </g>
+                    ))}
+                    {data.buckets[hover] && (
+                      <line
+                        x1={x(hover)}
+                        x2={x(hover)}
+                        y1="8"
+                        y2="92"
+                        className="chart-crosshair"
+                      />
+                    )}
+                  </svg>
+                  {data.buckets.map((b, i) => (
+                    <button
+                      key={b.start}
+                      className="chart-hit"
+                      style={{ left: `${x(i)}%` }}
+                      aria-label={`${bucketLabel(b.start)}: ${series.map((line) => `${providerName(line.name)} ${costMode ? formatCost(line.values[i]) : formatTokens(line.values[i])}`).join(", ")}`}
+                      onFocus={() => setHover(i)}
+                      onMouseEnter={() => setHover(i)}
+                    />
+                  ))}
+                  <div className="chart-tip" aria-live="polite">
+                    {data.buckets[hover] && (
+                      <>
+                        <b>{bucketLabel(data.buckets[hover].start)}</b>
+                        {series.map((line) => (
+                          <span key={line.name}>
+                            <i style={{ background: COLORS[line.name] }} />
+                            {providerName(line.name)}{" "}
+                            {costMode
+                              ? formatCost(line.values[hover])
+                              : formatTokens(line.values[hover])}
+                          </span>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="chart-xlabels">
+                  {[
+                    0,
+                    Math.floor((data.buckets.length - 1) / 2),
+                    data.buckets.length - 1,
+                  ].map((i) => (
+                    <span key={i}>
+                      {data.buckets[i]
+                        ? bucketLabel(data.buckets[i].start).toUpperCase()
+                        : ""}
+                    </span>
+                  ))}
+                </div>
+                <div className="chart-legend">
+                  {series.map((line) => (
+                    <span key={line.name}>
+                      <i style={{ background: COLORS[line.name] }} />
+                      {providerName(line.name)}
+                    </span>
+                  ))}
+                </div>
               </div>
             </section>
           </div>
+          <section className="usage-card">
+            <h2>Tokens by type</h2>
+            <div
+              className="token-stack"
+              role="img"
+              aria-label={tokenTypes
+                .map(([label, value]) => `${label}: ${formatTokens(value)}`)
+                .join(", ")}
+            >
+              {tokenTypes.map(([label, value], i) => (
+                <span
+                  key={label}
+                  title={`${label}: ${formatTokens(value)}`}
+                  style={{
+                    width: `${tokenSum ? (value / tokenSum) * 100 : 0}%`,
+                    background: `var(--usage-step-${i + 1})`,
+                  }}
+                />
+              ))}
+            </div>
+            <div className="token-legend">
+              {tokenTypes.map(([label, value], i) => (
+                <span key={label}>
+                  <i style={{ background: `var(--usage-step-${i + 1})` }} />
+                  <small>{label}</small>
+                  <b>{formatTokens(value)}</b>
+                </span>
+              ))}
+            </div>
+          </section>
           <section className="usage-card">
             <h2>Totals</h2>
             <div className="usage-totals">
@@ -337,17 +480,50 @@ function UsageBody({ api }: { api: API }) {
                 </tr>
               </thead>
               <tbody>
-                {(table === "model" ? data.models : []).map((m, i) => (
-                  <tr key={m.provider + m.model}>
-                    <td>{i + 1}</td>
-                    <td>
-                      <ProviderIcon id={m.provider} /> {m.model}
-                    </td>
-                    <td>{m.cost === null ? "Unpriced" : formatCost(m.cost)}</td>
-                    <td>{formatShare(m.share)}</td>
-                    <td>{formatTokens(m.total)}</td>
-                  </tr>
-                ))}
+                {table === "model"
+                  ? data.models.map((m, i) => (
+                      <tr key={m.provider + m.model}>
+                        <td>{i + 1}</td>
+                        <td>
+                          <ProviderIcon id={m.provider} /> {m.model}
+                        </td>
+                        <td>
+                          {m.cost === null ? "Unpriced" : formatCost(m.cost)}
+                        </td>
+                        <td>{formatShare(m.share)}</td>
+                        <td>{formatTokens(m.total)}</td>
+                      </tr>
+                    ))
+                  : data.buckets
+                      .slice()
+                      .reverse()
+                      .map((b) => (
+                        <tr key={b.start}>
+                          <td>{bucketLabel(b.start)}</td>
+                          <td>
+                            {Object.values(b.providers).reduce(
+                              (n, c) => n + (c?.sessions ?? 0),
+                              0,
+                            )}
+                          </td>
+                          <td>
+                            {formatCost(
+                              Object.values(b.providers).reduce(
+                                (n, c) => n + (c?.cost ?? 0),
+                                0,
+                              ),
+                            )}
+                          </td>
+                          <td>
+                            {formatTokens(
+                              Object.values(b.providers).reduce(
+                                (n, c) => n + (c?.total ?? 0),
+                                0,
+                              ),
+                            )}
+                          </td>
+                        </tr>
+                      ))}
               </tbody>
             </table>
           </section>
@@ -402,4 +578,32 @@ function UsageBody({ api }: { api: API }) {
       </div>
     </div>
   );
+}
+
+function niceCeiling(value: number): number {
+  if (value <= 0) return 1;
+  const power = 10 ** Math.floor(Math.log10(value));
+  const scaled = value / power;
+  return (scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 5 ? 5 : 10) * power;
+}
+function monotonePath(points: readonly (readonly [number, number])[]): string {
+  if (!points.length) return "";
+  if (points.length === 1) return `M ${points[0][0]},${points[0][1]}`;
+  const slopes = points
+    .slice(0, -1)
+    .map((p, i) => (points[i + 1][1] - p[1]) / (points[i + 1][0] - p[0]));
+  let d = `M ${points[0][0]},${points[0][1]}`;
+  for (let i = 0; i < slopes.length; i++) {
+    const p = points[i],
+      q = points[i + 1],
+      m = slopes[i],
+      before = slopes[i - 1] ?? m,
+      after = slopes[i + 1] ?? m;
+    const tangent = (a: number, b: number) =>
+      a * b <= 0 ? 0 : (2 * a * b) / (a + b);
+    const c1 = tangent(before, m),
+      c2 = tangent(m, after);
+    d += ` C ${p[0] + (q[0] - p[0]) / 3},${p[1] + (c1 * (q[0] - p[0])) / 3} ${q[0] - (q[0] - p[0]) / 3},${q[1] - (c2 * (q[0] - p[0])) / 3} ${q[0]},${q[1]}`;
+  }
+  return d;
 }
