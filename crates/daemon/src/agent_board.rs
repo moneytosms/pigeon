@@ -265,6 +265,7 @@ fn failure_code(error: &str) -> &'static str {
         "invalid_spec" => "invalid_spec",
         "agent_board_unavailable" => "agent_board_unavailable",
         "provider_unavailable" => "provider_unavailable",
+        "codex_auth_file_missing" => "provider_unavailable",
         _ => "provider_failed",
     }
 }

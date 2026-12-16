@@ -503,6 +503,9 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "provider_unavailable" => {
             "That provider isn't available. Run pigeon providers to check it's installed and signed in."
         }
+        "codex_auth_file_missing" => {
+            "Codex keeps its sign-in in the system keychain, which Pigeon can't use yet. Sign in with a file login (codex login) to use Codex here."
+        }
         "name_required" => "Set your display name first: pigeon name NAME, or add --as NAME",
         "invalid_invite" => {
             "That invite isn't valid. Copy the whole link, or ask the host for a fresh one; each invite works once."

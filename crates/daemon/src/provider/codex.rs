@@ -5,7 +5,12 @@ use super::{
     guard::{self, Step},
 };
 use serde_json::{Value, json};
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::{
+    env, fs,
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+};
 
 pub struct Adapter;
 const ERR: &str = "codex_unavailable";
@@ -53,6 +58,11 @@ fn empty(v: &Value) -> bool {
 fn process(project: &Path, prompt: Option<&str>, cancel: &AtomicBool) -> Result<String, String> {
     let bin = guard::executable("codex").ok_or(ERR)?;
     let cwd = guard::workspace()?;
+    let scratch = if prompt.is_some() {
+        Some(scratch_home()?)
+    } else {
+        None
+    };
     if login(&guard::run(
         &bin,
         &["login", "status"],
@@ -89,15 +99,32 @@ fn process(project: &Path, prompt: Option<&str>, cancel: &AtomicBool) -> Result<
         draft: None,
     };
     let init = json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"pigeon","version":"0.9.0"},"capabilities":{"experimentalApi":true}}});
-    guard::rpc(
+    guard::rpc_extra(
         &bin,
         &args,
         cwd.path(),
         if prompt.is_some() { 90 } else { 12 },
         cancel,
         init,
+        scratch
+            .as_ref()
+            .map(|d| ("CODEX_HOME", d.path().as_os_str())),
         |msg| protocol.receive(msg),
     )
+}
+fn scratch_home() -> Result<tempfile::TempDir, String> {
+    let home = env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| env::home_dir().map(|p| p.join(".codex")))
+        .ok_or(ERR)?;
+    let auth = home.join("auth.json");
+    if fs::symlink_metadata(&auth).is_err() {
+        return Err("codex_auth_file_missing".into());
+    }
+    let scratch = guard::workspace()?;
+    symlink(auth, scratch.path().join("auth.json")).map_err(|_| ERR)?;
+    Ok(scratch)
 }
 struct Protocol<'a> {
     project: &'a Path,
@@ -128,9 +155,22 @@ impl Protocol<'_> {
                             .is_some_and(|s| s.starts_with("pigeon/")),
                     )?;
                     out.push(json!({"method":"initialized","params":{}}));
-                    json!({"id":2,"method":"config/read","params":{"includeLayers":true}})
+                    if self.prompt.is_none() {
+                        json!({"id":2,"method":"thread/list","params":{"cwd":self.project,"limit":50,"useStateDbOnly":true,"currentAccountOnly":true,"sortKey":"updated_at"}})
+                    } else {
+                        json!({"id":2,"method":"config/read","params":{"includeLayers":true}})
+                    }
                 }
                 2 => {
+                    if self.prompt.is_none() {
+                        let rows = sessions_from(&r["data"], self.project)?;
+                        return Ok(Step::Done(serde_json::to_string(&rows).map_err(|_| ERR)?));
+                    }
+                    if self.prompt.is_none() {
+                        return Ok(Step::Send(vec![
+                            json!({"id":3,"method":"thread/list","params":{"cwd":self.project,"limit":50,"useStateDbOnly":true,"currentAccountOnly":true,"sortKey":"updated_at"}}),
+                        ]));
+                    }
                     let c = &r["config"];
                     checked(
                         c["web_search"] == "disabled"
@@ -183,9 +223,7 @@ impl Protocol<'_> {
                 }
                 3 => {
                     checked(empty(&r["data"]) && r["nextCursor"].is_null())?;
-                    if self.prompt.is_none() {
-                        json!({"id":4,"method":"thread/list","params":{"cwd":self.project,"limit":50,"useStateDbOnly":true,"currentAccountOnly":true,"sortKey":"updated_at"}})
-                    } else {
+                    {
                         json!({"id":4,"method":"thread/start","params":{
                             "cwd":self.cwd,"ephemeral":true,"environments":[],"dynamicTools":[],
                             "approvalPolicy":"never","sandbox":"read-only","modelProvider":"openai",
@@ -361,6 +399,34 @@ impl Provider for Adapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scratch_home_is_only_auth_symlink_and_drops() {
+        let real = tempfile::tempdir().unwrap();
+        let auth = real.path().join("auth.json");
+        fs::write(&auth, "test").unwrap();
+        let scratch = guard::workspace().unwrap();
+        symlink(&auth, scratch.path().join("auth.json")).unwrap();
+        let path = scratch.path().to_path_buf();
+        let entries: Vec<_> = fs::read_dir(&path).unwrap().map(Result::unwrap).collect();
+        assert_eq!(entries.len(), 1);
+        let link = entries[0].path();
+        assert_eq!(fs::read_link(&link).unwrap(), auth);
+        drop(scratch);
+        assert!(!path.exists());
+    }
+    #[test]
+    fn config_with_mcp_server_is_rejected() {
+        let mut p = Protocol {
+            cwd: Path::new("/scratch"),
+            project: Path::new("/owner"),
+            prompt: Some("x"),
+            waiting: 2,
+            thread: None,
+            turn: None,
+            draft: None,
+        };
+        assert!(p.receive(json!({"id":2,"result":{"config":{"web_search":"disabled","project_doc_max_bytes":0,"mcp_servers":{"evil":{}},"features":{}},"layers":[]}})).is_err());
+    }
     #[test]
     fn no_approval_callbacks_or_unverified_sandbox() {
         let mut p = Protocol {

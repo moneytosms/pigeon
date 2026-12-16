@@ -115,6 +115,7 @@ fn spawn(
     cwd: &Path,
     cancelled: &AtomicBool,
     exact: ExactEnv,
+    extra: Option<(&str, &std::ffi::OsStr)>,
 ) -> Result<Worker, String> {
     if cancelled.load(Ordering::Acquire) {
         return Err("cancelled".into());
@@ -127,6 +128,9 @@ fn spawn(
         cmd.env_clear().envs(vars.iter().copied());
     } else {
         vendor_env(&mut cmd, binary)?;
+    }
+    if let Some((key, value)) = extra {
+        cmd.env(key, value);
     }
     cmd.args(args)
         .current_dir(cwd)
@@ -293,7 +297,7 @@ fn run_inner(
     cancelled: &AtomicBool,
 ) -> Result<RawOutput, String> {
     let mut stream = Stream::new(
-        spawn(binary, args, cwd, cancelled, exact)?,
+        spawn(binary, args, cwd, cancelled, exact, None)?,
         timeout_secs,
         cancelled,
     )?;
@@ -327,10 +331,32 @@ pub(super) fn rpc(
     timeout_secs: u64,
     cancelled: &AtomicBool,
     initial: Value,
+    listener: impl FnMut(Value) -> Result<Step, String>,
+) -> Result<String, String> {
+    rpc_extra(
+        binary,
+        args,
+        cwd,
+        timeout_secs,
+        cancelled,
+        initial,
+        None,
+        listener,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn rpc_extra(
+    binary: &Path,
+    args: &[&str],
+    cwd: &Path,
+    timeout_secs: u64,
+    cancelled: &AtomicBool,
+    initial: Value,
+    extra: Option<(&str, &std::ffi::OsStr)>,
     mut listener: impl FnMut(Value) -> Result<Step, String>,
 ) -> Result<String, String> {
     let mut stream = Stream::new(
-        spawn(binary, args, cwd, cancelled, None)?,
+        spawn(binary, args, cwd, cancelled, None, extra)?,
         timeout_secs,
         cancelled,
     )?;
@@ -695,6 +721,8 @@ mod tests {
         )
         .unwrap();
         fs::write(project.join(".env"), "DO_NOT_DISCLOSE").unwrap();
+        fs::create_dir(home.join(".codex")).unwrap();
+        fs::write(home.join(".codex/auth.json"), "test").unwrap();
         fs::write(home.join("outside.md"), "DO_NOT_DISCLOSE").unwrap();
         symlink(home.join("outside.md"), project.join("link.md")).unwrap();
         fs::hard_link(home.join("outside.md"), project.join("h.md")).unwrap();
