@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Eye, GitBranch, Pencil, RefreshCw, Trash2, X } from "lucide-react";
+import { GitBranch, Pencil, Trash2, X } from "lucide-react";
 import type { API } from "./view-api.ts";
 import { Sprite } from "./watch-sprite.tsx";
 import { ProviderIcon } from "./provider-icon.tsx";
@@ -315,6 +315,7 @@ function GraphView({
       <svg
         width={g.width}
         height={g.height}
+        style={{ display: "block", height: `${g.height}px` }}
         viewBox={`0 0 ${g.width} ${g.height}`}
         role="img"
         aria-label="Agents by folder, with subagents to the right"
@@ -390,7 +391,7 @@ export function AgentWatch({
   api: API;
   view?: "Live" | "List" | "Timeline";
 }) {
-  const { view, set, problem, load } = useWatch(api);
+  const { view, set, problem } = useWatch(api);
   const tab = selectedView;
   const [finished, showFinished] = useState(false);
   const [open, setOpen] = useState<string>();
@@ -412,15 +413,7 @@ export function AgentWatch({
   const names = new Map(view?.agents.map((a) => [a.key, a]) ?? []);
   const hidden = view ? finishedCount(view) : 0;
   return (
-    <section className="watch" aria-labelledby="watch-title">
-      <div className="row spread">
-        <h2 id="watch-title" className="row">
-          <Eye /> Watch
-        </h2>
-        <button onClick={() => void load()} aria-label="Refresh the watch">
-          <RefreshCw />
-        </button>
-      </div>
+    <section className="watch">
       {problem && <p role="alert">{problem}</p>}
       {!view ? (
         <p>Reading your agents…</p>

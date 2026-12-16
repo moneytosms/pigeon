@@ -132,6 +132,13 @@ test("graph puts folders, agents and subagents in columns with active edges", ()
   assert.equal(layout(view([]), false).nodes.length, 0);
 });
 
+test("graph height includes the full final agent card", () => {
+  const g = layout(view([agent("a", { state: "working" })]), false);
+  const node = g.nodes.find((n) => n.kind === "agent");
+  assert.ok(node);
+  assert.ok(g.height >= node.y + 64 / 2 + 24);
+});
+
 test("finished header, toggle and list use the same row count", () => {
   const v = view([
     agent("done", { state: "done" }),

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bird } from "lucide-react";
+import { Bird, RefreshCw } from "lucide-react";
 import { Agents } from "./agent-view.tsx";
 import { Page, PageEmpty } from "./page.tsx";
 import type { API } from "./view-api.ts";
@@ -15,6 +15,7 @@ export function AgentsPage({
   openSettings: () => void;
 }) {
   const [view, pick] = useState("Live");
+  const [refreshKey, refresh] = useState(0);
   const providers = useProviders(api);
   return (
     <Page
@@ -23,11 +24,20 @@ export function AgentsPage({
       views={["Live", "List", "Timeline", "Ask"]}
       view={view}
       pick={pick}
+      actions={
+        <button
+          aria-label="Refresh agents"
+          onClick={() => refresh((n) => n + 1)}
+        >
+          <RefreshCw />
+        </button>
+      }
     >
       {view === "Ask" ? (
         <Agents api={api} />
       ) : providers.problem ? (
         <AgentWatch
+          key={refreshKey}
           api={api}
           view={
             view === "List" ? "List" : view === "Timeline" ? "Timeline" : "Live"
@@ -43,6 +53,7 @@ export function AgentsPage({
         </PageEmpty>
       ) : (
         <AgentWatch
+          key={refreshKey}
           api={api}
           view={
             view === "List" ? "List" : view === "Timeline" ? "Timeline" : "Live"
