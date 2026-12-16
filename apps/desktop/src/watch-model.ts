@@ -84,6 +84,24 @@ export function ago(now: number, at: number) {
   return `${Math.floor(s / 86400)}d`;
 }
 
+export function eventLabel(event: string, tool?: string) {
+  const labels: Record<string, string> = {
+    start: "Started",
+    prompt: "New request",
+    waiting: "Waiting for you",
+    sub_start: "Started a helper",
+    sub_stop: "Helper finished",
+    end: "Finished",
+    done: "Finished",
+    idle: "Your turn",
+    stop: "Stopped",
+  };
+  if (event === "tool") return `${tool ? "Ran" : "Used"} ${tool ?? "a tool"}`;
+  if (event === "waiting" && tool) return `Waiting to run ${tool}`;
+  const raw = event.replaceAll("_", " ");
+  return labels[event] ?? raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
 /** One plain line on what the agent is doing or waiting for. */
 export function doing(a: WatchAgent) {
   if (a.state === "waiting") return a.why ?? "Waiting for your answer";
@@ -95,11 +113,27 @@ export function doing(a: WatchAgent) {
     return a.detail ? `${a.tool} · ${a.detail}` : a.tool;
   }
   if (a.state === "idle") return a.why ?? "Ready for your next message";
-  return "Finished";
+  // Done: the chip already says so.
+  return "";
+}
+
+/** "5m ago", or "just now" when under a minute. */
+export function since(now: number, at: number) {
+  const a = ago(now, at);
+  return a === "now" ? "just now" : `${a} ago`;
+}
+
+export function liveLine(a: WatchAgent, now: number) {
+  if (a.needs_you) return `Waiting for you · ${a.why ?? "response"}`;
+  if (a.state === "working")
+    return `${a.tool ?? "Working"}${a.detail ? ` · ${a.detail}` : ""} · ${since(now, a.last_at)}`;
+  if (a.state === "idle") return `Your turn · ${since(now, a.last_at)}`;
+  // The chip next to this line already names the state.
+  return since(now, a.last_at);
 }
 
 export function stateLabel(a: WatchAgent) {
-  if (a.state === "waiting") return "Needs you";
+  if (a.needs_you || a.state === "waiting") return "Needs you";
   if (a.state === "failed") return "Failed";
   if (a.looping) return "Looping?";
   if (a.quiet) return "Quiet";
@@ -116,10 +150,12 @@ export function sections(view: WatchView, finished: boolean): Section[] {
   const roots = view.agents.filter(
     (a) => !a.parent || !view.agents.some((p) => p.key === a.parent),
   );
-  const children = (key: string) =>
-    view.agents.filter((a) => a.parent === key);
+  const children = (key: string) => view.agents.filter((a) => a.parent === key);
   const groups: [string, (a: WatchAgent) => boolean][] = [
-    ["Needs you", (a) => a.needs_you || children(a.key).some((c) => c.needs_you)],
+    [
+      "Needs you",
+      (a) => a.needs_you || children(a.key).some((c) => c.needs_you),
+    ],
     ["Working", (a) => a.state === "working"],
     ["Your turn", (a) => a.state === "idle"],
     ["Finished", () => true],
@@ -139,10 +175,23 @@ export function sections(view: WatchView, finished: boolean): Section[] {
   return out;
 }
 
+export function finishedCount(view: WatchView) {
+  const roots = view.agents.filter(
+    (a) => !a.parent || !view.agents.some((p) => p.key === a.parent),
+  );
+  return roots
+    .filter((a) => (a.state === "done" || a.state === "failed") && !a.needs_you)
+    .reduce(
+      (count, a) =>
+        count +
+        1 +
+        view.agents.filter((child) => child.parent === a.key).length,
+      0,
+    );
+}
+
 export function hiddenFinished(view: WatchView) {
-  return view.agents.filter(
-    (a) => !a.parent && (a.state === "done" || a.state === "failed") && !a.needs_you,
-  ).length;
+  return finishedCount(view);
 }
 
 export type LabelForm = {
@@ -160,8 +209,10 @@ export function labelRequest(
 ) {
   const name = form.name.trim();
   const task = form.task.trim();
-  if ([...name].length > MAX_NAME) throw Error("Use a name of 40 characters or fewer.");
-  if ([...task].length > MAX_TASK) throw Error("Use a task of 120 characters or fewer.");
+  if ([...name].length > MAX_NAME)
+    throw Error("Use a name of 40 characters or fewer.");
+  if ([...task].length > MAX_TASK)
+    throw Error("Use a task of 120 characters or fewer.");
   if (form.sprite && !(SPRITES as readonly string[]).includes(form.sprite))
     throw Error("Pick one of the sprites shown.");
   if (form.color && !(COLORS as readonly string[]).includes(form.color))
@@ -194,13 +245,17 @@ export type Graph = {
 };
 
 export const ROW = 64;
+export const NODE_HEIGHT = ROW + 22;
+export const NODE_GAP = 16;
+export const NODE_PITCH = NODE_HEIGHT + NODE_GAP;
 const COLUMNS = [20, 250, 500];
 
 /** Folders on the left, their agents in the middle, subagents on the right.
  * A deeper chain keeps stepping right. */
 export function layout(view: WatchView, finished: boolean): Graph {
   const shown = view.agents.filter(
-    (a) => finished || a.needs_you || (a.state !== "done" && a.state !== "failed"),
+    (a) =>
+      finished || a.needs_you || (a.state !== "done" && a.state !== "failed"),
   );
   const byKey = new Map(shown.map((a) => [a.key, a]));
   const kids = (key: string) => shown.filter((a) => a.parent === key);
@@ -217,8 +272,18 @@ export function layout(view: WatchView, finished: boolean): Graph {
     const start = row;
     const place = (a: WatchAgent, depth: number) => {
       depthMax = Math.max(depthMax, depth);
-      const x = depth < COLUMNS.length ? COLUMNS[depth] : COLUMNS[2] + (depth - 2) * 230;
-      nodes.push({ id: a.key, kind: "agent", x, y: row * ROW + ROW / 2, agent: a, label: a.name });
+      const x =
+        depth < COLUMNS.length
+          ? COLUMNS[depth]
+          : COLUMNS[2] + (depth - 2) * 230;
+      nodes.push({
+        id: a.key,
+        kind: "agent",
+        x,
+        y: row * NODE_PITCH + NODE_HEIGHT / 2 + 2,
+        agent: a,
+        label: a.name,
+      });
       row += 1;
       for (const c of kids(a.key)) {
         edges.push({ from: a.key, to: c.key, active: c.state === "working" });
@@ -226,7 +291,11 @@ export function layout(view: WatchView, finished: boolean): Graph {
       }
     };
     for (const r of roots) {
-      edges.push({ from: `folder:${folder}`, to: r.key, active: r.state === "working" });
+      edges.push({
+        from: `folder:${folder}`,
+        to: r.key,
+        active: r.state === "working",
+      });
       place(r, 1);
     }
     const f = view.folders.find((x) => x.folder === folder);
@@ -234,12 +303,16 @@ export function layout(view: WatchView, finished: boolean): Graph {
       id: `folder:${folder}`,
       kind: "folder",
       x: COLUMNS[0],
-      y: ((start + row) / 2) * ROW,
-      label: f?.label?.name ?? (folder ? f?.place ?? folder : "Unknown folder"),
+      y: ((start + row - 1) * NODE_PITCH + NODE_HEIGHT) / 2 + 2,
+      label:
+        f?.label?.name ?? (folder ? (f?.place ?? folder) : "Unknown folder"),
     });
   }
-  const width = (depthMax < COLUMNS.length ? COLUMNS[depthMax] : COLUMNS[2] + (depthMax - 2) * 230) + 230;
-  return { nodes, edges, width, height: Math.max(row, 1) * ROW };
+  const width =
+    (depthMax < COLUMNS.length
+      ? COLUMNS[depthMax]
+      : COLUMNS[2] + (depthMax - 2) * 230) + 230;
+  return { nodes, edges, width, height: Math.max(row, 1) * NODE_PITCH + 24 };
 }
 
 export function errorText(e: unknown) {

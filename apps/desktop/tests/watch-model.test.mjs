@@ -4,9 +4,11 @@ import {
   ago,
   doing,
   errorText,
+  finishedCount,
   hiddenFinished,
   labelRequest,
   layout,
+  liveLine,
   sections,
   stateLabel,
 } from "../src/watch-model.ts";
@@ -42,7 +44,9 @@ const agent = (key, extra) => ({ ...base, key, name: key, ...extra });
 function view(agents) {
   return {
     agents,
-    folders: [{ folder: "/w/sva", place: "w/sva", agents: agents.map((a) => a.key) }],
+    folders: [
+      { folder: "/w/sva", place: "w/sva", agents: agents.map((a) => a.key) },
+    ],
     timeline: [],
     counts: {},
     needs_you: agents.filter((a) => a.needs_you).length,
@@ -55,7 +59,11 @@ function view(agents) {
 test("needs-you comes first and subagents follow their parent", () => {
   const v = view([
     agent("a", { state: "working", tool: "Edit", detail: "x.rs" }),
-    agent("b", { state: "waiting", needs_you: true, why: "Permission to use Bash" }),
+    agent("b", {
+      state: "waiting",
+      needs_you: true,
+      why: "Permission to use Bash",
+    }),
     agent("a/1", { state: "working", parent: "a", sub: "Explore" }),
     agent("c", { state: "idle" }),
     agent("d", { state: "done" }),
@@ -79,25 +87,105 @@ test("needs-you comes first and subagents follow their parent", () => {
 });
 
 test("plain lines for each state", () => {
-  assert.equal(doing(agent("a", { state: "working", tool: "Edit", detail: "x.rs" })), "Edit · x.rs");
-  assert.equal(doing(agent("a", { state: "waiting" })), "Waiting for your answer");
-  assert.equal(doing(agent("a", { state: "working", looping: true, tool: "Bash" })), "Repeating the same Bash call");
-  assert.equal(doing(agent("a", { state: "idle" })), "Ready for your next message");
-  assert.equal(stateLabel(agent("a", { state: "working", quiet: true })), "Quiet");
+  assert.equal(
+    doing(agent("a", { state: "working", tool: "Edit", detail: "x.rs" })),
+    "Edit · x.rs",
+  );
+  assert.equal(
+    doing(agent("a", { state: "waiting" })),
+    "Waiting for your answer",
+  );
+  assert.equal(
+    doing(agent("a", { state: "working", looping: true, tool: "Bash" })),
+    "Repeating the same Bash call",
+  );
+  assert.equal(
+    doing(agent("a", { state: "idle" })),
+    "Ready for your next message",
+  );
+  assert.equal(
+    stateLabel(agent("a", { state: "working", quiet: true })),
+    "Quiet",
+  );
+  assert.equal(
+    stateLabel(agent("a", { state: "working", quiet: true, needs_you: true })),
+    "Needs you",
+    "the chip agrees with the needs-you summary",
+  );
   assert.equal(ago(200, 100), "1m");
   assert.equal(ago(200, 250), "now");
 });
 
+test("live line reports current work and age", () => {
+  assert.equal(
+    liveLine(
+      agent("a", {
+        state: "working",
+        tool: "Edit",
+        detail: "board.rs",
+        last_at: 196,
+      }),
+      200,
+    ),
+    "Edit · board.rs · just now",
+  );
+  assert.equal(
+    liveLine(
+      agent("a", { state: "waiting", needs_you: true, why: "permission" }),
+      200,
+    ),
+    "Waiting for you · permission",
+  );
+  assert.equal(
+    liveLine(agent("a", { state: "idle", last_at: 20 }), 200),
+    "Your turn · 3m ago",
+  );
+});
+
 test("label requests carry only allowed values", () => {
   assert.deepEqual(
-    labelRequest("claude:s", { name: " Docs bot ", task: "", sprite: "owl", color: "teal" }),
-    { op: "watch_label", key: "claude:s", scope: "agent", name: "Docs bot", task: "", sprite: "owl", color: "teal" },
+    labelRequest("claude:s", {
+      name: " Docs bot ",
+      task: "",
+      sprite: "owl",
+      color: "teal",
+    }),
+    {
+      op: "watch_label",
+      key: "claude:s",
+      scope: "agent",
+      name: "Docs bot",
+      task: "",
+      sprite: "owl",
+      color: "teal",
+    },
   );
-  assert.equal(labelRequest("/w", { name: "Crew", task: "", sprite: "", color: "" }, "folder").scope, "folder");
-  assert.throws(() => labelRequest("k", { name: "x".repeat(41), task: "", sprite: "", color: "" }));
-  assert.throws(() => labelRequest("k", { name: "", task: "", sprite: "dragon", color: "" }));
-  assert.throws(() => labelRequest("k", { name: "", task: "", sprite: "", color: "red" }));
-  assert.equal(errorText(new Error("unknown_agent")), "That agent is no longer in the watch list.");
+  assert.equal(
+    labelRequest(
+      "/w",
+      { name: "Crew", task: "", sprite: "", color: "" },
+      "folder",
+    ).scope,
+    "folder",
+  );
+  assert.throws(() =>
+    labelRequest("k", {
+      name: "x".repeat(41),
+      task: "",
+      sprite: "",
+      color: "",
+    }),
+  );
+  assert.throws(() =>
+    labelRequest("k", { name: "", task: "", sprite: "dragon", color: "" }),
+  );
+  assert.throws(() =>
+    labelRequest("k", { name: "", task: "", sprite: "", color: "red" }),
+  );
+  assert.equal(
+    errorText(new Error("unknown_agent")),
+    "That agent is no longer in the watch list.",
+  );
 });
 
 test("graph puts folders, agents and subagents in columns with active edges", () => {
@@ -109,7 +197,9 @@ test("graph puts folders, agents and subagents in columns with active edges", ()
   ]);
   const g = layout(v, false);
   const x = Object.fromEntries(g.nodes.map((n) => [n.id, n.x]));
-  assert.ok(x["folder:/w/sva"] < x.a && x.a < x["a/1"] && x["a/1"] < x["a/1/x"]);
+  assert.ok(
+    x["folder:/w/sva"] < x.a && x.a < x["a/1"] && x["a/1"] < x["a/1/x"],
+  );
   assert.equal(x.d, undefined);
   assert.deepEqual(
     g.edges.map((e) => [e.from, e.to, e.active]),
@@ -122,4 +212,55 @@ test("graph puts folders, agents and subagents in columns with active edges", ()
   assert.ok(g.width > x["a/1/x"]);
   assert.equal(layout(v, true).nodes.length, 5);
   assert.equal(layout(view([]), false).nodes.length, 0);
+});
+
+test("graph height includes the full final agent card", () => {
+  const g = layout(view([agent("a", { state: "working" })]), false);
+  const node = g.nodes.find((n) => n.kind === "agent");
+  assert.ok(node);
+  assert.ok(g.height >= node.y + 64 / 2 + 24);
+});
+
+test("graph columns do not overlap for one through twenty agents and helpers", () => {
+  for (let count = 1; count <= 20; count++) {
+    const agents = Array.from({ length: count }, (_, i) =>
+      agent(`a${i}`, { folder: "/w/project", state: "working" }),
+    );
+    agents.push(
+      ...Array.from({ length: count }, (_, i) =>
+        agent(`a0/helper${i}`, {
+          folder: "/w/project",
+          parent: "a0",
+          state: "working",
+        }),
+      ),
+    );
+    const graph = layout(view(agents), true);
+    const columns = new Map();
+    for (const node of graph.nodes.filter((item) => item.kind === "agent")) {
+      const column = columns.get(node.x) ?? [];
+      column.push(node.y);
+      columns.set(node.x, column);
+    }
+    for (const ys of columns.values()) {
+      ys.sort((a, b) => a - b);
+      for (let i = 1; i < ys.length; i++)
+        assert.ok(ys[i] - ys[i - 1] >= 86 + 16);
+    }
+  }
+});
+
+test("finished header, toggle and list use the same row count", () => {
+  const v = view([
+    agent("done", { state: "done" }),
+    agent("done/child", { state: "done", parent: "done" }),
+    agent("failed", { state: "failed" }),
+    agent("active", { state: "working" }),
+  ]);
+  const count = finishedCount(v);
+  const finishedRows = sections(v, true).find(
+    (section) => section.title === "Finished",
+  ).agents;
+  assert.equal(count, 3);
+  assert.equal(count, finishedRows.length);
 });

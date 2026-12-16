@@ -1,12 +1,18 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(unix)]
+mod external;
+#[cfg(target_os = "macos")]
+mod icon;
 #[cfg(all(any(unix, windows), feature = "paired"))]
 mod paired;
 #[cfg(all(any(unix, windows), feature = "paired"))]
 mod paired_grant;
 #[cfg(unix)]
 mod snapshot;
+#[cfg(unix)]
+mod terminal;
 #[cfg(unix)]
 mod workspace;
 
@@ -79,7 +85,15 @@ fn main() {
     let use_workspace = false;
     #[cfg(unix)]
     let app = if use_workspace {
-        app.invoke_handler(tauri::generate_handler![workspace::workspace])
+        app.manage(terminal::Terminals::default())
+            .invoke_handler(tauri::generate_handler![
+                workspace::workspace,
+                terminal::terminal_start,
+                external::terminal_external,
+                terminal::terminal_write,
+                terminal::terminal_resize,
+                terminal::terminal_close
+            ])
     } else {
         app
     };
@@ -92,8 +106,10 @@ fn main() {
     } else {
         app
     };
-    app
+    let app = app
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            icon::set_dock_icon();
             let label = if pair_mode { "paired" } else if use_workspace { "workspace" } else { "main" };
             #[cfg(unix)]
             if use_workspace {
@@ -104,6 +120,8 @@ fn main() {
             let builder =
                 WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
                     .title("Pigeon")
+                    // The board uses HTML5 drag and drop; no file drops are taken.
+                    .disable_drag_drop_handler()
                     .inner_size(1300.0, 820.0)
                     .min_inner_size(680.0, 480.0)
                     .use_https_scheme(cfg!(windows))
@@ -145,8 +163,15 @@ fn main() {
             builder.build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("failed to start the local Pigeon preview");
+        .build(tauri::generate_context!())
+        .expect("failed to build local Pigeon preview");
+    app.run(move |app, event| {
+        #[cfg(unix)]
+        if use_workspace && matches!(event, tauri::RunEvent::Exit) {
+            use tauri::Manager;
+            app.state::<terminal::Terminals>().close_all();
+        }
+    });
 }
 
 #[cfg(test)]
@@ -186,8 +211,8 @@ mod tests {
         let csp = security.csp.as_ref().unwrap().to_string();
         for required in [
             "default-src 'none'",
-            "script-src 'self'",
-            "connect-src 'none'",
+            "script-src 'self' 'wasm-unsafe-eval'",
+            "connect-src data:",
             "form-action 'none'",
             "base-uri 'none'",
         ] {

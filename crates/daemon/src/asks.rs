@@ -1,4 +1,5 @@
 //! Owner-side teammate request state. Only verified room events may enter this queue.
+pub(crate) mod projects;
 use crate::autonomy::{self, Effect, Hold, Level, Rule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -26,10 +27,14 @@ static LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Binding {
+    #[serde(default)]
+    projects: Vec<String>,
     project: PathBuf,
     project_dev: u64,
     project_ino: u64,
     provider: String,
+    #[serde(default)]
+    profile: RoomProfile,
     epoch: u64,
     trusted: Vec<String>,
     #[serde(default)]
@@ -43,6 +48,7 @@ struct Binding {
     #[serde(default)]
     stepped_down: bool,
 }
+use crate::provider::RoomProfile;
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Phase {
@@ -77,6 +83,10 @@ struct Entry {
     /// Why autonomy left this for the owner. Local only.
     #[serde(default)]
     held: Option<String>,
+    #[serde(default)]
+    dnd_held: bool,
+    #[serde(default)]
+    dnd_cancelled: bool,
     /// Channel the question was asked in. Absent means `#general`, whose ID
     /// is the room ID (and for entries queued before channels existed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -89,9 +99,17 @@ impl Entry {
 }
 #[derive(Default, Deserialize, Serialize)]
 struct State {
+    #[serde(default)]
+    projects: projects::Library,
+    #[serde(default)]
+    memory: crate::memory::Memory,
     rooms: BTreeMap<String, Binding>,
     queue: BTreeMap<String, Entry>,
     paused: bool,
+    #[serde(default)]
+    presence_mode: String,
+    #[serde(default)]
+    presence_status: String,
     auto_epoch: u64,
     /// Per-room kill switch. Independent of the binding so rebinding or
     /// clearing a room never silently resumes it.
@@ -151,6 +169,7 @@ fn count(s: &mut State, now: u64, apply: impl FnOnce(&mut Tally)) {
 }
 
 pub struct Job {
+    sources: Vec<projects::Source>,
     pub request_id: String,
     pub room: String,
     pub project: PathBuf,
@@ -158,6 +177,8 @@ pub struct Job {
     project_ino: u64,
     pub provider: String,
     pub question: String,
+    pub memory: Value,
+    pub profile: Value,
 }
 pub struct Reply<'a> {
     pub request_id: &'a str,
@@ -192,6 +213,9 @@ fn clock() -> u64 {
 }
 fn fresh(start: u64, now: u64) -> bool {
     start <= now && now - start <= EXPIRY
+}
+fn entry_fresh(e: &Entry, now: u64) -> bool {
+    fresh(e.time, now) || e.dnd_held
 }
 fn raw<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
     value
@@ -325,6 +349,8 @@ pub fn enqueue_verified_in(
                 true // ambiguous delivery is never automatically retried
             } else {
                 fresh(e.time, now)
+                    || (e.dnd_held
+                        && matches!(e.phase, Phase::Checking | Phase::Running | Phase::Review))
             }
         });
         if s.queue.len() >= MAX_QUEUE {
@@ -345,7 +371,7 @@ pub fn enqueue_verified_in(
                 .filter(|e| {
                     e.room == room
                         && matches!(e.phase, Phase::Checking | Phase::Running | Phase::Review)
-                        && fresh(e.time, now)
+                        && entry_fresh(e, now)
                 })
                 .count()
                 >= MAX_QUEUED_PER_PROJECT
@@ -377,8 +403,11 @@ pub fn enqueue_verified_in(
                 channel: (channel != room).then(|| channel.to_owned()),
                 needs_owner: false,
                 held: None,
+                dnd_held: s.presence_mode == "dnd",
+                dnd_cancelled: false,
             },
         );
+        s.memory.mention(request_id, room, channel, text_raw);
         count(s, now, |t| t.asked += 1);
         Ok(true)
     })
@@ -388,9 +417,12 @@ pub fn enqueue_verified_in(
 /// The caller must use only a provider that independently contains project access.
 pub fn next(home: &Path, automatic_providers: &[&str]) -> Result<Option<Job>, String> {
     transaction(home, |s| {
+        if s.presence_mode == "dnd" {
+            return Ok(None);
+        }
         if s.queue
             .values()
-            .any(|e| e.phase == Phase::Running && fresh(e.time, clock()))
+            .any(|e| e.phase == Phase::Running && entry_fresh(e, clock()))
         {
             return Ok(None);
         }
@@ -415,7 +447,7 @@ pub fn next(home: &Path, automatic_providers: &[&str]) -> Result<Option<Job>, St
             .iter()
             .filter(|(_, e)| {
                 e.phase == Phase::Checking
-                    && fresh(e.time, clock())
+                    && entry_fresh(e, clock())
                     && !s.paused_rooms.contains(&e.room)
                     && !entry_muted(&s.muted_channels, e)
                     && s.rooms.get(&e.room).is_some_and(|b| b.epoch == e.epoch)
@@ -438,9 +470,16 @@ pub fn next(home: &Path, automatic_providers: &[&str]) -> Result<Option<Job>, St
         };
         e.phase = Phase::Running;
         Ok(Some(Job {
+            sources: if binding.projects.is_empty() {
+                vec![]
+            } else {
+                projects::resolve(&s.projects, &binding.projects)?
+            },
             request_id: request_id.clone(),
             room: e.room.clone(),
             question: e.question.clone(),
+            memory: s.memory.context(&e.room, e.channel(), request_id),
+            profile: json!(binding.profile),
             project: binding.project.clone(),
             project_dev: binding.project_dev,
             project_ino: binding.project_ino,
@@ -458,6 +497,7 @@ fn may_auto_run(s: &State, e: &Entry, automatic: &[&str]) -> Result<(), Option<H
         .filter(|b| b.epoch == e.epoch)
         .ok_or(None)?;
     if s.paused
+        || s.presence_mode == "dnd"
         || s.room_paused(&e.room)
         || entry_muted(&s.muted_channels, e)
         || e.auto_epoch != s.auto_epoch
@@ -503,6 +543,15 @@ pub fn finish(
     contained: bool,
 ) -> Result<(), String> {
     transaction(home, |s| {
+        if let Some(e) = s.queue.get_mut(request_id)
+            && e.phase == Phase::Running
+            && e.dnd_cancelled
+        {
+            e.phase = Phase::Checking;
+            e.dnd_cancelled = false;
+            e.auto_epoch = s.auto_epoch;
+            return Ok(());
+        }
         let snapshot = s
             .queue
             .get(request_id)
@@ -534,7 +583,7 @@ pub fn finish(
         match answer {
             Ok(answer)
                 if text(answer, ANSWER_BYTES)
-                    && fresh(e.time, clock())
+                    && entry_fresh(e, clock())
                     && s.rooms.get(&e.room).is_some_and(|b| b.epoch == e.epoch) =>
             {
                 e.answer = Some(answer.to_owned());
@@ -609,7 +658,7 @@ pub(crate) fn owner_answered(home: &Path, room: &str, request_ids: &[&str]) {
     }
 }
 
-fn looks_secret(value: &str) -> bool {
+pub(crate) fn looks_secret(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     [
         "-----begin ",
@@ -685,7 +734,7 @@ pub fn publish(
             .queue
             .get_mut(request_id)
             .ok_or_else(|| fail("unknown_ask"))?;
-        if e.phase != Phase::Review || !fresh(e.time, clock()) {
+        if e.phase != Phase::Review || !entry_fresh(e, clock()) {
             return Err(fail("stale_ask"));
         }
         let Some(b) = s.rooms.get(&e.room).filter(|b| b.epoch == e.epoch) else {
@@ -713,6 +762,7 @@ pub fn publish(
                 || b.level != Level::Auto
                 || over_cap
                 || s.paused
+                || s.presence_mode == "dnd"
                 || !e.automatic
                 || e.auto_epoch != s.auto_epoch
                 || autonomy::decide(&b.rules, &b.trusted, &e.asker, &e.question) != Effect::Allow)
@@ -740,13 +790,14 @@ pub fn publish(
                 .get_mut(request_id)
                 .ok_or_else(|| fail("unknown_ask"))?;
             if e.phase != Phase::Publishing
-                || !fresh(e.time, clock())
+                || !entry_fresh(e, clock())
                 || s.paused_rooms.contains(&e.room)
                 || entry_muted(&s.muted_channels, e)
                 || !s.rooms.get(&e.room).is_some_and(|b| {
                     b.epoch == e.epoch
                         && (!automatic
                             || (!s.paused
+                                && s.presence_mode != "dnd"
                                 && b.level == Level::Auto
                                 && e.auto_epoch == s.auto_epoch
                                 && autonomy::decide(&b.rules, &b.trusted, &e.asker, &e.question)
@@ -761,6 +812,9 @@ pub fn publish(
                 room: &e.room,
                 body,
             })?;
+            if !automatic {
+                s.memory.approved(request_id, body);
+            }
             e.phase = Phase::Sent;
             if automatic {
                 let room = e.room.clone();
@@ -904,6 +958,51 @@ fn find_channel<'a>(list: &'a Value, key: &str) -> Option<&'a Value> {
 pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
     let op = raw(req, "op")?;
     transaction(home, |s| match op {
+        "presence" => {
+            if let Some(value) = req.get("status") {
+                let status = value.as_str().ok_or_else(|| fail("invalid_request"))?;
+                if status.len() > 160 || status.chars().any(char::is_control) {
+                    return Err(fail("invalid_request"));
+                }
+                s.presence_status = status.to_owned();
+            }
+            let mut cancelled = Vec::new();
+            if let Some(value) = req.get("mode") {
+                let mode = value
+                    .as_str()
+                    .filter(|m| matches!(*m, "available" | "dnd" | "auto"))
+                    .ok_or_else(|| fail("invalid_request"))?;
+                if mode == "dnd" && s.presence_mode != "dnd" {
+                    let previous_epoch = s.auto_epoch;
+                    s.auto_epoch = s.auto_epoch.saturating_add(1);
+                    for (id, e) in &mut s.queue {
+                        if matches!(e.phase, Phase::Checking | Phase::Review) {
+                            e.dnd_held = true;
+                            if e.auto_epoch == previous_epoch {
+                                e.auto_epoch = s.auto_epoch;
+                            }
+                        }
+                        if e.phase == Phase::Publishing && e.automatic {
+                            e.phase = Phase::Checking;
+                            e.answer = None;
+                            e.dnd_held = true;
+                            if e.auto_epoch == previous_epoch {
+                                e.auto_epoch = s.auto_epoch;
+                            }
+                        }
+                        if e.phase == Phase::Running && !e.owner_prepared {
+                            e.dnd_held = true;
+                            e.dnd_cancelled = true;
+                            cancelled.push(id.clone());
+                        }
+                    }
+                }
+                s.presence_mode = mode.to_owned();
+            }
+            Ok(
+                json!({"status":s.presence_status,"mode":if s.presence_mode.is_empty() {"available"} else {&s.presence_mode},"working":s.queue.values().any(|e| e.phase == Phase::Running),"cancelled":cancelled}),
+            )
+        }
         "ask_inbox" | "ask_log" => {
             let room = req.get("room").and_then(Value::as_str);
             let mut out = s
@@ -931,41 +1030,65 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
             ))
         }
         "ask_stats" => Ok(stats(&s.tally, clock())),
+        "project_save" | "project_remove" => projects::change(s, req),
         "ask_settings" => {
             let room = raw(req, "room")?;
             let binding = s.rooms.get(room);
             Ok(
                 json!({"configured":binding.is_some(),"provider":binding.map(|b| &b.provider),
+                    "projects":binding.map(|b| &b.projects), "library":projects::library(s),
                     "project":binding.map(|b| &b.project),"trusted":binding.map(|b| b.trusted.as_slice()).unwrap_or_default(),
+                    "profile":binding.map(|b| &b.profile),
                     "paused":s.paused,"room_paused":s.room_paused(room)}),
             )
         }
         "ask_binding" => {
             let room = raw(req, "room")?;
             let provider = raw(req, "provider")?;
-            let project = PathBuf::from(raw(req, "project")?);
-            if !id(room, 32)
-                // Every listed adapter, including approval-only ACP agents; the
-                // test double is listed only when PIGEON_TEST_PROVIDER=1.
-                || crate::provider::get(provider).is_err()
-                || !project.is_absolute()
-                || !project.is_dir()
-                || project.canonicalize().ok().as_ref() != Some(&project)
-            {
+            if !id(room, 32) || crate::provider::get(provider).is_err() {
                 return Err(fail("invalid_binding"));
             }
+            let (names, first) = match (req.get("projects"), req.get("project")) {
+                (Some(list), None) => {
+                    let names: Vec<String> = serde_json::from_value(list.clone())
+                        .map_err(|_| fail("invalid_binding"))?;
+                    if names.is_empty() {
+                        let cancelled = projects::invalidate(s, room);
+                        s.rooms.remove(room);
+                        return Ok(json!({"configured":false,"cancelled":cancelled}));
+                    }
+                    let roots = projects::resolve(&s.projects, &names)?;
+                    if !roots.iter().all(|r| r.folder.current()) {
+                        return Err(fail("invalid_folder"));
+                    }
+                    (names, roots[0].folder.clone())
+                }
+                (None, Some(Value::String(path))) => (
+                    vec![],
+                    projects::Folder::open(path).map_err(|_| fail("invalid_binding"))?,
+                ),
+                _ => return Err(fail("invalid_binding")),
+            };
             if s.rooms.len() >= 64 && !s.rooms.contains_key(room) {
                 return Err(fail("too_many_bindings"));
             }
-            let meta = fs::metadata(&project).map_err(|_| fail("invalid_binding"))?;
+            let profile = s
+                .rooms
+                .get(room)
+                .filter(|b| b.provider == provider)
+                .map(|b| b.profile.clone())
+                .unwrap_or_default();
             let epoch = s.rooms.get(room).map_or(1, |b| b.epoch.saturating_add(1));
+            let cancelled = projects::invalidate(s, room);
             s.rooms.insert(
                 room.to_owned(),
                 Binding {
-                    project,
-                    project_dev: meta.dev(),
-                    project_ino: meta.ino(),
+                    projects: names,
+                    project: first.path,
+                    project_dev: first.dev,
+                    project_ino: first.ino,
                     provider: provider.to_owned(),
+                    profile,
                     epoch,
                     trusted: Vec::new(),
                     // A new provider or project starts with autonomy off.
@@ -975,7 +1098,16 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
                     stepped_down: false,
                 },
             );
-            Ok(json!({"configured":true}))
+            Ok(json!({"configured":true,"cancelled":cancelled}))
+        }
+        "ask_profile_set" => {
+            let room = raw(req, "room")?;
+            if !id(room, 32) {
+                return Err(fail("invalid_room"));
+            }
+            let b = s.rooms.get_mut(room).ok_or_else(|| fail("unbound_room"))?;
+            b.profile = RoomProfile::parse(req, &b.provider)?;
+            Ok(json!({"saved":true}))
         }
         "ask_trust" => {
             let room = raw(req, "room")?;
@@ -1043,6 +1175,7 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
             s.queue.retain(|_, e| e.room != room);
             let removed = before - s.queue.len();
             s.rooms.remove(room);
+            s.memory.forget(room);
             // Older entries are already rejected as stale by enqueue_verified.
             s.cleared.retain(|_, t| now.saturating_sub(*t) <= EXPIRY);
             s.cleared.insert(room.to_owned(), now);
@@ -1065,7 +1198,7 @@ pub fn request(home: &Path, req: &Value) -> Result<Value, String> {
         "ask_review" if raw(req, "decision")? == "prepare" => {
             let key = raw(req, "request_id")?;
             let e = s.queue.get_mut(key).ok_or_else(|| fail("unknown_ask"))?;
-            if e.phase != Phase::Checking || !fresh(e.time, clock()) {
+            if e.phase != Phase::Checking || !entry_fresh(e, clock()) {
                 return Err(fail("stale_ask"));
             }
             e.owner_prepared = true;
@@ -1188,6 +1321,21 @@ pub(crate) fn owner_request(home: &Path, req: &Value) -> Result<Value, String> {
         return Ok(json!({"sent":sent}));
     }
     let result = request(home, req)?;
+    if matches!(req["op"].as_str(), Some("project_save" | "ask_binding")) {
+        cancel_jobs(&result["cancelled"]);
+        return Ok(if req["op"] == "project_save" {
+            json!({"saved":true})
+        } else {
+            json!({"configured":result["configured"]})
+        });
+    }
+    if req["op"] == "presence" {
+        cancel_jobs(&result["cancelled"]);
+        let presence =
+            json!({"status":result["status"],"mode":result["mode"],"working":result["working"]});
+        let _ = crate::ipc::rooms(home, &json!({"op":"presence_set","presence":presence}));
+        return Ok(presence);
+    }
     if req["op"] == "ask_pause" || req["op"] == "ask_clear" {
         cancel_jobs(&result["cancelled"]);
         return Ok(if req["op"] == "ask_clear" {
@@ -1267,8 +1415,14 @@ pub(crate) fn start(home: PathBuf) {
         let mut failed = 0;
         for entry in s.queue.values_mut() {
             if entry.phase == Phase::Running {
-                entry.phase = Phase::Failed;
-                failed += 1;
+                if entry.dnd_cancelled {
+                    entry.phase = Phase::Checking;
+                    entry.dnd_cancelled = false;
+                    entry.auto_epoch = s.auto_epoch;
+                } else {
+                    entry.phase = Phase::Failed;
+                    failed += 1;
+                }
             }
         }
         if failed > 0 {
@@ -1280,10 +1434,33 @@ pub(crate) fn start(home: PathBuf) {
         let mut automatic = Vec::new();
         let mut probed = None::<std::time::Instant>;
         loop {
+            if let Ok(p) = request(&home, &json!({"op":"presence"})) {
+                let _ = crate::ipc::rooms(
+                    &home,
+                    &json!({"op":"presence_set","presence":{"status":p["status"],"mode":p["mode"],"working":p["working"]}}),
+                );
+            }
             let rooms = transaction(&home, |s| Ok(s.rooms.keys().cloned().collect::<Vec<_>>()))
                 .unwrap_or_default();
             if !rooms.is_empty() {
                 let _ = flush_receipts(&home, |req| crate::ipc::rooms(&home, req).map(|_| ()));
+                let deferred = transaction(&home, |s| {
+                    Ok(s.queue
+                        .iter()
+                        .filter(|(_, e)| {
+                            s.presence_mode != "dnd"
+                                && e.dnd_held
+                                && e.phase == Phase::Review
+                                && e.automatic
+                                && e.auto_epoch == s.auto_epoch
+                        })
+                        .map(|(id, _)| id.clone())
+                        .collect::<Vec<_>>())
+                })
+                .unwrap_or_default();
+                for id in deferred {
+                    let _ = publish(&home, &id, true, None, |reply| send_reply(&home, reply));
+                }
                 if probed.is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(20)) {
                     let cleared =
                         transaction(&home, |s| Ok(s.providers_cleared.clone())).unwrap_or_default();
@@ -1365,7 +1542,9 @@ pub(crate) fn start(home: PathBuf) {
                             crate::provider::automatic_provider_ready(&job.provider, &cleared);
                         let answer = crate::provider::request_if_authorized(
                             &json!({"op":"ask","request_id":job.request_id,
-                                "provider":job.provider,"project":job.project,"question":job.question}),
+                                "provider":job.provider,"project":job.project,"question":job.question,"memory":job.memory,
+                                "profile":job.profile}),
+                            &job.sources,
                             || {
                                 let same_project = job.project.canonicalize().ok().as_ref()
                                     == Some(&job.project)
@@ -1376,7 +1555,7 @@ pub(crate) fn start(home: PathBuf) {
                                     });
                                 // After the provider registers cancellation, check
                                 // current consent and binding before invoking it.
-                                same_project
+                                same_project && job.sources.iter().all(|r| r.folder.current())
                                     && transaction(&ask_home, |s| {
                                         Ok(s.queue.get(&job.request_id).is_some_and(|e| {
                                             e.phase == Phase::Running
@@ -1434,6 +1613,59 @@ mod tests {
         )
         .unwrap();
     }
+    #[test]
+    fn room_profile_is_local_persistent_and_validated() {
+        let home = tempfile::tempdir().unwrap();
+        let project = fs::canonicalize(home.path()).unwrap();
+        request(
+            home.path(),
+            &json!({"op":"ask_binding","room":ROOM,
+            "provider":"codex","project":project}),
+        )
+        .unwrap();
+        request(
+            home.path(),
+            &json!({"op":"ask_profile_set","room":ROOM,
+            "prompt":"Be concise","model":"gpt-5-codex","effort":"high","summary":"none","verbosity":"low"}),
+        )
+        .unwrap();
+        let settings = request(home.path(), &json!({"op":"ask_settings","room":ROOM})).unwrap();
+        assert_eq!(settings["profile"]["prompt"], "Be concise");
+        assert_eq!(settings["profile"]["model"], "gpt-5-codex");
+        assert_eq!(settings["profile"]["effort"], "high");
+        request(
+            home.path(),
+            &json!({"op":"ask_trust","room":ROOM,"member":PEER,"enabled":true}),
+        )
+        .unwrap();
+        assert!(enqueue_verified(home.path(), ID, ROOM, PEER, "Question", clock()).unwrap());
+        request(
+            home.path(),
+            &json!({"op":"ask_review","request_id":ID,"decision":"prepare"}),
+        )
+        .unwrap();
+        let job = next(home.path(), &[]).unwrap().unwrap();
+        assert_eq!(job.profile["model"], "gpt-5-codex");
+        assert_eq!(job.profile["effort"], "high");
+        assert_eq!(job.profile["summary"], "none");
+        assert_eq!(job.profile["verbosity"], "low");
+        assert!(
+            request(
+                home.path(),
+                &json!({"op":"ask_profile_set","room":ROOM,
+            "prompt":"","model":"--evil","effort":"high"})
+            )
+            .is_err()
+        );
+        assert!(
+            request(
+                home.path(),
+                &json!({"op":"ask_profile_set","room":ROOM,
+            "prompt":"","model":"ok","effort":"unbounded"})
+            )
+            .is_err()
+        );
+    }
     fn trust(home: &Path) {
         request(
             home,
@@ -1485,6 +1717,98 @@ mod tests {
     }
     fn inbox(home: &Path) -> Value {
         request(home, &json!({"op":"ask_inbox"})).unwrap()
+    }
+
+    #[test]
+    fn dnd_holds_requests_and_auto_obeys_existing_rules() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        level(&home, "auto");
+        request(
+            &home,
+            &json!({"op":"presence","mode":"dnd","status":"In a meeting"}),
+        )
+        .unwrap();
+        ask(&home, ID, "How many tests pass?");
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+        transaction(&home, |s| {
+            s.queue.get_mut(ID).unwrap().time = clock() - EXPIRY - 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(inbox(&home)[0]["status"], "checking");
+        request(&home, &json!({"op":"presence","mode":"auto"})).unwrap();
+        assert_eq!(next(&home, &["codex"]).unwrap().unwrap().request_id, ID);
+        finish(&home, ID, Ok("Forty"), true).unwrap();
+        assert!(publish(&home, ID, true, None, |_| Ok(())).unwrap());
+        assert_eq!(
+            request(&home, &json!({"op":"presence"})).unwrap()["status"],
+            "In a meeting"
+        );
+        assert!(request(&home, &json!({"op":"presence","mode":"invalid"})).is_err());
+    }
+
+    #[test]
+    fn dnd_cancels_inflight_and_requeues_without_publishing() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        level(&home, "auto");
+        ask(&home, ID, "How many tests pass?");
+        assert!(next(&home, &["codex"]).unwrap().is_some());
+        let state = request(&home, &json!({"op":"presence","mode":"dnd"})).unwrap();
+        assert_eq!(state["cancelled"], json!([ID]));
+        finish(&home, ID, Ok("Old answer"), true).unwrap();
+        assert_eq!(inbox(&home)[0]["status"], "checking");
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+        request(&home, &json!({"op":"presence","mode":"available"})).unwrap();
+        assert!(next(&home, &["codex"]).unwrap().is_some());
+    }
+
+    #[test]
+    fn auto_presence_does_not_grant_autonomy() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        request(&home, &json!({"op":"presence","mode":"auto"})).unwrap();
+        ask(&home, ID, "How many tests pass?");
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+    }
+
+    #[test]
+    fn dnd_does_not_restore_a_revoked_automatic_request() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        level(&home, "auto");
+        ask(&home, ID, "How many tests pass?");
+        request(&home, &json!({"op":"ask_pause","paused":true})).unwrap();
+        request(&home, &json!({"op":"presence","mode":"dnd"})).unwrap();
+        request(&home, &json!({"op":"ask_pause","paused":false})).unwrap();
+        request(&home, &json!({"op":"presence","mode":"auto"})).unwrap();
+        assert!(next(&home, &["codex"]).unwrap().is_none());
+    }
+
+    #[test]
+    fn dnd_defers_an_automatic_answer_without_sending_twice() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        bind(&home, ROOM);
+        trust(&home);
+        level(&home, "auto");
+        ask(&home, ID, "How many tests pass?");
+        next(&home, &["codex"]).unwrap().unwrap();
+        finish(&home, ID, Ok("Forty"), true).unwrap();
+        request(&home, &json!({"op":"presence","mode":"dnd"})).unwrap();
+        assert!(!publish(&home, ID, true, None, |_| panic!()).unwrap());
+        request(&home, &json!({"op":"presence","mode":"auto"})).unwrap();
+        assert!(publish(&home, ID, true, None, |_| Ok(())).unwrap());
+        assert!(publish(&home, ID, true, None, |_| panic!()).is_err());
     }
 
     #[test]
@@ -1791,6 +2115,7 @@ mod tests {
         crate::provider::request_if_authorized(
             &json!({"op":"ask","request_id":request_id,"provider":"codex",
                 "project":home,"question":"Which test?"}),
+            &[],
             || {
                 owner_request(home, &action).unwrap();
                 true

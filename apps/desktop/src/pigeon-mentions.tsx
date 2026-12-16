@@ -4,15 +4,40 @@ import {
   type ChangeEvent,
   type KeyboardEvent,
 } from "react";
+import { Carrier } from "./carrier.tsx";
+import { initials, type Person } from "./view-api.ts";
 
-type Member = { name: string; id: string };
+type Member = Person;
+type Kind = "human" | "pigeon";
+
+function status(member: Member, kind: Kind) {
+  if (member.online === false) return "Offline";
+  if (kind === "pigeon")
+    return member.presence
+      ? member.presence.working
+        ? "Working"
+        : "Ready"
+      : "Status unavailable";
+  return (
+    [
+      member.presence?.mode === "dnd"
+        ? "Do not disturb"
+        : member.presence?.mode === "auto"
+          ? "Auto"
+          : "",
+      member.presence?.status,
+    ]
+      .filter(Boolean)
+      .join(" · ") || member.id.slice(0, 8)
+  );
+}
 
 // Only keyboard edits can open this menu. The text itself is never a routing
 // instruction: accepting a specific menu row binds the full verified key.
 export function usePigeonMentions(
   members: Member[] | undefined,
   draft: string,
-  select: (target: string, text: string, cursor: number) => void,
+  select: (target: string, text: string, cursor: number, kind: Kind) => void,
 ) {
   const scope = members?.map((m) => m.id).join(".");
   const [anchor, show] = useState<{
@@ -28,14 +53,19 @@ export function usePigeonMentions(
       : undefined;
   const options =
     current && members
-      ? members.filter((m) =>
-          m.name.toLowerCase().startsWith(
-            draft
-              .slice(current.start + 1, current.end)
-              .normalize("NFC")
-              .toLowerCase(),
-          ),
-        )
+      ? members
+          .filter((m) =>
+            m.name.toLowerCase().startsWith(
+              draft
+                .slice(current.start + 1, current.end)
+                .normalize("NFC")
+                .toLowerCase(),
+            ),
+          )
+          .flatMap((member) => [
+            { member, kind: "human" as const },
+            { member, kind: "pigeon" as const },
+          ])
       : [];
   const active = options.length > 0 && index < options.length;
   const close = () => show(undefined);
@@ -68,11 +98,11 @@ export function usePigeonMentions(
     highlight(0);
     show({ draft: value, start: end - match[1].length, end, scope });
   }
-  function choose(member: Member) {
+  function choose(option: (typeof options)[number]) {
     if (!current) return;
     const prefix = draft.slice(0, current.start);
     const suffix = draft.slice(current.end);
-    select(member.id, prefix + suffix, prefix.length);
+    select(option.member.id, prefix + suffix, prefix.length, option.kind);
     close();
   }
   function key(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -103,18 +133,25 @@ export function usePigeonMentions(
       aria-label="Teammates"
       id="teammates"
     >
-      {options.map((m, i) => (
+      {options.map((option, i) => (
         <button
-          key={m.id}
+          key={option.member.id + option.kind}
           type="button"
           tabIndex={-1}
           role="option"
           id={"teammate-" + i}
           aria-selected={i === index}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => choose(m)}
+          onClick={() => choose(option)}
         >
-          @{m.name} · {m.id.slice(0, 8)}
+          {option.kind === "human" ? (
+            <span className="badge">{initials(option.member.name)}</span>
+          ) : (
+            <Carrier />
+          )}
+          @{option.member.name}
+          {option.kind === "pigeon" && "’s Pigeon"} ·{" "}
+          {status(option.member, option.kind)}
         </button>
       ))}
     </div>

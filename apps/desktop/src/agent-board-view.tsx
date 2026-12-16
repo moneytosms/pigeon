@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
 import type { API } from "./view-api.ts";
+import {
+  Button,
+  Checkbox,
+  Select,
+  Spinner,
+  TextArea,
+} from "./ui/components.tsx";
+import { ProviderIcon, providerName } from "./provider-icon.tsx";
 import { ago, finishText, safeLink, METRICS } from "./board-model.ts";
 import {
   agentError,
@@ -31,6 +39,8 @@ export function AgentBoard({ api }: { api: API }) {
   const [view, set] = useState<AgentBoardView>();
   const [problem, warn] = useState("");
   const [busy, pending] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [hideDone, setHideDone] = useState(false);
   const [wish, write] = useState<string>();
   const [provider, choose] = useState<string>();
   const [every, setEvery] = useState<number>();
@@ -42,7 +52,9 @@ export function AgentBoard({ api }: { api: API }) {
       const v = await api<AgentBoardView>(req);
       set(v);
       if (v.outcome === "unchanged")
-        warn("Nothing changed since the last design. Use Redo to make a new one.");
+        warn(
+          "Nothing changed since the last design. Use Redo to make a new one.",
+        );
       return v;
     } catch (e) {
       warn(agentError(e instanceof Error ? e.message : String(e)));
@@ -63,10 +75,19 @@ export function AgentBoard({ api }: { api: API }) {
     };
   }, [api]);
 
-  if (!view) return <p>{problem || "Loading…"}</p>;
+  if (!view)
+    return problem ? (
+      <p role="alert">{problem}</p>
+    ) : (
+      <p role="status">Loading agent board…</p>
+    );
   const picked = provider ?? view.provider ?? "";
   const minutes = every ?? view.every;
-  const draft = { ...view, every: minutes, runs_per_day: Math.floor(1440 / minutes) };
+  const draft = {
+    ...view,
+    every: minutes,
+    runs_per_day: Math.floor(1440 / minutes),
+  };
 
   const turnOn = async () => {
     const saved = await run({
@@ -82,14 +103,52 @@ export function AgentBoard({ api }: { api: API }) {
       });
   };
 
+  const runNow = async (force = false) => {
+    setRunning(true);
+    try {
+      if (
+        picked !== view.provider &&
+        !(await run({ op: "agent_board_set", provider: picked }))
+      )
+        return;
+      await run({ op: "agent_board_run", ...(force ? { force: true } : {}) });
+    } finally {
+      setRunning(false);
+    }
+  };
   return (
     <div className="agent-board">
-      <section aria-label="Agent board settings" className="agent-settings">
-        <p>{scheduleText(view)}</p>
+      <div className="agent-heading">
+        <div>
+          <h2 dir="auto">{view.board?.title ?? "Design your board"}</h2>
+          <small>
+            {view.board ? "Designed " + ago(view.spec_at) + " · " : ""}
+            {scheduleText(view)}
+          </small>
+          {view.changed && <p>Work has changed since this design.</p>}
+        </div>
+        <Button
+          variant="primary"
+          disabled={busy || !picked}
+          onClick={() => runNow()}
+        >
+          {running ? (
+            <>
+              <Spinner /> Running…
+            </>
+          ) : (
+            "Run now"
+          )}
+        </Button>
+      </div>
+      {problem && <p role="alert">{problem}</p>}
+      <details className="agent-settings" open={!view.board}>
+        <summary>Board design and schedule</summary>
+
         {view.pending && <p>A timed redesign is due. Press Run now.</p>}
         <label>
           What should the board show?
-          <textarea
+          <TextArea
             dir="auto"
             maxLength={500}
             value={wish ?? view.instruction}
@@ -97,49 +156,54 @@ export function AgentBoard({ api }: { api: API }) {
             onChange={(e) => write(e.target.value)}
           />
         </label>
-        <button
-          type="button"
-          disabled={busy || wish === undefined || wish === view.instruction}
-          onClick={async () => {
-            if (await run({ op: "agent_board_set", instruction: wish ?? "" }))
-              write(undefined);
-          }}
-        >
-          Save
-        </button>
+        <div className="agent-footer">
+          <Button
+            variant="primary"
+            type="button"
+            disabled={busy || wish === undefined || wish === view.instruction}
+            onClick={async () => {
+              if (await run({ op: "agent_board_set", instruction: wish ?? "" }))
+                write(undefined);
+            }}
+          >
+            Save
+          </Button>
+        </div>
         <div className="agent-row">
           <label>
             Provider{" "}
-            <select
+            <Select
+              label="Provider"
               value={picked}
+              options={[
+                { value: "", label: "Pick one", disabled: true },
+                ...PROVIDERS.map((p) => ({
+                  value: p,
+                  label: providerName(p),
+                  icon: <ProviderIcon id={p} />,
+                })),
+              ]}
               disabled={busy || view.enabled}
-              onChange={(e) => choose(e.target.value)}
-            >
-              <option value="" disabled>
-                Pick one
-              </option>
-              {PROVIDERS.map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
+              onChange={choose}
+            />
           </label>
           <label>
             Every{" "}
-            <select
-              value={minutes}
+            <Select
+              label="Every"
+              value={String(minutes)}
+              options={view.every_options.map((m) => ({
+                value: String(m),
+                label: `${m} minutes`,
+              }))}
               disabled={busy || view.enabled}
-              onChange={(e) => setEvery(Number(e.target.value))}
-            >
-              {view.every_options.map((m) => (
-                <option key={m} value={m}>
-                  {m} minutes
-                </option>
-              ))}
-            </select>
+              onChange={(v) => setEvery(Number(v))}
+            />
           </label>
         </div>
         <small>
-          {quotaText(draft, picked || null)} It sends: {view.sends}
+          {quotaText(draft, picked ? providerName(picked) : null)} It sends:{" "}
+          {view.sends}
         </small>
         <div className="agent-row">
           {view.enabled ? (
@@ -155,22 +219,11 @@ export function AgentBoard({ api }: { api: API }) {
               Turn on, up to {draft.runs_per_day} runs a day
             </button>
           )}
-          <button
-            type="button"
-            disabled={busy || !picked}
-            onClick={async () => {
-              if (picked !== view.provider)
-                await run({ op: "agent_board_set", provider: picked });
-              await run({ op: "agent_board_run" });
-            }}
-          >
-            Run now
-          </button>
           {view.board && (
             <button
               type="button"
               disabled={busy || !picked}
-              onClick={() => run({ op: "agent_board_run", force: true })}
+              onClick={() => runNow(true)}
             >
               Redo
             </button>
@@ -178,8 +231,8 @@ export function AgentBoard({ api }: { api: API }) {
         </div>
         {view.provider && (
           <label className="agent-unattended">
-            <input
-              type="checkbox"
+            <Checkbox
+              label="Let timed runs go without me"
               checked={Boolean(view.unattended_on)}
               disabled={busy}
               onChange={(e) =>
@@ -192,26 +245,32 @@ export function AgentBoard({ api }: { api: API }) {
                     })
                   : run({ op: "agent_board_set", unattended: false })
               }
-            />{" "}
-            Let timed runs go without me
+            />
           </label>
         )}
-        {problem && <p role="alert">{problem}</p>}
-      </section>
+      </details>
 
       {view.board ? (
         <section aria-label={view.board.title}>
-          <h3 dir="auto">{view.board.title}</h3>
-          <small>
-            Designed {ago(view.spec_at)}
-            {view.changed ? ". The board has changed since." : "."}
-          </small>
+          <Checkbox
+            label="Hide completed work"
+            checked={hideDone}
+            onChange={(e) => setHideDone(e.target.checked)}
+          />
           <div className="board-metrics">
             {view.board.lanes.map((lane) => (
               <section key={lane.name} aria-label={lane.name}>
                 <h4 dir="auto">
-                  {lane.name} ({lane.count})
+                  {lane.name}{" "}
+                  <small>
+                    {lane.done} of {lane.count} done
+                  </small>
                 </h4>
+                <progress
+                  aria-label={lane.name}
+                  value={lane.done}
+                  max={lane.count || 1}
+                />
                 {lane.show.map((m) => (
                   <small key={m}>
                     {label(m)}:{" "}
@@ -225,7 +284,9 @@ export function AgentBoard({ api }: { api: API }) {
                             ? lane.metrics.blocked.count
                             : m === "quiet"
                               ? lane.metrics.quiet.count
-                              : lane.metrics.closed.map((w) => w.count).join(", ")}
+                              : lane.metrics.closed
+                                  .map((w) => w.count)
+                                  .join(", ")}
                   </small>
                 ))}
                 {lane.groups.map((g) => (
@@ -236,11 +297,16 @@ export function AgentBoard({ api }: { api: API }) {
                       </strong>
                     )}
                     <ul>
-                      {g.items.slice(0, 20).map((i) => (
-                        <li key={i.key}>
-                          <Card item={i} />
-                        </li>
-                      ))}
+                      {g.items
+                        .filter((i) => !hideDone || i.state !== "done")
+                        .map((i) => (
+                          <li key={i.key}>
+                            <span className="work-state">
+                              {i.state?.replace("_", " ")}
+                            </span>
+                            <Card item={i} />
+                          </li>
+                        ))}
                     </ul>
                   </div>
                 ))}

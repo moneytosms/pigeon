@@ -45,7 +45,7 @@ Channels
 
 Your pigeon (answers teammates' questions)
   providers                      Installed agents and sign-in state
-  bind --room ROOM --provider ID --project PATH
+  bind --room ROOM --provider ID (--project PATH | --projects NAMES)
   settings --room ROOM           Binding, trust and pause state
   inbox | log [--room ROOM]      Requests waiting for you, or the sent log
   review REQUEST_ID prepare | decline | approve [EDITED_TEXT]
@@ -62,7 +62,7 @@ Your own agents (private)
   cancel REQUEST_ID              Cancel an ask or query you named with --request-id
   watch [name | forget | setup]  Your running agents, names and sprites (pigeon watch --help)
 
-Roadmap board (private to you)
+Board (private to you)
   board [progress | kanban | lanes | activity | metrics]   See pigeon board --help
   usage [on | off | otel on | off]               Tokens, cost estimate, limits
 
@@ -257,8 +257,8 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "bind",
-        "pigeon bind --room ROOM --provider ID --project PATH",
-        "Choose the provider and project your pigeon uses to draft answers in a room. Use a project you're happy to answer questions about.",
+        "pigeon bind --room ROOM --provider ID (--project PATH | --projects NAMES)",
+        "Choose one folder or a comma-separated list of named projects from Your pigeon. Changing access resets trust and automatic replies.",
         "pigeon bind --room Sprint --provider codex --project .",
     ),
     cmd(
@@ -348,7 +348,7 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "board",
         "pigeon board [progress | kanban | lanes | activity | metrics]",
-        "Show your private roadmap board: goals from GitHub milestones, labels, repos or projects, Markdown checklists and lists kept in Pigeon. Nothing is sent to a room. Run pigeon board --help for adding and changing goals.",
+        "Show your private board: goals from GitHub milestones, labels, repos or projects, Markdown checklists and lists kept in Pigeon. Nothing is sent to a room. Run pigeon board --help for adding and changing goals.",
         "pigeon board kanban",
     ),
     cmd(
@@ -458,6 +458,46 @@ pub fn unknown(word: &str) -> String {
 /// the code unchanged, as docs/lean.md promises.
 pub fn explain(code: &str) -> Option<&'static str> {
     Some(match code {
+        "invalid_frame" => "Pigeon's reply was cut off. Update Pigeon and try again.",
+        "unknown_agent" => {
+            "No agent or folder with that key. Run pigeon --json watch to see the keys."
+        }
+        "too_many_labels" => "Too many agents and folders are named already.",
+        "invalid_event" | "invalid_id" | "invalid_folder" => {
+            "Pigeon couldn't use that agent report. Check the setup with pigeon watch setup."
+        }
+        "no_provider" => {
+            "No provider chosen yet. Run: pigeon board agent run codex (or another installed provider)."
+        }
+        "confirm_quota" => {
+            "Confirm how many runs a day first. Run the same command again with --yes."
+        }
+        "invalid_spec" => "Your agent's design wasn't usable, so the last one stays.",
+        "agent_board_failed" => "The agent board run failed. Try again.",
+        "invalid_instruction" => {
+            "That description is too long or has characters Pigeon can't keep. Shorten it and try again."
+        }
+        "unknown_metric" => "Use percent, closed, finish, prs, blocked or quiet for a lane.",
+        "goal_not_found" | "unknown_goal" => {
+            "No goal with that number, ID or name. Run pigeon board to see your goals."
+        }
+        "goal_exists" => "A goal with that name is already on your board.",
+        "too_many_goals" | "too_many_items" | "board_too_large" => {
+            "Your board is full. Remove a goal or item first."
+        }
+        "invalid_state" => "Use open, doing, done or delete for an item.",
+        "file_must_be_markdown" => "A roadmap file must be a Markdown (.md) file.",
+        "file_unavailable" => "Pigeon can't read that file. Check the path and try again.",
+        "github_cli_missing" => "GitHub goals need the gh CLI. Install gh and sign in to it.",
+        "github_timeout" | "github_failed" | "github_too_large" => {
+            "Pigeon couldn't read that from GitHub. Check gh is signed in, then run pigeon board refresh."
+        }
+        "summaries_off" => {
+            "This room doesn't take summaries from you. Share with --summary ask or allow first."
+        }
+        "board_unavailable" | "team_board_unavailable" | "agent_board_unavailable" => {
+            "Pigeon's board files are busy or unavailable. Try again in a moment."
+        }
         "unavailable" | "disconnected" => {
             "Pigeon's daemon isn't running or didn't answer. Start it with: pigeon daemon start"
         }
@@ -469,6 +509,9 @@ pub fn explain(code: &str) -> Option<&'static str> {
         }
         "provider_unavailable" => {
             "That provider isn't available. Run pigeon providers to check it's installed and signed in."
+        }
+        "codex_auth_file_missing" => {
+            "Codex keeps its sign-in in the system keychain, which Pigeon can't use yet. Sign in with a file login (codex login) to use Codex here."
         }
         "name_required" => "Set your display name first: pigeon name NAME, or add --as NAME",
         "invalid_invite" => {

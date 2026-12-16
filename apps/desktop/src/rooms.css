@@ -16,7 +16,11 @@
   gap: 6px;
 }
 .workspace code {
-  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font:
+    13px/1.4 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
   color: var(--text);
   background: var(--raised);
   border-radius: 5px;
@@ -127,7 +131,8 @@
   width: 13px;
   height: 13px;
 }
-/* A small toolbar over the message corner, shown on hover or focus. */
+/* Hover actions sit beside the bubble, inside the message row. They never
+   cover the message above or the text of their own bubble. */
 .workspace .line .speech {
   position: relative;
 }
@@ -135,39 +140,47 @@
   display: flex;
   gap: 2px;
   position: absolute;
-  top: -14px;
-  right: 4px;
+  top: 0;
+  left: calc(100% + 6px);
   z-index: 1;
-  background: var(--sidebar);
+  padding: 2px;
+  background: var(--raised);
   border: 1px solid var(--border);
   border-radius: 8px;
   opacity: 0;
+  pointer-events: none;
 }
 .workspace .own .tools {
-  right: auto;
-  left: 4px;
+  left: auto;
+  right: calc(100% + 6px);
 }
 .workspace .line:hover .tools,
 .workspace .tools:focus-within {
   opacity: 1;
+  pointer-events: auto;
 }
 /* Touch screens have no hover: keep the buttons in the flow, visible. */
 @media (hover: none) {
   .workspace .tools {
     position: static;
     opacity: 1;
+    pointer-events: auto;
     background: none;
     border: 0;
+    padding: 0;
   }
 }
-.workspace .tools button {
+.workspace .tools .ui-icon-btn {
+  width: 28px;
+  height: 28px;
   min-height: 28px;
-  padding: 3px 6px;
+  padding: 0;
+  border-radius: 6px;
   color: var(--muted);
 }
 .workspace .tools svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 .workspace .reply-chip {
   flex: 1;
@@ -256,4 +269,30 @@
   .workspace header .ends {
     display: none;
   }
+}
+
+.workspace .nav .rooms-heading {
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.workspace .nav .room-branch > button[aria-expanded="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+.workspace .room-branch .room-caret {
+  margin-left: auto;
+  width: 14px;
+  color: var(--muted);
+}
+.workspace .room-children {
+  margin: 2px 0 8px 18px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+.workspace .nav .room-children .spread { margin-top: 0; }
+.workspace .room-children .channels button { padding-block: 5px; }
+.workspace .room-children .channels button[aria-current="true"] {
+  color: var(--text);
+  background: var(--selected);
 }

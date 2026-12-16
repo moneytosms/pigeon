@@ -1,50 +1,157 @@
 import { useState } from "react";
+import { Select } from "./ui/components.tsx";
 
+const defaultPrompt =
+  "Answer the teammate’s question directly. Use project evidence, flag uncertainty and keep replies concise.";
 const efforts = ["none", "minimal", "low", "medium", "high", "xhigh"];
-const summaries = ["auto", "concise", "detailed", "none"];
-const verbosity = ["low", "medium", "high"];
-export type RoomPigeonProfile = { model?: string; effort?: string; summary?: string; verbosity?: string };
+export type RoomPigeonProfile = {
+  prompt?: string;
+  model?: string;
+  effort?: string;
+  summary?: string;
+  verbosity?: string;
+};
 
-export function PigeonRoomProfile({ profile, apply }: {
-  profile: RoomPigeonProfile; apply: (value: RoomPigeonProfile) => void;
+export function PigeonRoomProfile({
+  profile,
+  modelEffortSupported,
+  owner = false,
+  apply,
+}: {
+  profile: RoomPigeonProfile;
+  modelEffortSupported: boolean;
+  owner?: boolean;
+  apply: (value: RoomPigeonProfile) => Promise<void> | void;
 }) {
-  const [form, set] = useState(profile);
+  const defaults = owner ? { prompt: defaultPrompt } : {};
+  const [form, set] = useState<RoomPigeonProfile>(() => ({
+    ...profile,
+    ...(owner && !profile.prompt ? defaults : {}),
+  }));
   const [notice, say] = useState("");
   const model = form.model?.trim() ?? "";
-  const valid = !model || (/^[a-z0-9][a-z0-9._-]{0,95}$/.test(model) && !model.includes(".."));
+  const valid =
+    !model ||
+    (/^[a-z0-9][a-z0-9._-]{0,95}$/.test(model) && !model.includes(".."));
   const update = (key: keyof RoomPigeonProfile, value: string) => {
-    set(previous => ({ ...previous, [key]: value }));
+    set((previous) => ({ ...previous, [key]: value }));
     say("");
   };
-  function save() {
+  async function save() {
     if (!valid) return;
-    const next = Object.fromEntries(Object.entries({ ...form, model }).filter(([, value]) => value));
-    apply(next);
-    say("Saved for this room. Applies to the next Codex draft.");
+    const next = Object.fromEntries(
+      Object.entries({ ...form, model }).filter(([, value]) => value),
+    );
+    try {
+      await apply(next);
+      say("Saved for this room.");
+    } catch {
+      say("Couldn’t save these settings.");
+    }
   }
-  function select(key: "effort" | "summary" | "verbosity", label: string, options: string[]) {
-    return <label>{label}<select aria-label={label} value={form[key] ?? ""}
-      onChange={event => update(key, event.currentTarget.value)}>
-      <option value="">Use companion default</option>
-      {options.map(option => <option key={option} value={option}>{option}</option>)}
-    </select></label>;
+  async function saveDefaults() {
+    try {
+      await apply({});
+      set(defaults);
+      say("Restored defaults.");
+    } catch {
+      say("Couldn’t save these settings.");
+    }
   }
   return (
     <details className="live-tools pair-intro pigeon-room-profile">
-      <summary>Your pigeon in this room</summary>
-      <form onSubmit={event => { event.preventDefault(); save(); }}>
-        <small>Only on this device. These settings don't change chat permissions or background status replies.</small>
-        <label>Codex model<input aria-label="Codex model" value={form.model ?? ""} maxLength={96}
-          autoComplete="off" spellCheck={false} placeholder="Use companion default"
-          onChange={event => update("model", event.currentTarget.value)} /></label>
-        {!valid && <small role="alert">Enter the model ID from your provider, not a command or flag.</small>}
-        {select("effort", "Reasoning effort", efforts)}
-        {select("summary", "Reasoning summary", summaries)}
-        {select("verbosity", "Reply detail", verbosity)}
-        <small>Effort requires a model here or an explicit model in your local companion defaults. Reasoning summaries aren’t posted to the room.</small>
+      <summary>
+        {owner ? "Prompt and model" : "Your pigeon in this room"}
+      </summary>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
+        {owner && (
+          <>
+            <label>
+              System prompt
+              <textarea
+                value={form.prompt ?? ""}
+                maxLength={4000}
+                rows={5}
+                placeholder={defaultPrompt}
+                onChange={(event) =>
+                  update("prompt", event.currentTarget.value)
+                }
+              />
+            </label>
+            <small>
+              Set how your Pigeon answers in this room. Safety rules and
+              approval settings always apply. Recent mentions and approved
+              answers stay within their channel. Older exchanges are shortened
+              locally.
+            </small>
+          </>
+        )}
+        {modelEffortSupported ? (
+          <>
+            <label>
+              Codex model
+              <input
+                aria-label="Codex model"
+                value={form.model ?? ""}
+                maxLength={96}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Provider default"
+                onChange={(event) => update("model", event.currentTarget.value)}
+              />
+            </label>
+            {!valid && (
+              <small role="alert">Enter a model ID without flags.</small>
+            )}
+            {(
+              [
+                ["effort", "Reasoning effort", efforts],
+                [
+                  "summary",
+                  "Reasoning summary",
+                  ["auto", "concise", "detailed", "none"],
+                ],
+                ["verbosity", "Reply detail", ["low", "medium", "high"]],
+              ] as const
+            ).map(([key, label, choices]) => (
+              <label key={key}>
+                {label}
+                <Select
+                  label={label}
+                  value={form[key] ?? ""}
+                  options={[
+                    { value: "", label: "Provider default" },
+                    ...choices.map((value) => ({ value, label: value })),
+                  ]}
+                  onChange={(value) => update(key, value)}
+                />
+              </label>
+            ))}
+            <small>
+              Choose options supported by your model. Reasoning summaries stay
+              out of the room.
+            </small>
+          </>
+        ) : (
+          <small>This provider uses its own model and effort settings.</small>
+        )}
         <div className="pair-buttons">
-          <button className="primary" type="submit" disabled={!valid}>Apply room settings</button>
-          <button type="button" onClick={() => { set({}); apply({}); say("Restored companion defaults."); }}>Use defaults</button>
+          <button className="primary" type="submit" disabled={!valid}>
+            Apply room settings
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void saveDefaults();
+            }}
+          >
+            Use defaults
+          </button>
         </div>
         {notice && <small role="status">{notice}</small>}
       </form>

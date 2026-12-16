@@ -317,6 +317,7 @@ fn guests_get_no_roster_and_conflicting_rosters_fail_closed() {
     let i = Invite::parse(link["link"].as_str().unwrap()).unwrap();
     let browser = device("Guest");
     let req = Request {
+        presence: None,
         room: room.clone(),
         name: browser.name.clone(),
         guest: true,

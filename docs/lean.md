@@ -146,6 +146,8 @@ pigeon --json relay
 ```sh
 pigeon --json providers
 pigeon bind --room "$ROOM" --provider codex --project "$PWD"
+# Or select existing projects created in Your pigeon
+pigeon bind --room "$ROOM" --provider codex --projects "API,Web UI"
 pigeon --json settings --room "$ROOM"
 pigeon send --room "$ROOM" --target "$MEMBER" "Where are the tests?"
 pigeon send --room "$ROOM" --reply-to "$MESSAGE" "In crates/rooms"  # reply in person
@@ -160,7 +162,7 @@ pigeon --json log --room "$ROOM"                      # automatic replies
 pigeon clear --room "$ROOM"                           # forget its pigeon state
 ```
 
-Your roadmap board, private to you:
+Your board, private to you:
 
 ```sh
 pigeon board add milestone you/app "Milestone 1"     # also: label, repo, project, file, list
@@ -172,7 +174,7 @@ pigeon board metrics                                 # per-lane metrics with an 
 pigeon board metrics Today percent,finish,blocked    # pick what a lane shows
 pigeon board guess Today "before the March demo"     # your own guess, shown apart from the estimate
 pigeon board agent describe "what to do next and what is stuck"
-pigeon board agent run                               # your agent designs the board once
+pigeon board agent run codex                         # your agent designs the board once
 pigeon board agent on claude --every 60              # shows the run count; add --yes to turn on
 pigeon board agent unattended on --yes               # timed runs go without you (needs pigeon autonomy provider claude on)
 pigeon board agent off
@@ -183,7 +185,7 @@ pigeon board team ROOM approve
 pigeon --json board
 ```
 
-Your usage, from the Claude Code and Codex logs on this machine (off until you turn it on; costs are estimates at API prices):
+Usage is off by default. Enable it to read local Claude Code, Codex, Antigravity and OpenCode records. Costs are estimates at API list prices.
 
 ```sh
 pigeon usage on

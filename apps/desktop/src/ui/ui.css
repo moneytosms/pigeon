@@ -1,0 +1,504 @@
+.ui-btn,
+.ui-select,
+.ui-tabs button,
+.ui-segmented button,
+.ui-menu > button {
+  font: inherit;
+  cursor: pointer;
+}
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-weight: 500;
+  transition:
+    color 140ms cubic-bezier(0.2, 0, 0, 1),
+    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    transform 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+.ui-btn-sm,
+.ui-sm {
+  min-height: 28px;
+}
+.ui-btn-primary {
+  background: var(--action);
+  color: #fff;
+}
+.ui-btn-secondary,
+.ui-select {
+  background: var(--raised);
+  border: 1px solid rgba(240, 242, 246, 0.08);
+}
+.ui-btn-ghost {
+  background: transparent;
+  color: var(--muted);
+}
+.ui-btn-danger {
+  color: #f1a0a4;
+  background: transparent;
+}
+.ui-btn:hover,
+.ui-select:hover {
+  background-color: var(--selected);
+  color: var(--text);
+}
+.ui-btn:active {
+  transform: scale(0.98);
+}
+.ui-icon-btn {
+  width: 32px;
+  padding: 0;
+}
+.ui-segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid rgba(240, 242, 246, 0.08);
+  border-radius: 8px;
+  background: var(--rail);
+}
+.ui-segmented button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 4px 10px;
+  min-height: 28px;
+  font-weight: 500;
+}
+.ui-segmented [aria-checked="true"] {
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.06);
+}
+.ui-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* Underline tabs: the selected one carries a 2px accent bar on the divider. */
+.ui-tabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease;
+}
+.ui-tabs button::after {
+  content: "";
+  position: absolute;
+  right: 10px;
+  bottom: 0;
+  left: 10px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
+}
+.ui-tabs button:hover {
+  background: rgba(240, 242, 246, 0.04);
+  color: var(--text);
+}
+.ui-tabs [aria-selected="true"] {
+  color: var(--text);
+}
+.ui-tabs [aria-selected="true"]::after {
+  background: var(--accent);
+}
+.ui-tabs button[role="tab"]:focus-visible {
+  outline-offset: -2px;
+}
+.ui-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 10px;
+  color: var(--text);
+  font-weight: 500;
+}
+.ui-select.ui-sm {
+  min-height: 28px;
+  font-size: 13px;
+}
+.ui-full {
+  justify-content: flex-start;
+}
+.ui-full > svg:last-child {
+  margin-left: auto;
+}
+.ui-full {
+  width: 100%;
+}
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid rgba(240, 242, 246, 0.08);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ui-chip::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ui-chip:not([data-variant])::before,
+.ui-chip[data-variant="muted"]::before {
+  display: none;
+}
+.ui-chip[data-variant="ok"] {
+  color: var(--success, #79c9a0);
+}
+.ui-chip[data-variant="warn"] {
+  color: var(--warning);
+}
+.ui-chip[data-variant="danger"] {
+  color: var(--danger, #f1a0a4);
+}
+.ui-chip[data-variant="muted"] {
+  color: var(--subtle);
+}
+.workspace .ui-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 400;
+}
+.ui-checkbox:has(input:disabled) {
+  opacity: 0.4;
+  cursor: default;
+}
+.ui-btn {
+  font-weight: 500;
+}
+.ui-segmented {
+  font-weight: 500;
+}
+.ui-tabs {
+  font-weight: 500;
+}
+.ui-popover {
+  z-index: 10000;
+  padding: 4px;
+  border: 1px solid rgba(240, 242, 246, 0.08);
+  border-radius: 12px;
+  background: var(--raised, #303541);
+  color: var(--text, #f0f2f6);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  animation: ui-enter 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+.ui-options {
+  max-height: min(320px, 50vh);
+  overflow: auto;
+}
+/* .ui-popover.ui-options outranks the generic .workspace button rules,
+   since the list now mounts inside the themed root or an open dialog. */
+.ui-popover.ui-options button,
+.ui-popover[role="menu"] button {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text, #f0f2f6);
+  padding: 6px 10px;
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+.ui-popover.ui-options button:not(:disabled):is(:hover, [data-active="true"]),
+.ui-popover[role="menu"] button:not(:disabled):hover {
+  background: var(--selected, #383e4e);
+}
+.ui-popover.ui-options button[aria-selected="true"] {
+  font-weight: 500;
+}
+.ui-options small {
+  margin-left: auto;
+}
+.ui-menu {
+  position: relative;
+}
+.ui-menu .ui-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 180px;
+}
+.ui-menu .danger {
+  color: #f1a0a4;
+}
+.ui-input {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid rgba(240, 242, 246, 0.08);
+  border-radius: 8px;
+  background: var(--rail);
+  color: var(--text);
+  font: inherit;
+}
+.ui-input:focus-visible,
+.ui-btn:focus-visible,
+.ui-select:focus-visible,
+.ui-tabs button:focus-visible,
+.ui-segmented button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: 2px;
+}
+.ui-checkbox {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.ui-checkbox input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.ui-checkbox span {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 75%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--rail);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+.ui-checkbox:hover input:not(:disabled) + span {
+  border-color: var(--text);
+}
+.ui-checkbox input:checked + span {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.ui-checkbox input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* button.ui-toggle.ui-toggle outranks the generic .workspace button rules. */
+button.ui-toggle.ui-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: none;
+  width: 32px;
+  min-width: 0;
+  height: 18px;
+  min-height: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--border);
+}
+button.ui-toggle.ui-toggle[aria-checked="true"] {
+  justify-content: flex-end;
+  background: var(--action);
+}
+button.ui-toggle.ui-toggle:not(:disabled):hover {
+  background: color-mix(in srgb, var(--border) 80%, var(--text));
+}
+button.ui-toggle.ui-toggle[aria-checked="true"]:not(:disabled):hover {
+  background: color-mix(in srgb, var(--action) 88%, white);
+}
+button.ui-toggle.ui-toggle:not(:disabled):active {
+  transform: none;
+}
+.ui-toggle span {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text);
+  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ui-table th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--subtle);
+  text-align: left;
+}
+.ui-table th,
+.ui-table td {
+  padding: 0 12px;
+  height: 40px;
+  border-bottom: 1px solid rgba(240, 242, 246, 0.08);
+}
+.ui-table tbody tr:hover {
+  background: rgba(240, 242, 246, 0.04);
+}
+.ui-table .numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ui-table tr[aria-selected="true"] {
+  background: var(--selected);
+}
+.ui-table tr:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.ui-empty,
+.ui-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--muted);
+  text-align: center;
+}
+.ui-empty {
+  min-height: 240px;
+  padding: 40px 24px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+.ui-empty > span {
+  max-width: 52ch;
+}
+.ui-empty > svg:first-child {
+  box-sizing: content-box;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--muted);
+}
+.ui-empty > :last-child:not(span) {
+  margin-top: 8px;
+}
+.ui-empty strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.ui-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--border);
+  border-top-color: var(--muted);
+  border-radius: 50%;
+  animation: ui-spin 0.8s linear infinite;
+}
+.ui-skeleton {
+  display: grid;
+  gap: 8px;
+}
+.ui-skeleton span {
+  height: 16px;
+  border-radius: 6px;
+  background: var(--raised);
+}
+.ui-keycap {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--muted);
+  font: 12px/1.5 inherit;
+}
+@keyframes ui-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-btn,
+  .ui-toggle span,
+  .ui-popover,
+  .ui-spinner {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Kit controls win over the generic .workspace button reset (background:
+   none, border: none, 36px), which otherwise strips their field look. */
+.workspace :is(.ui-btn, .ui-select) {
+  min-height: 32px;
+  padding: 0 10px;
+}
+.workspace :is(.ui-btn, .ui-select).ui-sm {
+  min-height: 28px;
+}
+.workspace .ui-btn.ui-icon-btn {
+  width: 32px;
+  padding: 0;
+}
+.workspace :is(.ui-btn-secondary, .ui-select) {
+  background: var(--raised);
+  border: 1px solid rgba(240, 242, 246, 0.08);
+}
+.workspace .ui-btn-primary {
+  background: var(--action);
+  color: #fff;
+}
+.workspace :is(.ui-btn-secondary, .ui-btn-ghost, .ui-select):not(:disabled):hover {
+  background-color: var(--selected);
+  color: var(--text);
+}
+.workspace .ui-btn-primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--action) 88%, white);
+}
+.workspace :is(.ui-btn, .ui-select):disabled {
+  opacity: 0.5;
+}

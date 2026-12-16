@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { API, Room } from "./view-api.ts";
+import { Button, Checkbox, Select, TextInput } from "./ui/components.tsx";
 import {
   ageText,
   goalLine,
@@ -22,6 +23,7 @@ export function TeamBoard({ api }: { api: API }) {
   const [problem, warn] = useState("");
   const [busy, pending] = useState(false);
   const [line, write] = useState<string>();
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -59,6 +61,7 @@ export function TeamBoard({ api }: { api: API }) {
     warn("");
     try {
       setShare(await api<TeamShareView>(req));
+      setSaved(true);
       return true;
     } catch (e) {
       warn(teamError(e instanceof Error ? e.message : String(e)));
@@ -70,20 +73,21 @@ export function TeamBoard({ api }: { api: API }) {
 
   if (!rooms) return <p>{problem || "Loading…"}</p>;
   if (rooms.length === 0)
-    return <p>Join or make a shared room first. Each room has its own team board.</p>;
+    return (
+      <p>Join or make a shared room first. Each room has its own team board.</p>
+    );
 
   const update = share?.preview.update;
   return (
     <div className="team-board">
-      <label>
+      <label className="team-room">
         Room{" "}
-        <select value={room} onChange={(e) => pickRoom(e.target.value)}>
-          {rooms.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </select>
+        <Select
+          label="Room"
+          value={room ?? ""}
+          onChange={pickRoom}
+          options={rooms.map((r) => ({ value: r.id, label: r.name }))}
+        />
       </label>
       {!share ? (
         <p>{problem || "Loading…"}</p>
@@ -94,82 +98,91 @@ export function TeamBoard({ api }: { api: API }) {
             <div className="agent-row">
               <label>
                 Share{" "}
-                <select
+                <Select
+                  label="Share"
                   value={share.level}
+                  options={LEVELS.map((l) => ({
+                    value: l.level,
+                    label: l.label,
+                  }))}
                   disabled={busy}
-                  onChange={(e) =>
-                    run({ op: "team_share", room: share.room, level: e.target.value as Level })
-                  }
-                >
-                  {LEVELS.map((l) => (
-                    <option key={l.level} value={l.level}>
-                      {l.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Summary{" "}
-                <select
-                  value={share.summary_mode}
-                  disabled={busy}
-                  onChange={(e) =>
+                  onChange={(level) =>
                     run({
                       op: "team_share",
                       room: share.room,
-                      summary: e.target.value as SummaryMode,
+                      level: level as Level,
                     })
                   }
-                >
-                  {SUMMARY_MODES.map((m) => (
-                    <option key={m.mode} value={m.mode}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
+                />
+              </label>
+              <label>
+                Summary{" "}
+                <Select
+                  label="Summary"
+                  value={share.summary_mode}
+                  options={SUMMARY_MODES.map((m) => ({
+                    value: m.mode,
+                    label: m.label,
+                  }))}
+                  disabled={busy}
+                  onChange={(summary) =>
+                    run({
+                      op: "team_share",
+                      room: share.room,
+                      summary: summary as SummaryMode,
+                    })
+                  }
+                />
               </label>
             </div>
-            <fieldset disabled={busy}>
-              <legend>Goals to share</legend>
-              {share.available.length === 0 && <small>Add goals to your board first.</small>}
+            <div className="team-goals">
+              <strong>Goals to share</strong>
+              {share.available.length === 0 && (
+                <small>Add goals to your board first.</small>
+              )}
               {share.available.map((g) => (
-                <label key={g.id}>
-                  <input
-                    type="checkbox"
-                    checked={share.goals.includes(g.id)}
-                    onChange={() =>
-                      run({
-                        op: "team_share",
-                        room: share.room,
-                        goals: toggleGoal(share.goals, g.id).join(","),
-                      })
-                    }
-                  />{" "}
-                  <span dir="auto">{g.name}</span>
-                </label>
+                <Checkbox
+                  key={g.id}
+                  label={g.name}
+                  disabled={busy || share.level === "off"}
+                  checked={share.level !== "off" && share.goals.includes(g.id)}
+                  onChange={() =>
+                    run({
+                      op: "team_share",
+                      room: share.room,
+                      goals: toggleGoal(share.goals, g.id).join(","),
+                    })
+                  }
+                />
               ))}
-            </fieldset>
+            </div>
             {share.summary_mode !== "never" && (
               <>
                 <label>
                   Your line for the room
-                  <input
+                  <TextInput
                     dir="auto"
                     maxLength={280}
                     value={line ?? share.summary ?? ""}
                     onChange={(e) => write(e.target.value)}
                   />
                 </label>
-                <button
+                <Button
                   type="button"
                   disabled={busy || line === undefined}
                   onClick={async () => {
-                    if (await run({ op: "team_summary", room: share.room, text: line ?? "" }))
+                    if (
+                      await run({
+                        op: "team_summary",
+                        room: share.room,
+                        text: line ?? "",
+                      })
+                    )
                       write(undefined);
                   }}
                 >
                   Save line
-                </button>
+                </Button>
               </>
             )}
             {share.proposed && (
@@ -179,7 +192,11 @@ export function TeamBoard({ api }: { api: API }) {
                   type="button"
                   disabled={busy}
                   onClick={() =>
-                    run({ op: "team_summary_review", room: share.room, decision: "approve" })
+                    run({
+                      op: "team_summary_review",
+                      room: share.room,
+                      decision: "approve",
+                    })
                   }
                 >
                   Approve
@@ -188,7 +205,11 @@ export function TeamBoard({ api }: { api: API }) {
                   type="button"
                   disabled={busy}
                   onClick={() =>
-                    run({ op: "team_summary_review", room: share.room, decision: "decline" })
+                    run({
+                      op: "team_summary_review",
+                      room: share.room,
+                      decision: "decline",
+                    })
                   }
                 >
                   Decline
@@ -197,7 +218,9 @@ export function TeamBoard({ api }: { api: API }) {
             )}
             {update && (
               <details>
-                <summary>Exactly what the room would get ({share.preview.bytes} bytes)</summary>
+                <summary>
+                  Exactly what the room would get ({share.preview.bytes} bytes)
+                </summary>
                 {update.goals.map((g) => (
                   <div key={g.name}>
                     <strong dir="auto">{g.name}</strong>: {goalLine(g)}
@@ -217,6 +240,7 @@ export function TeamBoard({ api }: { api: API }) {
               </details>
             )}
             {problem && <p role="alert">{problem}</p>}
+            {saved && <small className="hint">Saved</small>}
           </section>
           <section aria-label="Your team">
             {!team || team.people.length === 0 ? (
@@ -224,11 +248,16 @@ export function TeamBoard({ api }: { api: API }) {
             ) : (
               <>
                 <p>
-                  Team: {goalLine({ name: "", ...team.totals })} (fresh updates only)
+                  Team: {goalLine({ name: "", ...team.totals })} (fresh updates
+                  only)
                 </p>
                 <div className="board-metrics">
                   {team.people.map((p) => (
-                    <section key={p.member} aria-label={p.name} className={p.stale ? "stale" : ""}>
+                    <section
+                      key={p.member}
+                      aria-label={p.name}
+                      className={p.stale ? "stale" : ""}
+                    >
                       <h4 dir="auto">{p.name}</h4>
                       <small>{ageText(p)}</small>
                       {p.goals.map((g) => (

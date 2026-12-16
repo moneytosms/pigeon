@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "allow-workspace"
 description = "Typed local Pigeon requests from the bundled workspace only."
-commands.allow = ["workspace"]
+commands.allow = ["workspace", "terminal_external", "terminal_start", "terminal_write", "terminal_resize", "terminal_close"]

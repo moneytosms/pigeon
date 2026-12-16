@@ -1,6 +1,6 @@
 # Agent watch
 
-The watch is a private view of the coding agents running on your machine: which one needs you, which are working, which are waiting for your next message, and how they relate. It lives under **Your agents** in the app and in `pigeon watch` in a terminal. Nothing in it is sent to a room.
+The watch is a private view of the coding agents running on your machine: which one needs you, which are working, which are waiting for your next message, and how they relate. It lives on the **Agents** page in the app (Live graph, List and Timeline views) and in `pigeon watch` in a terminal. Nothing in it is sent to a room.
 
 ## Connect an agent
 
@@ -39,11 +39,12 @@ Sprites: pigeon, owl, crow, parrot, robot, ghost, slime, cat. Colors: coral, amb
 
 ## Views
 
-- **Agents:** needs you first, then working, your turn and finished, with subagents under their parent. Open one for its branch, counts and recent steps.
-- **Graph:** folders on the left, agents in the middle, subagents (and their subagents) to the right. Edges to working agents move.
+- **Live:** graph of agents and subagents, one live line each: folders on the left, agents in the middle, subagents (and their subagents) to the right. Edges to working agents move.
+- **List:** needs you first, then working, your turn and finished, with subagents under their parent. Open one for its branch, counts and recent steps.
 - **Timeline:** the latest steps of every agent, newest first.
+- **Ask:** private questions to one of your own provider's sessions. Nothing goes to a room.
 
-The **Your agents** button shows how many agents need you.
+The **Agents** sidebar item shows how many agents need you.
 
 ## Owner API
 

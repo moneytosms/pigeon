@@ -9,13 +9,17 @@ import {
   Plus,
 } from "lucide-react";
 import { Carrier } from "./carrier.tsx";
+import { Select, Checkbox } from "./ui/components.tsx";
 import { usePigeonMentions } from "./pigeon-mentions.tsx";
 import { useEmoji } from "./emoji.tsx";
 import { bodyOk } from "./message.ts";
 import "./style.css";
 import "./paired.css";
 import "./live.css";
-import { PigeonRoomProfile, type RoomPigeonProfile } from "./pigeon-room-profile.tsx";
+import {
+  PigeonRoomProfile,
+  type RoomPigeonProfile,
+} from "./pigeon-room-profile.tsx";
 import { BackgroundPigeon } from "./pigeon-background.tsx";
 import { PigeonRequest, companion } from "./pigeon-request.tsx";
 import type { Address } from "./hosted.ts";
@@ -218,30 +222,29 @@ function Compose({
     <div className="pair-compose">
       {members && (
         <div className="ask-pigeon">
-          <select
-            aria-label="Ask a pigeon"
+          <Select
+            label="Ask a pigeon"
             value={target}
-            disabled={disabled}
-            onChange={(e) => {
-              pick(e.target.value);
+            options={[
+              { value: "", label: "@ Ask a pigeon" },
+              ...(missing
+                ? [{ value: target, label: "Member left", disabled: true }]
+                : []),
+              ...members.map((m) => ({
+                value: m.id,
+                label:
+                  "@" +
+                  m.name +
+                  (members.some((x) => x.name === m.name && x.id !== m.id)
+                    ? " · " + m.id.slice(0, 8)
+                    : ""),
+              })),
+            ]}
+            onChange={(v) => {
+              pick(v);
               field.current?.focus();
             }}
-          >
-            <option value="">@ Ask a pigeon</option>
-            {missing && (
-              <option disabled value={target}>
-                Member left
-              </option>
-            )}
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>
-                @{m.name}
-                {members.some((x) => x.name === m.name && x.id !== m.id)
-                  ? " · " + m.id.slice(0, 8)
-                  : ""}
-              </option>
-            ))}
-          </select>
+          />
           <small>
             {missing
               ? "Choose another person or clear the request."
@@ -741,7 +744,12 @@ export function Live({
             <BackgroundPigeon state={state} paused={paused} send={send} />
           )}
           {relay && companion && !paused && state.humanOnly === false && (
-            <PigeonRoomProfile key={state.roomId} profile={roomProfile} apply={setRoomProfile} />
+            <PigeonRoomProfile
+              key={state.roomId}
+              profile={roomProfile}
+              modelEffortSupported
+              apply={setRoomProfile}
+            />
           )}
           <Messages
             roomProfile={roomProfile}
@@ -872,14 +880,11 @@ export function Live({
                       </small>
                     )}
                     {!joining && (
-                      <label className="pigeon-switch">
-                        <input
-                          type="checkbox"
-                          checked={humans}
-                          onChange={(e) => setHumans(e.target.checked)}
-                        />
-                        Human-only room
-                      </label>
+                      <Checkbox
+                        label="Human-only room"
+                        checked={humans}
+                        onChange={(e) => setHumans(e.target.checked)}
+                      />
                     )}
                     <p>
                       {humanSetup
@@ -887,14 +892,11 @@ export function Live({
                         : "Chat without AI or select a teammate to ask their pigeon. Only the owner can approve a reply."}
                     </p>
                     {!humanSetup && companion && (
-                      <label className="pigeon-switch">
-                        <input
-                          type="checkbox"
-                          checked={paused}
-                          onChange={(e) => pause(e.target.checked)}
-                        />{" "}
-                        Human chat only on this device
-                      </label>
+                      <Checkbox
+                        label="Human chat only on this device"
+                        checked={paused}
+                        onChange={(e) => pause(e.target.checked)}
+                      />
                     )}
                     <div className="relay-route">
                       <ShieldCheck aria-hidden />

@@ -8,6 +8,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("tail") => &["room", "limit", "channel"],
         Some("read") => &["room", "through"],
         Some("notify_settings") => &["enabled", "preview", "room", "muted"],
+        Some("presence") => &["mode", "status"],
         Some("search") => &["query", "room", "limit"],
         Some("channels") => &["room"],
         Some("channel_create") => &["room", "name", "category"],
@@ -44,7 +45,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("join") => &["link"],
         Some("approve" | "decline" | "remove") => &["room", "member"],
         Some("ask_settings" | "ask_log" | "ask_clear") => &["room"],
-        Some("ask_binding") => &["room", "provider", "project"],
+        Some("ask_binding") => &["room", "provider", "project", "projects"],
+        Some("project_save") => &["name", "previous", "folders", "confirm_rooms"],
+        Some("project_remove") => &["name"],
+        Some("ask_profile_set") => &["room", "prompt", "model", "effort", "summary", "verbosity"],
         Some("ask_trust") => &["room", "member", "enabled"],
         Some("ask_pause") => &["paused", "room"],
         Some("ask_review") => &["request_id", "decision", "text"],
@@ -67,12 +71,20 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("board_remove") => &["goal"],
         Some("board_item") => &["goal", "text"],
         Some("board_check") => &["goal", "item", "state"],
+        Some("board_rename") => &["goal", "item", "text"],
         Some("board_metrics") => &["goal", "metrics"],
         Some("board_guess") => &["goal", "text"],
         Some("ask_stats") => &[],
-        Some("usage") => &["offset", "days", "refresh"],
+        Some("usage") => &["offset", "days", "refresh", "quotas", "range", "provider"],
         // The OTLP receiver and its token stay CLI-only (`usage_otel`).
-        Some("usage_set") => &["enabled", "claude", "codex", "limit_alert"],
+        Some("usage_set") => &[
+            "enabled",
+            "claude",
+            "codex",
+            "antigravity",
+            "opencode",
+            "limit_alert",
+        ],
         Some("agent_board") => &[],
         Some("agent_board_set") => &[
             "enabled",
@@ -96,9 +108,20 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         map.iter().all(|(k, v)| {
             (k == "op" || keys.contains(&k.as_str()))
                 && match k.as_str() {
+                    "projects" | "folders" => v.as_array().is_some_and(|a| {
+                        (k == "projects" || !a.is_empty())
+                            && a.len() <= 8
+                            && a.iter().all(|s| {
+                                s.as_str().is_some_and(|t| {
+                                    !t.is_empty() && t.len() <= 4096 && !t.contains('\0')
+                                })
+                            })
+                    }),
+                    "confirm_rooms" => v.as_u64().is_some_and(|n| n <= 64),
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
-                    "enabled" | "paused" | "claude" | "codex" | "refresh" | "force" | "preview"
-                    | "muted" | "archived" | "unattended" => v.is_boolean(),
+                    "enabled" | "paused" | "claude" | "codex" | "antigravity" | "opencode"
+                    | "refresh" | "quotas" | "force" | "preview" | "muted" | "archived"
+                    | "unattended" => v.is_boolean(),
                     "every" => v.as_u64().is_some_and(|n| (20..=480).contains(&n)),
                     // The autonomy clearance confirms with a boolean; the agent
                     // board confirms with the shown runs per day.
@@ -132,6 +155,9 @@ mod tests {
     use serde_json::json;
     #[test]
     fn no_command_or_configuration_escape() {
+        assert!(allowed(
+            &json!({"op":"ask_profile_set","room":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","prompt":"Be concise","model":"gpt-5-codex","effort":"high"})
+        ));
         for request in [
             json!({"op":"stop"}),
             json!({"op":"daemon"}),
@@ -165,6 +191,7 @@ mod tests {
             json!({"op":"usage_set","limit_alert":10}),
             json!({"op":"usage","offset":999_999}),
             json!({"op":"usage","days":"7"}),
+            json!({"op":"usage","quotas":"yes"}),
             json!({"op":"agent_board_set","every":5}),
             json!({"op":"agent_board_set","enabled":"yes"}),
             json!({"op":"agent_board_set","executable":"/bin/sh"}),
@@ -239,7 +266,12 @@ mod tests {
         assert!(allowed(
             &json!({"op":"board_check","goal":"g","item":"i","state":"done"})
         ));
-        assert!(allowed(&json!({"op":"usage","offset":-18000,"days":7})));
+        assert!(allowed(
+            &json!({"op":"board_rename","goal":"g","item":"i","text":"Ship it"})
+        ));
+        assert!(allowed(
+            &json!({"op":"usage","offset":-18000,"days":7,"quotas":true})
+        ));
         assert!(allowed(
             &json!({"op":"usage_set","enabled":true,"limit_alert":90})
         ));

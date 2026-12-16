@@ -9,7 +9,7 @@ import {
   ArrowDown,
   ArrowUp,
   AtSign,
-  Bird,
+  Check,
   CheckCheck,
   Clock3,
   Reply,
@@ -17,6 +17,8 @@ import {
   X,
 } from "lucide-react";
 import { useEmoji } from "./emoji.tsx";
+import { Carrier } from "./carrier.tsx";
+import { ChatMarkdown } from "./chat-markdown.tsx";
 import { usePigeonMentions } from "./pigeon-mentions.tsx";
 import { bodyOk } from "./message.ts";
 import { receiptText, requestState, visibleRows } from "./request-state.ts";
@@ -38,8 +40,11 @@ export function ChatHistory({
   above,
   tools,
   emptyHint = "Write the first one below.",
+  alone = false,
 }: {
   rows: Message[];
+  // Nobody else is in the room: a sent message is saved, not delivered.
+  alone?: boolean;
   firstUnread?: string | null;
   unread?: number;
   read?: (through: string) => void;
@@ -95,6 +100,17 @@ export function ChatHistory({
     if (!end.current) return;
     pane.current.scrollTop = pane.current.scrollHeight;
   }, [last?.id, last?.delivered]);
+  useEffect(() => {
+    // The composer grows (reply banner, longer draft) and the list shrinks:
+    // stay pinned to the newest message if the owner was already there.
+    const box = pane.current;
+    if (!box) return;
+    const keep = new ResizeObserver(() => {
+      if (end.current) box.scrollTop = box.scrollHeight;
+    });
+    keep.observe(box);
+    return () => keep.disconnect();
+  }, []);
   useEffect(() => {
     const update = () =>
       setVisible(document.visibilityState === "visible" && document.hasFocus());
@@ -196,7 +212,7 @@ export function ChatHistory({
                 {!m.mine &&
                   (!grouped ? (
                     <span className="badge" aria-hidden="true">
-                      {initials(m.name)}
+                      {m.kind === "pigeon" ? <Carrier /> : initials(m.name)}
                     </span>
                   ) : (
                     <span className="gap" />
@@ -204,22 +220,25 @@ export function ChatHistory({
                 <div className="speech">
                   {!grouped && (
                     <div className="attribution">
-                      <strong dir="auto">{m.mine ? "You" : m.name}</strong>
-                      {m.kind === "pigeon" && (
-                        <span className="pigeon-label">
-                          <Bird /> pigeon
-                        </span>
-                      )}
+                      <strong dir="auto">{m.kind === "pigeon" ? (m.mine ? "Your Pigeon" : m.name + "’s Pigeon") : m.mine ? "You" : m.name}</strong>
                     </div>
                   )}
                   {above?.(m)}
                   <div className="bubble">
-                    <span dir="auto">{receiptText(m) ?? m.text}</span>
+                    {receiptText(m) ? (
+                      <span dir="auto">{receiptText(m)}</span>
+                    ) : (
+                      <ChatMarkdown text={m.text} />
+                    )}
                     <small title={time(m.at, true)}>
                       {time(m.at)}
                       {m.mine &&
                         (m.delivered ? (
-                          <CheckCheck aria-label="Delivered" />
+                          alone ? (
+                            <Check aria-label="Sent" />
+                          ) : (
+                            <CheckCheck aria-label="Delivered" />
+                          )
                         ) : (
                           <Clock3 aria-label="Pending" />
                         ))}
@@ -269,14 +288,17 @@ export function WriteMessage({
 }) {
   const [draft, edit] = useState("");
   const [target, ask] = useState<string>();
+  const [targetKind, setTargetKind] = useState<"human" | "pigeon">("human");
   const [busy, sending] = useState(false);
   const [failed, fail] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const candidates = members.filter((m) => !m.mine && !m.guest);
   const chosen = candidates.find((m) => m.id === target);
   const emoji = useEmoji(input, draft, edit);
-  const mention = usePigeonMentions(candidates, draft, (id, text, cursor) => {
+  const mention = usePigeonMentions(candidates, draft, (id, text, cursor, kind) => {
     ask(id);
+    setTargetKind(kind);
+    clearReply?.();
     edit(text);
     requestAnimationFrame(() => {
       input.current?.focus();
@@ -285,7 +307,10 @@ export function WriteMessage({
   });
   const invalid = !bodyOk(draft) || (!!target && !chosen);
   useEffect(() => {
-    if (reply) input.current?.focus();
+    if (reply) {
+      ask(undefined);
+      input.current?.focus();
+    }
   }, [reply?.id]);
   async function submit() {
     if (invalid || busy) return;
@@ -334,9 +359,9 @@ export function WriteMessage({
       )}
       {target && (
         <div className="target">
-          <Bird />
+          {targetKind === "human" ? <AtSign /> : <Carrier />}
           {chosen
-            ? "Ask @" + chosen.name + "’s pigeon"
+            ? targetKind === "human" ? "Mention @" + chosen.name + " and ask their Pigeon" : "Ask @" + chosen.name + "’s Pigeon"
             : "This teammate left. Clear the tag first."}
           <button aria-label="Clear tag" onClick={() => ask(undefined)}>
             <X />

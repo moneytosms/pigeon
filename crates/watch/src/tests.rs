@@ -281,3 +281,21 @@ fn branch_reads_head_without_git() {
     assert!(hook::branch("relative/path").is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn subagent_stop_only_finishes_an_existing_subagent() {
+    let mut w = Watch::default();
+    w.ingest(&claude("SubagentStop", json!({"agent_id":"ghost"})), 1);
+    assert!(w.agents.is_empty());
+
+    w.ingest(
+        &claude(
+            "SubagentStart",
+            json!({"agent_id":"real","agent_type":"Explore"}),
+        ),
+        2,
+    );
+    w.ingest(&claude("SubagentStop", json!({"agent_id":"real"})), 3);
+    assert_eq!(agent(&w.view(4), "claude:s1/real")["state"], "done");
+    assert_eq!(w.agents.len(), 2);
+}

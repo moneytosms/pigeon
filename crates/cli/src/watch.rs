@@ -311,7 +311,9 @@ pub fn main(args: &[String], machine: bool) -> ExitCode {
             if machine {
                 eprintln!("{}", json!({"ok":false,"error":reason}));
             } else {
-                eprintln!("pigeon: {}", super::commands::clean(&reason));
+                let text = super::help::explain(&reason)
+                    .map_or_else(|| super::commands::clean(&reason), str::to_string);
+                eprintln!("pigeon: {text}");
             }
             ExitCode::from(code)
         }

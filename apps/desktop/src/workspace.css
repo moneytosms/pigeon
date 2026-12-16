@@ -53,7 +53,7 @@ body {
   padding: 8px 10px;
   min-height: 36px;
   justify-content: center;
-  font-weight: 550;
+  font-weight: 500;
   line-height: 1.4;
 }
 .workspace button:disabled {
@@ -103,8 +103,18 @@ body {
   font-weight: 500;
 }
 .workspace :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
   outline-offset: 2px;
+}
+.workspace :is(button, input, textarea, select) {
+  transition:
+    color 140ms cubic-bezier(0.2, 0, 0, 1),
+    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    transform 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+.workspace button:not(:disabled):active {
+  transform: scale(0.98);
 }
 .workspace :is(h1, h2, h3, p) {
   margin: 0;
@@ -112,8 +122,8 @@ body {
 .workspace h3 {
   color: var(--subtle);
   font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.055em;
+  text-transform: none;
+  letter-spacing: 0;
   margin: 16px 0 8px;
 }
 .workspace :is(h1, strong) {
@@ -269,7 +279,8 @@ body {
 .workspace .shortcuts button {
   background: var(--sidebar);
 }
-.workspace .mobile-toggle {
+.workspace .mobile-toggle,
+.workspace header.narrow-only {
   display: none;
 }
 .workspace .history-frame {
@@ -357,24 +368,14 @@ body {
   font-size: 13px;
   color: var(--muted);
 }
-.workspace .pigeon-label {
-  font-size: 12px;
-  color: var(--accent);
-  display: flex;
-  gap: 3px;
-  align-items: center;
-}
-.workspace .pigeon-label svg {
-  width: 14px;
-  height: 14px;
-}
 .workspace .bubble {
   padding: 9px 12px;
   font-size: 15px;
   line-height: 1.5;
   border-radius: 3px 13px 13px;
   background: var(--raised);
-  max-width: 100%;
+  /* Long messages stay a readable measure instead of spanning the pane. */
+  max-width: min(100%, 68ch);
 }
 .workspace .bubble > span {
   white-space: pre-wrap;
@@ -409,7 +410,11 @@ body {
   position: relative;
 }
 .workspace .compose:focus-within {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+/* One ring for the composer: its frame, not the textarea too. */
+.workspace .compose textarea:focus-visible {
+  outline: none;
 }
 .workspace .compose textarea {
   resize: none;
@@ -550,9 +555,6 @@ body {
   align-items: center;
   gap: 8px;
 }
-.workspace input[type="checkbox"] {
-  width: auto;
-}
 .workspace .browse {
   display: flex;
   gap: 10px;
@@ -576,15 +578,6 @@ body {
   padding: 12px;
   border-radius: 8px;
 }
-.workspace .help section {
-  margin-bottom: 14px;
-}
-.workspace .help h3 {
-  margin-bottom: 2px;
-}
-.workspace .help p {
-  margin-block: 0;
-}
 .workspace .keys {
   display: grid;
   gap: 6px;
@@ -607,7 +600,11 @@ body {
   text-align: right;
 }
 .workspace kbd {
-  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font:
+    12px/1.4 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
   color: var(--text);
   background: var(--raised);
   border: 1px solid var(--border);
@@ -636,7 +633,8 @@ body {
   .workspace > .nav {
     display: none;
   }
-  .workspace .mobile-toggle {
+  .workspace .mobile-toggle,
+  .workspace header.narrow-only {
     display: flex;
   }
   .workspace header {
@@ -787,240 +785,136 @@ body {
   color: var(--text);
   border-radius: 2px;
 }
-.workspace dialog[aria-label="Roadmap board"] {
-  width: min(760px, calc(100% - 24px));
+
+.workspace :is(button, input, select, textarea) {
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
 }
-.board {
-  display: grid;
-  gap: 14px;
+.workspace button {
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--sidebar);
+  cursor: pointer;
 }
-.board .row {
-  gap: 8px;
+.workspace button:hover:not(:disabled) {
+  background: var(--raised);
 }
-.board-tabs {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.board-tabs [aria-selected="true"] {
+.workspace button:active:not(:disabled) {
   background: var(--selected);
 }
-.board-bar {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--raised);
-  overflow: hidden;
-  margin-top: 6px;
+.workspace button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
-.board-bar span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
+.workspace
+  :is(
+    button,
+    a,
+    input,
+    select,
+    textarea,
+    [role="button"],
+    [role="tab"]
+  ):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 2px;
 }
-.board-lane-row.overall {
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
-}
-.board-error {
-  color: var(--warning);
-  margin: 4px 0 0;
-}
-.board .hint,
-.board small {
-  color: var(--muted);
-}
-.board-kanban {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 10px;
-}
-.board-kanban section,
-.board-lanes section {
-  background: var(--raised);
+.workspace :is(input, select, textarea) {
+  padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px;
-  min-width: 0;
 }
-.board-kanban h3,
-.board-lanes h3 {
-  margin: 0 0 8px;
+.workspace :is(input, select, textarea):focus-visible {
+  border-color: var(--accent);
 }
-.board-card {
-  display: grid;
-  gap: 2px;
-  padding: 8px;
-  border-radius: 8px;
-  background: var(--sidebar);
-  margin-bottom: 6px;
-  overflow-wrap: anywhere;
-}
-.board-lanes {
-  display: grid;
-  gap: 10px;
-}
-.board-lanes ul,
-.board-activity {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 4px;
-}
-.board-lanes li,
-.board-activity li {
+.workspace label.tick {
   display: flex;
   align-items: center;
   gap: 8px;
-  overflow-wrap: anywhere;
 }
-.board-lanes li > :nth-child(2) {
-  flex: 1;
-}
-.board-lanes li svg,
-.board-activity li svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-.board-add {
-  display: grid;
-  gap: 8px;
-}
-.board-add label {
-  display: grid;
-  gap: 4px;
-}
-.usage-alerts {
-  margin: 0;
-  padding: 8px 12px 8px 28px;
-  border-radius: 6px;
+.workspace .nav button:hover {
   background: var(--raised);
-  color: var(--warning);
 }
-.usage-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 10px;
+.workspace .nav button[aria-current="page"] {
+  background: var(--selected);
+  color: var(--text);
 }
-.usage-tiles section {
-  display: grid;
-  gap: 2px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+@media (prefers-reduced-motion: reduce) {
+  .workspace :is(button, input, select, textarea) {
+    transition: none;
+  }
 }
-.usage-tiles h3,
-.usage h3 {
-  margin: 0 0 4px;
-  font-size: 0.9em;
-  color: var(--muted);
-}
-.usage-tiles strong {
-  font-size: 1.4em;
-}
-.usage-chart {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 80px;
-}
-.usage-chart div {
-  flex: 1;
-  height: 100%;
-  display: flex;
-  align-items: flex-end;
-}
-.usage-chart span {
-  display: block;
-  width: 100%;
-  min-height: 1px;
-  border-radius: 2px 2px 0 0;
-  background: var(--accent);
-}
-.usage details label {
-  display: block;
-  margin: 6px 0;
-}
-.board-metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 10px;
-}
-.board-metrics section {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.board-metrics section > div {
-  display: grid;
-  gap: 2px;
-}
-.board-metrics h3 {
-  margin: 0;
-}
-.board-metrics ul {
-  margin: 0;
-  padding-left: 18px;
-}
-.board-metrics details label {
-  display: block;
-  margin: 4px 0;
-}
-.board-weeks {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 40px;
-}
-.board-weeks div {
-  flex: 1;
-  height: 100%;
-  display: flex;
-  align-items: flex-end;
-}
-.board-weeks span {
-  display: block;
-  width: 100%;
-  min-height: 1px;
-  border-radius: 2px 2px 0 0;
-  background: var(--accent);
-}
-.agent-board {
-  display: grid;
-  gap: 14px;
-}
-.agent-settings {
-  display: grid;
-  gap: 8px;
-  max-width: 640px;
-}
-.agent-settings textarea {
-  display: block;
-  width: 100%;
-  min-height: 56px;
-  margin-top: 4px;
-}
-.agent-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
+/* A dialog taking focus itself is not a control: no ring around the card. */
+.workspace dialog:focus-visible {
+  outline: none;
 }
 
-.team-board {
-  display: grid;
+.workspace .workspace-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-top: 1px solid var(--border);
+  background: var(--sidebar);
+  padding: 2px 8px;
+  position: relative;
+}
+.workspace .workspace-bar button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.workspace .workspace-bar svg {
+  width: 15px;
+  height: 15px;
+}
+.workspace .workspace-bar .bar-usage {
+  margin-left: auto;
   gap: 12px;
 }
-.team-board fieldset {
-  display: grid;
-  gap: 4px;
-  border: 1px solid var(--line, #ddd);
-  border-radius: 6px;
-  padding: 8px;
+.workspace .workspace-bar b,
+.workspace .workspace-bar button:hover,
+.workspace .workspace-bar button[aria-pressed="true"] {
+  color: var(--text);
 }
-.team-board .stale {
-  opacity: 0.6;
+@media (max-width: 760px) {
+  .workspace .workspace-bar .sidebar-switch { display: none; }
+}
+.workspace .workspace-bar { container-type: inline-size; }
+.workspace .workspace-bar .bar-provider { display:inline-flex;align-items:center;gap:5px; }
+.workspace .workspace-bar b { font-weight:500; }
+.workspace .workspace-bar button[aria-haspopup="menu"] { padding-inline:2px; min-width:18px; }
+.workspace .workspace-bar button[aria-haspopup="menu"] svg { width:12px; }
+@container (max-width: 850px) {
+  .workspace .workspace-bar .bar-word { display:none; }
+  .workspace .workspace-bar button { padding-inline:5px; gap:4px; }
+  .workspace .workspace-bar .bar-usage {gap:8px}
+}
+.workspace .workspace-bar .bar-provider:hover::after {
+  content: attr(aria-label);
+  position: absolute;
+  right: 8px;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  text-align: left;
+  line-height: 1.7;
+  white-space: pre-line;
+  pointer-events: none;
+  box-shadow: 0 4px 14px #0002;
+}
+@container (max-width: 440px) {
+  .workspace .workspace-bar:has([data-quota="true"]) [data-quota="false"] { display:none }
+  .workspace .workspace-bar button {padding-inline:3px;}
 }

@@ -117,6 +117,7 @@ jobs:
           node apps/desktop/tests/workspace-e2e.mjs
           node apps/desktop/tests/web.mjs
           PIGEON_UI_PROOF="$RUNNER_TEMP/pigeon-ui-proof" node apps/desktop/tests/owner-boundaries.mjs
+          node apps/desktop/tests/dropdowns.mjs
           node apps/desktop/tests/brand-smoke.mjs
           # Retain paired and snapshot security checks while those explicit modes exist.
           CHROMIUM="$CHROMIUM" node apps/desktop/tests/paired.mjs

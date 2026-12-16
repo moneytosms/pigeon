@@ -19,6 +19,7 @@ mod fake;
 mod git;
 mod guard;
 mod opencode;
+pub(crate) mod quotas;
 pub use guard::NEEDS_OWNER;
 #[derive(Debug, Serialize, Clone)]
 pub struct Readiness {
@@ -38,6 +39,55 @@ pub struct Session {
     pub at: u64,
 }
 
+#[derive(Clone, Debug, Default, serde::Deserialize, Serialize)]
+#[serde(default)]
+pub(crate) struct RoomProfile {
+    prompt: String,
+    model: String,
+    effort: String,
+    summary: String,
+    verbosity: String,
+}
+
+impl RoomProfile {
+    pub(crate) fn parse(raw: &Value, provider: &str) -> Result<Self, String> {
+        let profile: Self = serde_json::from_value(raw.clone()).map_err(|_| "invalid_profile")?;
+        let model = &profile.model;
+        if profile.prompt.len() > 4000
+            || profile.prompt.contains('\0')
+            || model.len() > 96
+            || model.contains("..")
+            || (!model.is_empty() && !model.as_bytes()[0].is_ascii_alphanumeric())
+            || !model
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            || !["", "none", "minimal", "low", "medium", "high", "xhigh"]
+                .contains(&profile.effort.as_str())
+            || !["", "auto", "concise", "detailed", "none"].contains(&profile.summary.as_str())
+            || !["", "low", "medium", "high"].contains(&profile.verbosity.as_str())
+            || (provider != "codex" && profile.options().iter().any(|(_, v)| !v.is_empty()))
+        {
+            return Err("invalid_profile".into());
+        }
+        Ok(profile)
+    }
+    fn options(&self) -> [(&'static str, &str); 4] {
+        [
+            ("model", &self.model),
+            ("model_reasoning_effort", &self.effort),
+            ("model_reasoning_summary", &self.summary),
+            ("model_verbosity", &self.verbosity),
+        ]
+    }
+}
+
+#[derive(Default)]
+pub struct RoomContext<'a> {
+    sources: &'a [crate::asks::projects::Source],
+    profile: RoomProfile,
+    memory: Option<&'a Value>,
+}
+
 pub trait Provider: Send + Sync {
     // Approval-only routes must never launch a CLI from the inbox poller.
     fn supports_automatic(&self) -> bool {
@@ -46,12 +96,34 @@ pub trait Provider: Send + Sync {
 
     fn detect(&self) -> Readiness;
     fn sessions(&self, project: &Path) -> Result<Vec<Session>, String>;
+    /// `board` marks an agent board run: its question is a bounded board
+    /// summary, so the project-evidence step is skipped for it only.
+    #[cfg(test)]
     fn ask(
         &self,
         project: &Path,
         question: &str,
         session_id: Option<&str>,
         cancelled: &AtomicBool,
+        board: bool,
+    ) -> Result<String, String> {
+        self.ask_with_context(
+            project,
+            question,
+            session_id,
+            cancelled,
+            board,
+            &RoomContext::default(),
+        )
+    }
+    fn ask_with_context(
+        &self,
+        project: &Path,
+        question: &str,
+        session_id: Option<&str>,
+        cancelled: &AtomicBool,
+        board: bool,
+        context: &RoomContext,
     ) -> Result<String, String>;
 }
 
@@ -130,13 +202,14 @@ pub(crate) fn automatic_provider_ready(id: &str, cleared: &Cleared) -> bool {
 }
 
 pub fn request(req: &Value) -> Result<Value, String> {
-    request_if_authorized(req, || true)
+    request_if_authorized(req, &[], || true)
 }
 
 /// For a queued teammate ask, check owner authorization only after the job
 /// can be cancelled. Keep this gate private to trusted local daemon code.
 pub(crate) fn request_if_authorized(
     req: &Value,
+    sources: &[crate::asks::projects::Source],
     authorized: impl FnOnce() -> bool,
 ) -> Result<Value, String> {
     let op = req["op"].as_str().ok_or("invalid")?;
@@ -200,15 +273,25 @@ pub(crate) fn request_if_authorized(
                 .filter(|s| !s.trim().is_empty() && s.len() <= 256)
                 .ok_or("invalid_session")?,
         ),
-        "ask" if req.get("session_id").is_none() => None,
+        "ask" | "board" if req.get("session_id").is_none() => None,
         _ => return Err("invalid".into()),
     };
     let question = req["question"]
         .as_str()
         .filter(|q| !q.trim().is_empty() && q.len() <= 8192 && !q.contains('\0'))
         .ok_or("invalid_question")?;
+    let board = op == "board";
+    let context = RoomContext {
+        sources,
+        profile: req
+            .get("profile")
+            .map(|v| RoomProfile::parse(v, provider))
+            .transpose()?
+            .unwrap_or_default(),
+        memory: req.get("memory"),
+    };
     let answer = run_job(id, authorized, |flag| {
-        adapter.ask(&project, question, session, flag)
+        adapter.ask_with_context(&project, question, session, flag, board, &context)
     })?;
     if answer.len() > 65536 || answer.trim().is_empty() || answer.contains('\0') {
         return Err("invalid_answer".into());
@@ -295,12 +378,14 @@ mod automatic_capability_tests {
             unreachable!()
         }
 
-        fn ask(
+        fn ask_with_context(
             &self,
             _: &Path,
             _: &str,
             _: Option<&str>,
             _: &AtomicBool,
+            _: bool,
+            _: &RoomContext,
         ) -> Result<String, String> {
             unreachable!()
         }
@@ -335,12 +420,14 @@ mod automatic_capability_tests {
         fn sessions(&self, _: &Path) -> Result<Vec<Session>, String> {
             unreachable!()
         }
-        fn ask(
+        fn ask_with_context(
             &self,
             _: &Path,
             _: &str,
             _: Option<&str>,
             _: &AtomicBool,
+            _: bool,
+            _: &RoomContext,
         ) -> Result<String, String> {
             unreachable!()
         }

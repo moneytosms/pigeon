@@ -1,4 +1,11 @@
+import {usePreferences} from "./workspace-preferences.tsx";
+import "./workspace.css";
+import { WorkspaceBar } from "./workspace-bar.tsx";
+import { TerminalPanel } from "./terminal.tsx";
+import "./rooms.css";
+import { Select } from "./ui/components.tsx";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useRef,
@@ -15,7 +22,8 @@ import {
   CirclePlus,
   Copy,
   EllipsisVertical,
-  Hash,
+  NotebookPen,
+  ChevronDown,
   Gauge,
   LayoutDashboard,
   Link,
@@ -30,10 +38,12 @@ import {
 import { defaultRoomName, inviteIn, looksLikeInvite } from "./invite-text.ts";
 import { Carrier } from "./carrier.tsx";
 import { ChatHistory, WriteMessage } from "./room-view.tsx";
-import { Agents, MyPigeon, RequestReview } from "./agent-view.tsx";
+import { AgentsPage } from "./agents-page.tsx";
+import { MyPigeon, RequestReview } from "./request-view.tsx";
 import { badge, title } from "./unread.ts";
 import {
   latestMention,
+  presenceNotifications,
   mentionAlert,
   mentionRooms,
   requestAlerts,
@@ -42,7 +52,7 @@ import {
 } from "./notify.ts";
 import { SearchPanel } from "./search-panel.tsx";
 import { isFindShortcut } from "./search.ts";
-import { errorCode } from "./capabilities.ts";
+import { errorCode, plainError } from "./capabilities.ts";
 import { useCapabilities } from "./use-capabilities.ts";
 import { currentChannel, type ChannelList as Channels } from "./channels.ts";
 import { ChannelHeader, ChannelList } from "./channel-list.tsx";
@@ -56,38 +66,37 @@ import { END_PRESETS, endLine, endPreset, type EndPreset } from "./lifetime.ts";
 import type { ReplyChip } from "./reply.ts";
 import { Help } from "./help.tsx";
 import { focusComposer, stepRoom, useShortcuts } from "./shortcuts.ts";
-import { RoadmapBoard } from "./board-view.tsx";
+import { Board } from "./board-view.tsx";
 import { Usage } from "./usage-view.tsx";
-import { AgentWatch, useWatchCount } from "./watch-view.tsx";
+import { Page } from "./page.tsx";
+import { Button, EmptyState } from "./ui/components.tsx";
+import { Settings } from "./settings-view.tsx";
+import { useWatchCounts } from "./watch-view.tsx";
 import {
   initials,
   type API,
   type Inbox,
   type Message,
   type Room,
+  type Presence,
 } from "./view-api.ts";
-import "./workspace.css";
-import "./rooms.css";
 
 const SILENT: NotifySettings = { enabled: false, preview: false, muted: [] };
 
+type PageName =
+  "room" | "agents" | "board" | "requests" | "usage" | "settings" | "help";
 type Panel =
   | "New room"
   | "Join a room"
-  | "Your profile"
   | "Share invite"
   | "Room members"
   | "Your pigeon"
   | "Rooms"
-  | "Requests"
   | "Search"
   | "Room settings"
   | "Channels"
   | "Pinned messages"
-  | "Channel topic"
-  | "Help"
-  | "Roadmap board"
-  | "Usage";
+  | "Channel topic";
 type WorkspaceState = {
   name: string;
   release?: string;
@@ -111,6 +120,11 @@ function Sheet({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
+    // showModal focuses the first button (Close); a sheet with a field
+    // should start in that field so typing goes somewhere.
+    ref.current
+      ?.querySelector<HTMLElement>("input:not([type=hidden]), textarea")
+      ?.focus();
     return () => ref.current?.close();
   }, []);
   return (
@@ -140,13 +154,15 @@ function systemPermission(): NotificationPermission | "unsupported" {
 }
 
 const sheets = {
-  requests: "Requests",
   "new-room": "New room",
   "join-room": "Join a room",
-  help: "Help",
 } as const satisfies Record<string, Panel>;
 
-function note({ state, compat, direct }: Pick<Room, "state" | "compat" | "direct">) {
+function note({
+  state,
+  compat,
+  direct,
+}: Pick<Room, "state" | "compat" | "direct">) {
   if (compat === "host_outdated")
     return "The host’s Pigeon is out of date. Messages will sync once they update.";
   if (compat === "update_required")
@@ -175,17 +191,49 @@ export function Workspace({ api }: { api: API }) {
   const [data, set] = useState<WorkspaceState>();
   const [offline, connectionLost] = useState(false);
   const [roomId, select] = useState("");
+  const [collapsed, collapse] = useState(false);
   const [panel, open] = useState<Panel>();
   const [input, type] = useState("");
   const [invite, reveal] = useState<Invite>();
   const [copied, mark] = useState(false);
   const [busy, pending] = useState(false);
   const [error, warn] = useState("");
-  const [agents, solo] = useState(false);
-  const watching = useWatchCount(api);
+  const [sidebar, setSidebar] = useState(() => localStorage.getItem("sidebar-hidden") !== "1");
+  const [terminal, setTerminal] = useState<"closed" | "visible" | "hidden">("closed");
+  const preferences = usePreferences();
+  const [launchError, setLaunchError] = useState("");
+  async function toggleTerminal(app = preferences.prefs.terminal) {
+    if (import.meta.env.MODE === "browser" || !native) return;
+    setLaunchError("");
+    if (app !== "embedded") {
+      try {
+        const {invoke} = await import("@tauri-apps/api/core");
+        await invoke("terminal_external", {app});
+      } catch {
+        setLaunchError("Couldn’t open the terminal. Choose another app in Settings › Workspace.");
+      }
+      return;
+    }
+    setTerminal(state => state === "visible" ? "hidden" : "visible");
+  }
+  const native = import.meta.env.MODE !== "browser" && "__TAURI_INTERNALS__" in window;
+  function toggleSidebar() {
+    if (window.matchMedia("(max-width: 760px)").matches) return show("Rooms");
+    localStorage.setItem("sidebar-hidden", sidebar ? "1" : "0");
+    setSidebar(!sidebar);
+  }
+  const [page, setPage] = useState<PageName>("room");
+  const [settingsSection, setSettingsSection] = useState<
+    "Profile" | "Providers"
+  >("Profile");
+  const counts = useWatchCounts(api);
+  const watching = counts?.needs ?? 0;
   const [revision, tick] = useState(0);
   const refresh = () => tick((x) => x + 1);
   const [notify, setNotify] = useState<NotifySettings>();
+  const [presence, setPresence] = useState<Presence>();
+  const lastPresence = useRef<Presence | undefined>(undefined);
+  const presenceRevision = useRef(0);
   const [toasts, setToasts] = useState<Alert[]>([]);
   const [permission, setPermission] = useState(systemPermission);
   // What the person is looking at, read by the polling loop without restarting it.
@@ -224,10 +272,14 @@ export function Workspace({ api }: { api: API }) {
         const readable = active.state === "open" || active.state === "offline";
         const filtered = caps.channels && active.id !== "local" && readable;
         const tail = { op: "tail", room: active.id, limit: 100 };
-        const [rows, inbox, settings, list] = await Promise.all([
+        const presenceVersion = presenceRevision.current;
+        const [rows, inbox, settings, list, fetchedPresence] = await Promise.all([
           current && readable
             ? filtered
-              ? api<Message[]>({ ...tail, channel: channelId || active.id }).catch(() => {
+              ? api<Message[]>({
+                  ...tail,
+                  channel: channelId || active.id,
+                }).catch(() => {
                   // A channel this daemon no longer knows: show #general next time.
                   pickChannel("");
                   return api<Message[]>(tail);
@@ -238,10 +290,14 @@ export function Workspace({ api }: { api: API }) {
           // An older daemon may not know this op; stay quiet rather than offline.
           api<NotifySettings>({ op: "notify_settings" }).catch(() => SILENT),
           filtered
-            ? api<Channels>({ op: "channels", room: active.id }).catch(() => undefined)
+            ? api<Channels>({ op: "channels", room: active.id }).catch(
+                () => undefined,
+              )
             : undefined,
+          current ? api<Presence>({ op: "presence" }).catch(() => lastPresence.current) : undefined,
         ]);
         if (!live) return;
+        const availability = presenceVersion === presenceRevision.current ? fetchedPresence : lastPresence.current;
         set({
           name: current,
           release: releaseTag(status.release?.latest),
@@ -252,7 +308,9 @@ export function Workspace({ api }: { api: API }) {
           channels: list,
         });
         setNotify(settings);
-        void announce(rooms, inbox, settings, active.id, rows);
+        lastPresence.current = availability;
+        setPresence(availability);
+        void announce(rooms, inbox, presenceNotifications(settings, availability?.mode), active.id, rows);
         connectionLost(false);
       } catch {
         if (live) connectionLost(true);
@@ -273,7 +331,8 @@ export function Workspace({ api }: { api: API }) {
     active: string,
     rows: Message[],
   ) {
-    const looking = document.visibilityState === "visible" && document.hasFocus();
+    const looking =
+      document.visibilityState === "visible" && document.hasFocus();
     const at = {
       room: view.current.agents ? "" : active,
       visible: looking,
@@ -300,11 +359,12 @@ export function Workspace({ api }: { api: API }) {
     for (const alert of alerts) deliver(alert);
   }
   function deliver(alert: Alert) {
+    if (lastPresence.current && lastPresence.current.mode !== "available") return;
     if (shown.current.has(alert.key)) return;
     shown.current.add(alert.key);
     const open = () => {
       window.focus();
-      if (alert.request) show("Requests");
+      if (alert.request) pageTo("requests");
       else go(alert.room);
     };
     if (systemPermission() === "granted") {
@@ -335,6 +395,15 @@ export function Workspace({ api }: { api: API }) {
       );
     }, "Couldn’t save notification settings. Try again.");
   }
+  function changePresence(change: Partial<Presence>) {
+    void run(async () => {
+      const saved = await api<Presence>({ op: "presence", ...change });
+      presenceRevision.current++;
+      lastPresence.current = saved;
+      setPresence(saved);
+      refresh();
+    }, "Couldn’t save your status. Try again.");
+  }
   async function allowSystem() {
     if (typeof Notification === "undefined") return;
     try {
@@ -352,38 +421,40 @@ export function Workspace({ api }: { api: API }) {
     window.addEventListener("keydown", find);
     return () => window.removeEventListener("keydown", find);
   });
-  function show(next?: Panel) {
+  function show(next?: Panel | "Requests" | "Help") {
     warn("");
-    type(
-      next === "Your profile"
-        ? (data?.name ?? "")
-        : next === "New room"
-          ? defaultRoomName(data?.name ?? "")
-          : "",
-    );
+    type(next === "New room" ? defaultRoomName(data?.name ?? "") : "");
     mark(false);
     reveal(undefined);
     setEnds("none");
-    open(next);
+    if (next === "Requests") pageTo("requests");
+    else if (next === "Help") pageTo("help");
+    else open(next);
+  }
+  function pageTo(next: PageName) {
+    open(undefined);
+    setPage(next);
+    if (next === "settings") type(data?.name ?? "");
   }
   function go(id: string) {
+    collapse(false);
     select(id);
     pickChannel("");
     setReply(undefined);
-    solo(false);
+    setPage("room");
     show();
   }
   function goChannel(id: string) {
     pickChannel(id);
     setReply(undefined);
-    solo(false);
+    setPage("room");
     show();
   }
   const room = data?.rooms.find((r) => r.id === data.room);
   view.current = {
     room: data?.room ?? "",
-    agents,
-    requests: panel === "Requests",
+    agents: page === "agents",
+    requests: page === "requests",
   };
   useEffect(() => {
     document.title = title(data?.rooms ?? []);
@@ -404,8 +475,13 @@ export function Workspace({ api }: { api: API }) {
       const ids = data.rooms.map((r) => r.id);
       go(stepRoom(ids, room.id, action === "next-room" ? 1 : -1));
     } else if (action === "focus-composer") focusComposer();
+    else if (action === "requests") pageTo("requests");
+    else if (action === "help") pageTo("help");
+    else if (action === "settings") pageTo("settings");
+    else if (action === "sidebar") toggleSidebar();
+    else if (action === "terminal") toggleTerminal();
     else show(sheets[action]);
-  });
+  }, native);
   async function run(
     action: () => Promise<void>,
     reason: string | ((code: string) => string),
@@ -450,7 +526,7 @@ export function Workspace({ api }: { api: API }) {
       select(res.id);
       pickChannel("");
       setReply(undefined);
-      solo(false);
+      setPage("room");
       show("Share invite");
       reveal(inviteFrom(res.id, res));
       // Copy straight away so sharing is one paste; the sheet says if it failed.
@@ -556,7 +632,8 @@ export function Workspace({ api }: { api: API }) {
   );
   const here = asks.filter((q) => q.room === room.id);
   const readable = room.state === "open" || room.state === "offline";
-  const channels = !agents && !local && readable ? data.channels : undefined;
+  const channels =
+    page === "room" && !local && readable ? data.channels : undefined;
   const ending = endLine(room.ends, Date.now() / 1000);
   const extras = messageExtras({
     rows: data.rows,
@@ -590,29 +667,42 @@ export function Workspace({ api }: { api: API }) {
         pigeon
       </div>
       <button
-        onClick={() => {
-          show();
-          solo(true);
-        }}
-        aria-current={agents}
+        onClick={() => pageTo("agents")}
+        aria-current={page === "agents" ? "page" : undefined}
       >
         <Bird />
-        Your agents
+        Agents
         {watching > 0 && <b title="Agents that need you">{watching}</b>}
       </button>
-      <button onClick={() => show("Requests")}>
+      <button
+        onClick={() => pageTo("requests")}
+        aria-current={page === "requests" ? "page" : undefined}
+      >
         <LockKeyhole />
         Requests{asks.length > 0 && <b>{asks.length}</b>}
       </button>
-      <button onClick={() => show("Roadmap board")}>
+      <button
+        onClick={() => pageTo("board")}
+        aria-current={page === "board" ? "page" : undefined}
+      >
         <LayoutDashboard />
-        Roadmap board
+        Board
       </button>
-      <button onClick={() => show("Usage")}>
+      <button
+        onClick={() => pageTo("usage")}
+        aria-current={page === "usage" ? "page" : undefined}
+      >
         <Gauge />
         Usage
       </button>
-      <div className="row spread">
+      <button
+        onClick={() => go("local")}
+        aria-current={page === "room" && local ? "page" : undefined}
+        title="Private notes on this device"
+      >
+        <NotebookPen /> Local
+      </button>
+      <div className="row spread rooms-heading">
         <h3>Rooms</h3>
         <button
           aria-label="Create a room"
@@ -623,60 +713,84 @@ export function Workspace({ api }: { api: API }) {
         </button>
       </div>
       <nav aria-label="Your rooms">
-        {data.rooms.map((r) => {
-          const count = badge(r);
-          return (
-            <button
-              key={r.id}
-              onClick={() => go(r.id)}
-              aria-current={!agents && room.id === r.id}
-              className={count ? "unread" : undefined}
-            >
-              <Hash />
-              <span dir="auto">{r.name}</span>
-              {r.pending.length > 0 && (
-                <b title="Waiting to join">{r.pending.length}</b>
-              )}
-              {count && (
-                <b
-                  className={count.mention ? "count mention" : "count"}
-                  aria-label={count.label}
-                  title={count.label}
+        {data.rooms
+          .filter((r) => r.id !== "local")
+          .map((r) => {
+            const count = badge(r);
+            const active = room.id === r.id && page === "room";
+            const expanded = active && !!channels && !collapsed;
+            return (
+              <div key={r.id} className="room-branch">
+                <button
+                  onClick={() =>
+                    active && channels ? collapse(!collapsed) : go(r.id)
+                  }
+                  aria-expanded={caps.channels ? expanded : undefined}
+                  aria-current={active && !expanded ? "page" : undefined}
+                  className={count ? "unread" : undefined}
                 >
-                  {count.text}
-                </b>
-              )}
-            </button>
-          );
-        })}
+                  <Users />
+                  <span dir="auto">{r.name}</span>
+                  {r.pending.length > 0 && (
+                    <b title="Waiting to join">{r.pending.length}</b>
+                  )}
+                  {count && (
+                    <b
+                      className={count.mention ? "count mention" : "count"}
+                      aria-label={count.label}
+                      title={count.label}
+                    >
+                      {count.text}
+                    </b>
+                  )}
+                  {caps.channels &&
+                    (expanded ? (
+                      <ChevronDown className="room-caret" />
+                    ) : (
+                      <ChevronRight className="room-caret" />
+                    ))}
+                </button>
+                {expanded && channels && (
+                  <div className="room-children">
+                    <ChannelList
+                      list={channels}
+                      current={channel}
+                      owner={room.owner}
+                      pick={goChannel}
+                      manage={(add) => {
+                        show("Channels");
+                        setManageAdd(add);
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
       </nav>
-      {channels && (
-        <ChannelList
-          list={channels}
-          current={channel}
-          owner={room.owner}
-          pick={goChannel}
-          manage={(add) => {
-            show("Channels");
-            setManageAdd(add);
-          }}
-        />
-      )}
       <button onClick={() => show("Join a room")}>
         <Link />
         Join a room
       </button>
       {data.release && (
         <p className="update-hint" role="status">
-          Pigeon {data.release} is available. Run <code>pigeon update</code>{" "}
-          in a terminal.
+          Pigeon {data.release} is available. Run <code>pigeon update</code> in
+          a terminal.
         </p>
       )}
-      <button className="help-link" onClick={() => show("Help")}>
+      <button
+        className="help-link"
+        onClick={() => pageTo("help")}
+        aria-current={page === "help" ? "page" : undefined}
+      >
         <CircleHelp />
         Help
       </button>
-      <button className="identity" onClick={() => show("Your profile")}>
+      <button
+        className="identity"
+        onClick={() => pageTo("settings")}
+        aria-current={page === "settings" ? "page" : undefined}
+      >
         <span className="badge">{initials(data.name)}</span>
         <strong>{data.name}</strong>
         <Settings2 />
@@ -687,17 +801,20 @@ export function Workspace({ api }: { api: API }) {
     <>
       <h3>Members · {room.members.length}</h3>
       {room.members.map((m) => (
+        <Fragment key={m.id}>
         <div className="person" key={m.id}>
           <span className="badge">{initials(m.name)}</span>
           <div>
             <strong dir="auto">{m.name}</strong>
             <small>
-              {m.mine
-                ? "You"
-                : [
+              {[
+                    m.mine && "You",
                     m.guest && "Browser guest",
-                    m.online === false ? "Offline" : "Online",
+                    m.online === false ? "Offline" : m.online === true ? "Online" : false,
                     m.outdated && "Pigeon out of date",
+                    m.presence?.mode === "dnd" && "Do not disturb",
+                    m.presence?.mode === "auto" && "Auto",
+                    m.presence?.status,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -715,6 +832,16 @@ export function Workspace({ api }: { api: API }) {
             </button>
           )}
         </div>
+        {!m.guest && (
+          <div className="person">
+            <span className="badge" aria-hidden="true"><Carrier /></span>
+            <div>
+              <strong dir="auto">{m.name}’s Pigeon</strong>
+              <small>{m.online === false ? "Offline" : m.presence ? (m.presence.working ? "Working" : "Ready") : "Status unavailable"}</small>
+            </div>
+          </div>
+        )}
+        </Fragment>
       ))}
     </>
   );
@@ -741,9 +868,10 @@ export function Workspace({ api }: { api: API }) {
   );
   return (
     <div className="workspace">
-      <aside className="nav">{nav}</aside>
+      {sidebar && <aside className="nav">{nav}</aside>}
       <main>
-        <header>
+        {/* Pages have their own header; this bar only keeps the menu on narrow windows. */}
+        <header className={page === "room" ? undefined : "narrow-only"}>
           <button
             className="mobile-toggle"
             aria-label="Show rooms"
@@ -751,14 +879,9 @@ export function Workspace({ api }: { api: API }) {
           >
             <Menu />
           </button>
-          {agents ? (
+          {page === "room" ? (
             <>
-              <Bird />
-              <h1>Your agents</h1>
-            </>
-          ) : (
-            <>
-              <Hash />
+              {local ? <NotebookPen /> : <Users />}
               <h1 dir="auto">{room.name}</h1>
               {ending && <small className="ends">{ending}</small>}
               {!local && room.state === "open" && (
@@ -819,7 +942,7 @@ export function Workspace({ api }: { api: API }) {
                 </button>
               )}
             </>
-          )}
+          ) : null}
           <button
             className="search-open"
             title="Search messages (Ctrl+F or ⌘F)"
@@ -835,12 +958,55 @@ export function Workspace({ api }: { api: API }) {
             <button onClick={refresh}>Retry now</button>
           </div>
         )}
-        {error && !panel && <p role="alert">{error}</p>}
-        {agents ? (
-          <div className="agents-home">
-            <AgentWatch api={api} />
-            <Agents api={api} />
-          </div>
+        {error && !panel && <p role="alert">{plainError(error)}</p>}
+        {page === "agents" ? (
+          <AgentsPage
+            api={api}
+            openSettings={() => {
+              setSettingsSection("Providers");
+              pageTo("settings");
+            }}
+          />
+        ) : page === "board" ? (
+          <Board api={api} />
+        ) : page === "usage" ? (
+          <Usage api={api} />
+        ) : page === "help" ? (
+          <Page title="Help" icon={<CircleHelp />} narrow>
+            <Help />
+          </Page>
+        ) : page === "settings" ? (
+          <Settings preferences={preferences} native={native}
+            api={api}
+            section={settingsSection}
+            input={input}
+            changeName={type}
+            saveName={saveName}
+            busy={busy}
+            notify={notify}
+            presence={presence}
+            changePresence={changePresence}
+            changeNotify={changeNotify}
+            permission={permission}
+            allowSystem={() => void allowSystem()}
+          />
+        ) : page === "requests" ? (
+          <Page title="Requests" icon={<LockKeyhole />} narrow>
+            {asks.length ? (
+              <div className="request-list">{asks.map(review)}</div>
+            ) : (
+              <EmptyState
+                icon={<LockKeyhole />}
+                title="No requests yet"
+                action={
+                  <Button onClick={() => show("New room")}>Create a room</Button>
+                }
+              >
+                Questions your teammates send to your pigeon show up here.
+                Start a room and invite them to ask.
+              </EmptyState>
+            )}
+          </Page>
         ) : (
           <>
             {local && controls}
@@ -910,6 +1076,7 @@ export function Workspace({ api }: { api: API }) {
                 firstUnread={room.first_unread}
                 unread={room.unread}
                 read={markRead}
+                alone={!local && room.members.length <= 1}
                 above={extras.above}
                 tools={extras.tools}
                 emptyHint={
@@ -924,7 +1091,8 @@ export function Workspace({ api }: { api: API }) {
             )}
             {readable && !offline && channels && channel?.archived && (
               <p className="state" role="status">
-                #{channel.name} is archived. You can read it, but no one can post.
+                #{channel.name} is archived. You can read it, but no one can
+                post.
               </p>
             )}
             {readable && !offline && !(channels && channel?.archived) && (
@@ -941,8 +1109,17 @@ export function Workspace({ api }: { api: API }) {
             )}
           </>
         )}
+        {native && terminal !== "closed" && (
+          <TerminalPanel hidden={terminal === "hidden"} onClose={() => setTerminal("closed")} />
+        )}
+        {launchError && <div role="alert">{launchError} <button onClick={()=>setLaunchError("")}>Dismiss</button></div>}
+        <WorkspaceBar prefs={preferences.prefs} working={counts?.working} openAgents={() => pageTo("agents")} api={api} sidebar={sidebar} toggleSidebar={toggleSidebar}
+          terminal={terminal === "visible"} toggleTerminal={native ? toggleTerminal : undefined}
+          presence={presence} openProfile={() => { setSettingsSection("Profile"); pageTo("settings"); }}
+          requests={asks.length} openRequests={() => pageTo("requests")}
+          openUsage={() => pageTo("usage")} />
       </main>
-      {!agents && !local && room.state === "open" && (
+      {page === "room" && !local && room.state === "open" && (
         <aside className="members">{people}</aside>
       )}
       <div className="toasts" role="status" aria-live="polite">
@@ -952,7 +1129,7 @@ export function Workspace({ api }: { api: API }) {
               className="toast-open"
               onClick={() => {
                 setToasts((all) => all.filter((a) => a.key !== t.key));
-                if (t.request) show("Requests");
+                if (t.request) pageTo("requests");
                 else go(t.room);
               }}
             >
@@ -973,59 +1150,14 @@ export function Workspace({ api }: { api: API }) {
       {panel && (
         <Sheet title={panel} close={() => show()}>
           {panel === "Rooms" && <div className="nav">{nav}</div>}
-          {panel === "Roadmap board" && <RoadmapBoard api={api} />}
-          {panel === "Usage" && <Usage api={api} />}
           {panel === "Room members" && people}
           {panel === "Search" && (
             <SearchPanel
               api={api}
-              room={agents ? undefined : room.id}
+              room={page !== "room" ? undefined : room.id}
               roomName={room.name}
               open={go}
             />
-          )}
-          {panel === "Your profile" && nameForm}
-          {panel === "Your profile" && notify && (
-            <fieldset className="notify-settings">
-              <legend>Notifications</legend>
-              <label className="tick">
-                <input
-                  type="checkbox"
-                  checked={notify.enabled}
-                  disabled={busy}
-                  onChange={(e) => {
-                    changeNotify({ enabled: e.target.checked });
-                    if (e.target.checked && permission === "default")
-                      void allowSystem();
-                  }}
-                />
-                Notify me about mentions and requests for my pigeon
-              </label>
-              <label className="tick">
-                <input
-                  type="checkbox"
-                  checked={notify.preview}
-                  disabled={busy || !notify.enabled}
-                  onChange={(e) => changeNotify({ preview: e.target.checked })}
-                />
-                Show message text in notifications
-              </label>
-              <small>
-                {permission === "granted"
-                  ? "Shown as system notifications."
-                  : permission === "unsupported"
-                    ? "This window can’t show system notifications, so Pigeon shows them here instead."
-                    : permission === "denied"
-                      ? "System notifications are blocked for Pigeon, so they appear in this window instead."
-                      : "Pigeon shows them in this window until you allow system notifications."}
-              </small>
-              {permission === "default" && notify.enabled && (
-                <button onClick={() => void allowSystem()}>
-                  <Bell />
-                  Allow system notifications
-                </button>
-              )}
-            </fieldset>
           )}
           {panel === "Your pigeon" && (
             <MyPigeon key={room.id} api={api} room={room} />
@@ -1041,7 +1173,12 @@ export function Workspace({ api }: { api: API }) {
             />
           )}
           {panel === "Channels" && channels && (
-            <ChannelManager api={api} list={channels} adding={manageAdd} done={refresh} />
+            <ChannelManager
+              api={api}
+              list={channels}
+              adding={manageAdd}
+              done={refresh}
+            />
           )}
           {panel === "Pinned messages" && channels && channel && (
             <PinList
@@ -1065,9 +1202,6 @@ export function Workspace({ api }: { api: API }) {
               }}
             />
           )}
-          {panel === "Help" && <Help />}
-          {panel === "Requests" &&
-            (asks.length ? asks.map(review) : <p>No pending requests.</p>)}
           {(panel === "Join a room" || panel === "New room") && (
             <form
               onSubmit={(e) => {
@@ -1104,13 +1238,18 @@ export function Workspace({ api }: { api: API }) {
               {panel === "New room" && caps.lifetime && (
                 <label>
                   Room ends
-                  <select value={ends} onChange={(e) => setEnds(endPreset(e.target.value))}>
-                    {END_PRESETS.map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {p.value === "none" ? "No end (you end it)" : "After " + p.label}
-                      </option>
-                    ))}
-                  </select>
+                  <Select
+                    label="Room ends"
+                    value={ends}
+                    options={END_PRESETS.map((p) => ({
+                      value: p.value,
+                      label:
+                        p.value === "none"
+                          ? "No end (you end it)"
+                          : "After " + p.label,
+                    }))}
+                    onChange={(v) => setEnds(endPreset(v))}
+                  />
                 </label>
               )}
               <p>
@@ -1138,7 +1277,7 @@ export function Workspace({ api }: { api: API }) {
               <p role="status">
                 {copied ? "Link copied. " : ""}Send it privately to the person
                 you want. They open it in any browser, or paste it into Pigeon,
-                and you let them in here. It works once.
+                and you let them in here.
               </p>
               <InviteDetails
                 key={invite.room}
@@ -1170,7 +1309,10 @@ export function Workspace({ api }: { api: API }) {
                   <button
                     onClick={() =>
                       navigator
-                        .share({ title: "Join my Pigeon room", url: invite.link })
+                        .share({
+                          title: "Join my Pigeon room",
+                          url: invite.link,
+                        })
                         .catch(() => undefined)
                     }
                   >
@@ -1182,7 +1324,7 @@ export function Workspace({ api }: { api: API }) {
               </div>
             </>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{plainError(error)}</p>}
         </Sheet>
       )}
     </div>

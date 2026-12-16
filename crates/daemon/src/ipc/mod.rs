@@ -263,7 +263,7 @@ impl Server {
                 crate::watch::request(&self.home, req)
             }
             "board" | "board_refresh" | "board_add" | "board_remove" | "board_item"
-            | "board_check" | "board_metrics" | "board_guess" => {
+            | "board_check" | "board_rename" | "board_metrics" | "board_guess" => {
                 crate::board::request(&self.home, req)
             }
             "usage" | "usage_set" | "usage_otel" => crate::usage::request(&self.home, req),
@@ -275,9 +275,10 @@ impl Server {
             | "team_summary"
             | "team_summary_review"
             | "team_board" => crate::team_board::request(&self.home, req),
-            "ask_inbox" | "ask_review" | "ask_binding" | "ask_trust" | "ask_pause" | "ask_log"
-            | "ask_settings" | "ask_clear" | "ask_stats" | "autonomy_get" | "autonomy_set"
-            | "autonomy_provider" => crate::asks::owner_request(&self.home, req),
+            "project_save" | "project_remove" | "ask_inbox" | "ask_review" | "ask_binding"
+            | "ask_trust" | "ask_pause" | "ask_log" | "ask_settings" | "ask_clear"
+            | "ask_stats" | "ask_profile_set" | "autonomy_get" | "autonomy_set"
+            | "autonomy_provider" | "presence" => crate::asks::owner_request(&self.home, req),
             // Mute is local pigeon state; only the channel list is read from the room.
             "channel_mute" | "channel_unmute" => {
                 crate::asks::channel_mute(&self.home, req, |list| rooms(&self.home, list))
@@ -431,6 +432,10 @@ fn reply(s: &mut UnixStream, result: Out<Value>) -> Out<()> {
         .unwrap_or_else(|_| b"{\"ok\":false,\"error\":\"too_large\"}\n".to_vec());
     s.write_all(&bytes).map_err(|_| "disconnected".into())
 }
+fn accepted(socket: UnixStream) -> Out<UnixStream> {
+    socket.set_nonblocking(false).map_err(|_| "unavailable")?;
+    Ok(socket)
+}
 fn bind(home: &Path) -> Out<UnixListener> {
     let socket = home.join("daemon.sock");
     match fs::symlink_metadata(&socket) {
@@ -520,6 +525,9 @@ pub fn serve() -> Out<()> {
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((socket, _)) => {
+                let Ok(socket) = accepted(socket) else {
+                    continue;
+                };
                 if state.connections.load(Ordering::SeqCst) >= 64 {
                     drop(socket);
                     continue;

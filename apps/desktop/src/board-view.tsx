@@ -1,15 +1,27 @@
 import { useEffect, useState } from "react";
 import {
   Check,
+  LayoutDashboard,
   CircleDot,
   Circle,
-  Plus,
   RefreshCw,
   Trash2,
+  Pencil,
+  ChevronRight,
 } from "lucide-react";
 import type { API } from "./view-api.ts";
+import { Page, PageEmpty } from "./page.tsx";
+import "./board.css";
 import { AgentBoard } from "./agent-board-view.tsx";
 import { TeamBoard } from "./team-board-view.tsx";
+import {
+  Button,
+  Select,
+  TextInput,
+  Checkbox,
+  IconButton,
+  Chip,
+} from "./ui/components.tsx";
 import {
   addRequest,
   ago,
@@ -27,10 +39,11 @@ import {
   type GoalForm,
 } from "./board-model.ts";
 
-type Tab = "Progress" | "Kanban" | "Lanes" | "Activity" | "Metrics" | "Agent" | "Team";
+type Tab =
+  "Kanban" | "Table" | "Lanes" | "Activity" | "Metrics" | "Agent" | "Team";
 const TABS: Tab[] = [
-  "Progress",
   "Kanban",
+  "Table",
   "Lanes",
   "Activity",
   "Metrics",
@@ -46,8 +59,8 @@ const POLL_MS = 30_000;
 
 function Mark({ state }: { state: BoardState }) {
   if (state === "done") return <Check aria-label="Done" />;
-  if (state === "in_progress") return <CircleDot aria-label="In progress" />;
-  return <Circle aria-label="Open" />;
+  if (state === "in_progress") return <CircleDot aria-label="Doing" />;
+  return <Circle aria-label="To do" />;
 }
 
 function Title({
@@ -80,9 +93,50 @@ function Bar({ percent }: { percent: number }) {
   );
 }
 
-export function RoadmapBoard({ api }: { api: API }) {
+export function Board({ api }: { api: API }) {
+  const [tab, pick] = useState<Tab>("Kanban");
+  // Page actions sit outside the body; each press bumps a counter it watches.
+  const [refreshes, refresh] = useState(0);
+  const [adds, add] = useState(0);
+  return (
+    <Page
+      title="Board"
+      icon={<LayoutDashboard />}
+      views={TABS}
+      view={tab}
+      pick={(v) => pick(v as Tab)}
+      actions={
+        <div className="row">
+          <Button
+            onClick={() => refresh((n) => n + 1)}
+            title="Check GitHub and files now"
+          >
+            <RefreshCw />
+            Refresh
+          </Button>
+          <Button variant="primary" onClick={() => add((n) => n + 1)}>
+            Add goal
+          </Button>
+        </div>
+      }
+    >
+      <BoardBody api={api} tab={tab} refreshes={refreshes} adds={adds} />
+    </Page>
+  );
+}
+
+function BoardBody({
+  api,
+  tab,
+  refreshes,
+  adds,
+}: {
+  api: API;
+  tab: Tab;
+  refreshes: number;
+  adds: number;
+}) {
   const [view, set] = useState<BoardView>();
-  const [tab, pick] = useState<Tab>("Progress");
   const [problem, warn] = useState("");
   const [busy, pending] = useState(false);
   const [adding, showAdd] = useState(false);
@@ -93,6 +147,11 @@ export function RoadmapBoard({ api }: { api: API }) {
     name: "",
   });
   const [draft, write] = useState<Record<string, string>>({});
+  const [dragging, drag] = useState<string>("");
+  const [over, setOver] = useState<BoardState | "">("");
+  const [query, search] = useState("");
+  const [editing, setEditing] = useState<string>("");
+  const [titleDraft, setTitleDraft] = useState("");
 
   const run = async (req: Parameters<API>[0]) => {
     pending(true);
@@ -101,12 +160,21 @@ export function RoadmapBoard({ api }: { api: API }) {
       set(await api<BoardView>(req));
       return true;
     } catch (e) {
-      warn(e instanceof Error ? e.message : String(e));
+      warn(errorText(e instanceof Error ? e.message : String(e)));
       return false;
     } finally {
       pending(false);
     }
   };
+
+  useEffect(() => {
+    if (adds) showAdd(true);
+  }, [adds]);
+  useEffect(() => {
+    if (refreshes) void run({ op: "board_refresh" });
+    // run is recreated each render; only a new press should refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshes]);
 
   useEffect(() => {
     let alive = true;
@@ -123,7 +191,8 @@ export function RoadmapBoard({ api }: { api: API }) {
             );
           }
         },
-        (e) => alive && warn(e instanceof Error ? e.message : String(e)),
+        (e) =>
+          alive && warn(errorText(e instanceof Error ? e.message : String(e))),
       );
     load();
     const timer = setInterval(() => {
@@ -160,6 +229,57 @@ export function RoadmapBoard({ api }: { api: API }) {
     state: BoardState | "delete",
   ) => run({ op: "board_check", goal, item: item.key, state });
 
+  const moveCard = async (goal: string, key: string, state: BoardState) => {
+    const before = view;
+    const lane = before.lanes.find((l) => l.goal === goal);
+    const item = lane?.items.find((i) => i.key === key);
+    if (!item || item.state === state) return;
+    const optimistic: BoardView = {
+      ...before,
+      lanes: before.lanes.map((l) =>
+        l.goal === goal
+          ? {
+              ...l,
+              items: l.items.map((i) => (i.key === key ? { ...i, state } : i)),
+            }
+          : l,
+      ),
+      kanban: {
+        columns: before.kanban.columns
+          .map((c) => ({
+            ...c,
+            items: c.items.filter((i) => i.goal !== goal || i.key !== key),
+            count:
+              c.count -
+              (c.state === item.state ? 1 : 0) +
+              (c.state === state ? 1 : 0),
+          }))
+          .map((c) =>
+            c.state === state
+              ? {
+                  ...c,
+                  items: [
+                    { ...item, goal, lane: lane?.name ?? "" },
+                    ...c.items,
+                  ],
+                }
+              : c,
+          ),
+      },
+    };
+    set(optimistic);
+    pending(true);
+    warn("");
+    try {
+      set(await api<BoardView>({ op: "board_check", goal, item: key, state }));
+    } catch (e) {
+      set(before);
+      warn(errorText(e instanceof Error ? e.message : String(e)));
+    } finally {
+      pending(false);
+    }
+  };
+
   const addForm = (
     <form
       className="board-add"
@@ -170,18 +290,18 @@ export function RoadmapBoard({ api }: { api: API }) {
     >
       <label>
         Source
-        <select
+        <Select
+          label="Source"
           value={form.source}
-          onChange={(e) =>
-            edit({ ...form, source: e.target.value as GoalForm["source"] })
-          }
-        >
-          <option value="milestone">GitHub milestone</option>
-          <option value="project">GitHub Projects board</option>
-          <option value="label">GitHub label</option>
-          <option value="repo">Whole repository</option>
-          <option value="list">A list kept in Pigeon</option>
-        </select>
+          onChange={(v) => edit({ ...form, source: v as GoalForm["source"] })}
+          options={[
+            { value: "milestone", label: "GitHub milestone" },
+            { value: "project", label: "GitHub Projects board" },
+            { value: "label", label: "GitHub label" },
+            { value: "repo", label: "Whole repository" },
+            { value: "list", label: "A list kept in Pigeon" },
+          ]}
+        />
       </label>
       {form.source !== "list" && (
         <label>
@@ -237,91 +357,116 @@ export function RoadmapBoard({ api }: { api: API }) {
   );
 
   const empty = view.goals.length === 0;
+  const matches = (item: { title: string; assignees: string[] }, lane: string) =>
+    [item.title, lane, ...item.assignees].some((value) => value.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="board">
-      <div className="row spread">
-        <div role="tablist" aria-label="Board views" className="board-tabs">
-          {TABS.map((t) => (
-            <button
-              key={t}
-              role="tab"
-              aria-selected={tab === t}
-              disabled={empty}
-              onClick={() => pick(t)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-        <div className="row">
-          <button
-            aria-label="Check now"
-            title="Check now"
-            disabled={busy || view.refreshing}
-            onClick={() => run({ op: "board_refresh" })}
-          >
-            <RefreshCw />
-          </button>
-          <button
-            aria-label="Add a goal"
-            title="Add a goal"
-            onClick={() => showAdd(!adding)}
-          >
-            <Plus />
-          </button>
-        </div>
-      </div>
       {problem && <p role="alert">{problem}</p>}
       {adding && addForm}
-      {empty && !adding && (
-        <p>
+      {empty && !adding && tab !== "Agent" && tab !== "Team" && (
+        <PageEmpty
+          action={<button onClick={() => showAdd(true)}>Add goal</button>}
+        >
           Add a milestone, Projects board, label or your own list, and your
           progress shows here.
-        </p>
+        </PageEmpty>
       )}
 
-      {!empty && tab === "Progress" && (
-        <div className="board-progress">
-          {view.progress.lanes.map((l) => (
-            <div key={l.goal + l.name} className="board-lane-row">
-              <div className="row spread">
-                <strong dir="auto">{l.name}</strong>
-                <span>
-                  {l.percent}% · {l.done}/{l.total} done
-                  {l.in_progress > 0 && ` · ${l.in_progress} in progress`}
-                </span>
-              </div>
-              <Bar percent={l.percent} />
-              {l.error && <p className="board-error">{errorText(l.error)}</p>}
-            </div>
-          ))}
-          <div className="board-lane-row overall">
-            <div className="row spread">
-              <strong>Overall</strong>
-              <span>
-                {view.progress.overall.percent}% · {view.progress.overall.done}/
-                {view.progress.overall.total} done
-              </span>
-            </div>
-            <Bar percent={view.progress.overall.percent} />
-          </div>
-        </div>
+      {!empty && (tab === "Kanban" || tab === "Table") && (
+        <label className="board-search">Find work
+          <input type="search" value={query} onChange={(e) => search(e.target.value)} placeholder="Title, goal or assignee" />
+        </label>
       )}
 
       {!empty && tab === "Kanban" && (
         <div className="board-kanban">
           {view.kanban.columns.map((c) => (
-            <section key={c.state} aria-label={c.title}>
+            <section
+              key={c.state}
+              aria-label={c.title}
+              className={`${over === c.state ? "board-drop-over" : ""} ${dragging ? "board-drop-target" : ""}`}
+              onDragOver={(e) => {
+                if (dragging) {
+                  e.preventDefault();
+                  setOver(c.state);
+                }
+              }}
+              onDragLeave={() => setOver("")}
+              onDrop={(e) => {
+                e.preventDefault();
+                const [goal, key] = dragging.split("\u0000");
+                if (goal && key) moveCard(goal, key, c.state);
+                drag("");
+                setOver("");
+              }}
+            >
               <h3>
-                {c.title} · {c.count}
+                <span>
+                  {
+                    { open: "To do", in_progress: "Doing", done: "Done" }[
+                      c.state
+                    ]
+                  }
+                </span>
+                <small>{c.count}</small>
               </h3>
-              {c.items.map((card) => (
-                <div className="board-card" key={card.goal + card.key}>
+              {c.items.filter((card) => matches(card, card.lane)).length === 0 && <p className="board-column-empty">{query ? "No matching items." : "No items here."}</p>}
+              {c.items.filter((card) => matches(card, card.lane)).map((card) => (
+                <div
+                  className="board-card"
+                  key={card.goal + card.key}
+                  draggable={lists.has(card.goal)}
+                  onDragStart={(e) => {
+                    drag(`${card.goal}\u0000${card.key}\u0000${c.state}`);
+                    e.dataTransfer.effectAllowed = "move";
+                    // WebKit only starts a drag that carries data.
+                    e.dataTransfer.setData("text/plain", card.title);
+                  }}
+                  onDragEnd={() => {
+                    drag("");
+                    setOver("");
+                  }}
+                >
                   <Title item={card} />
-                  <small dir="auto">{card.lane}</small>
+                  <div className="board-card-meta">
+                    <small dir="auto">
+                      {view.goals.find((g) => g.id === card.goal)?.name ??
+                        card.lane}
+                    </small>
+                    {lists.has(card.goal) ? (
+                      <Select
+                        size="sm"
+                        label={`Move ${card.title}`}
+                        value={c.state}
+                        options={[
+                          { value: "open", label: "To do" },
+                          { value: "in_progress", label: "Doing" },
+                          { value: "done", label: "Done" },
+                        ]}
+                        onChange={(state) =>
+                          setState(
+                            card.goal,
+                            { ...card, state: c.state },
+                            state as BoardState,
+                          )
+                        }
+                      />
+                    ) : (
+                      <small
+                        title={
+                          view.goals.find((g) => g.id === card.goal)?.source ===
+                          "file"
+                            ? "From your roadmap file; change it there"
+                            : "From GitHub; change it there"
+                        }
+                      >
+                        🔒 {card.number ? `#${card.number}` : "Read only"}
+                      </small>
+                    )}
+                  </div>
                 </div>
               ))}
-              {c.count > c.items.length && (
+              {!query && c.count > c.items.length && (
                 <small>and {c.count - c.items.length} more</small>
               )}
             </section>
@@ -329,27 +474,153 @@ export function RoadmapBoard({ api }: { api: API }) {
         </div>
       )}
 
+      {!empty && tab === "Table" && (
+        <div className="board-table-wrap">
+          <table className="board-table">
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Status</th>
+                <th>Goal</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {query && !view.lanes.some((lane) => lane.items.some((item) => matches(item, lane.name))) && (
+                <tr><td colSpan={4}>No matching items.</td></tr>
+              )}
+              {view.lanes
+                .flatMap((l) =>
+                  l.items.map((i) => ({
+                    ...i,
+                    goal: l.goal,
+                    lane: l.name,
+                    editable: lists.has(l.goal),
+                  })),
+                )
+                .filter((item) => matches(item, item.lane))
+                .sort(
+                  (a, b) =>
+                    a.goal.localeCompare(b.goal) ||
+                    a.state.localeCompare(b.state),
+                )
+                .map((i) => (
+                  <tr key={i.goal + i.key}>
+                    <td>
+                      {i.editable ? (
+                        editing === i.goal + i.key ? (
+                          <TextInput
+                            autoFocus
+                            value={titleDraft}
+                            onChange={(e) => setTitleDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                setEditing("");
+                              }
+                              if (e.key === "Enter") {
+                                run({
+                                  op: "board_rename",
+                                  goal: i.goal,
+                                  item: i.key,
+                                  text: titleDraft,
+                                }).then((ok) => ok && setEditing(""));
+                              }
+                            }}
+                          />
+                        ) : (
+                          <button
+                            className="board-title-edit"
+                            title="Click to rename"
+                            onClick={() => {
+                              setEditing(i.goal + i.key);
+                              setTitleDraft(i.title);
+                            }}
+                          >
+                            <span>{i.title}</span>
+                            <Pencil size={14} aria-hidden="true" />
+                          </button>
+                        )
+                      ) : (
+                        <Title item={i} />
+                      )}
+                    </td>
+                    <td>
+                      {i.editable ? (
+                        <Select
+                          size="sm"
+                          label={`Status for ${i.title}`}
+                          value={i.state}
+                          options={[
+                            { value: "open", label: "To do" },
+                            { value: "in_progress", label: "Doing" },
+                            { value: "done", label: "Done" },
+                          ]}
+                          onChange={(state) =>
+                            setState(
+                              i.goal,
+                              { ...i, key: i.key },
+                              state as BoardState,
+                            )
+                          }
+                        />
+                      ) : (
+                        <span title="Read only">
+                          {i.state
+                            .replace("in_progress", "Doing")
+                            .replace("open", "To do")}
+                        </span>
+                      )}
+                    </td>
+                    <td>{i.lane}</td>
+                    <td>{ago(i.updated_at) || "—"}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {!empty && tab === "Lanes" && (
         <div className="board-lanes">
+          <div className="board-lane-row overall">
+            <strong>
+              Overall · {view.progress.overall.percent}% ·{" "}
+              {view.progress.overall.done}/{view.progress.overall.total} done
+            </strong>
+            <Bar percent={view.progress.overall.percent} />
+          </div>
           {view.lanes.map((lane) => {
             const own = lists.has(lane.goal);
+            const progress = view.progress.lanes.find(
+              (p) => p.goal === lane.goal && p.name === lane.name,
+            );
             return (
               <section key={lane.goal + lane.name} aria-label={lane.name}>
                 <div className="row spread">
                   <h3 dir="auto">{lane.name}</h3>
                   {view.goals.some((g) => g.id === lane.goal) && (
-                    <button
+                    <IconButton
+                      icon={<Trash2 />}
                       aria-label={`Remove ${lane.name}`}
                       title="Remove from the board"
                       onClick={() => {
                         if (confirm(`Remove "${lane.name}" from the board?`))
                           run({ op: "board_remove", goal: lane.goal });
                       }}
-                    >
-                      <Trash2 />
-                    </button>
+                    />
                   )}
                 </div>
+                {progress && (
+                  <>
+                    <small>
+                      {progress.percent}% · {progress.done}/{progress.total}{" "}
+                      done
+                      {progress.in_progress > 0 &&
+                        ` · ${progress.in_progress} in progress`}
+                    </small>
+                    <Bar percent={progress.percent} />
+                  </>
+                )}
                 {lane.error && (
                   <p className="board-error">{errorText(lane.error)}</p>
                 )}
@@ -371,19 +642,19 @@ export function RoadmapBoard({ api }: { api: API }) {
                       )}
                       <Title item={item} />
                       {own && (
-                        <button
+                        <IconButton
+                          icon={<Trash2 />}
                           aria-label={`Delete ${item.title}`}
+                          title={`Delete ${item.title}`}
                           onClick={() => setState(lane.goal, item, "delete")}
-                        >
-                          <Trash2 />
-                        </button>
+                        />
                       )}
                     </li>
                   ))}
                 </ul>
                 {own && (
                   <form
-                    className="row"
+                    className="row board-lane-add"
                     onSubmit={(e) => {
                       e.preventDefault();
                       const text = (draft[lane.goal] ?? "").trim();
@@ -483,12 +754,15 @@ export function RoadmapBoard({ api }: { api: API }) {
                       )}
                     </div>
                   ))}
-                <details>
-                  <summary>Show on this lane</summary>
+                <details className="board-more">
+                  <summary>
+                    <ChevronRight size={14} aria-hidden="true" />
+                    Show on this lane
+                  </summary>
                   {METRICS.map((x) => (
                     <label key={x.name}>
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                        label={x.label}
                         checked={m.show.includes(x.name)}
                         disabled={busy}
                         onChange={() =>
@@ -498,8 +772,7 @@ export function RoadmapBoard({ api }: { api: API }) {
                             metrics: toggleMetric(m.show, x.name),
                           })
                         }
-                      />{" "}
-                      {x.label}
+                      />
                     </label>
                   ))}
                 </details>
@@ -515,13 +788,21 @@ export function RoadmapBoard({ api }: { api: API }) {
           {view.activity.map((a) => (
             <li key={a.goal + a.key}>
               <small>{ago(a.at)}</small>
-              <span>
+              <Chip
+                variant={
+                  a.event === "done"
+                    ? "ok"
+                    : a.event === "in_progress"
+                      ? "warn"
+                      : "muted"
+                }
+              >
                 {a.event === "done"
                   ? "Done"
                   : a.event === "in_progress"
-                    ? "In progress"
+                    ? "Doing"
                     : "Updated"}
-              </span>
+              </Chip>
               <Title item={a} />
               <small dir="auto">{a.lane}</small>
             </li>
@@ -529,13 +810,15 @@ export function RoadmapBoard({ api }: { api: API }) {
         </ul>
       )}
 
-      <p className="hint">
-        {view.refreshing
-          ? "Checking…"
-          : view.fetched_at
-            ? `Checked ${ago(view.fetched_at)}.`
-            : ""}
-      </p>
+      {view.goals.some((g) => g.source !== "list") && (
+        <p className="hint board-checked">
+          {view.refreshing
+            ? "Checking…"
+            : view.fetched_at
+              ? `Checked ${ago(view.fetched_at)}.`
+              : ""}
+        </p>
+      )}
     </div>
   );
 }

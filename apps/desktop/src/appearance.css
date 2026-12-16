@@ -1,0 +1,35 @@
+html[data-appearance="light"] .workspace {
+  --rail: #dfe3eb;
+  --sidebar: #eaedf3;
+  --chat: #fff;
+  --raised: #f1f3f8;
+  --selected: #dee5f5;
+  --border: #cdd3df;
+  --text: #222633;
+  --muted: #515c70;
+  --subtle: #505d71;
+  --accent: #39479f;
+  --action: #424fae;
+  --warning: #805005;
+  color-scheme: light;
+}
+html[data-text-size="small"] .workspace {
+  font-size: 13px;
+}
+html[data-text-size="large"] .workspace {
+  font-size: 16px;
+}
+html[data-density="compact"]
+  .workspace
+  :is(.nav button, .settings-page input, .ui-btn, .ui-select-trigger) {
+  padding-block: 4px;
+  min-height: 28px;
+}
+html[data-density="compact"] .workspace .notify-toggle {
+  min-height: 32px;
+}
+.preference-provider {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}

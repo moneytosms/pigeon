@@ -1,0 +1,273 @@
+.settings-page {
+  display: grid;
+  gap: 24px;
+  max-width: 720px;
+}
+.settings-page section {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.settings-page h2 {
+  margin: 0;
+}
+.settings-page form {
+  display: grid;
+  gap: 12px;
+}
+.settings-page form label {
+  display: grid;
+  gap: 4px;
+}
+.settings-page input:not([type="checkbox"]) {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+.settings-page .notify-settings {
+  margin: 0;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 8px;
+}
+.settings-page .tick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.settings-page .tick input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.settings-page button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+.settings-page button:hover:not(:disabled) {
+  background: var(--selected);
+}
+.settings-page button:focus-visible,
+.settings-page input:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+.settings-page button:disabled {
+  opacity: 0.5;
+}
+.settings-page small {
+  color: var(--muted);
+}
+.settings-providers {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.provider-status {
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 12px;
+}
+.provider-disclosure {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.provider-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+.provider-chips span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.provider-chips img {
+  flex: none;
+}
+.settings-provider > .row {
+  flex-wrap: wrap;
+}
+.settings-provider > .row > .row {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.settings-provider > .row > .row small {
+  color: var(--muted);
+}
+.settings-signin {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.settings-signin small {
+  grid-column: 1/-1;
+}
+.settings-provider {
+  display: grid;
+  gap: 0;
+  min-height: 56px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-provider .row {
+  align-items: center;
+  gap: 8px;
+}
+.settings-signin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 8px 32px;
+  flex-wrap: wrap;
+}
+.settings-signin code {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--chat);
+  color: var(--text);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.settings-page h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.settings-provider > .row {
+  min-height: 56px;
+  flex-wrap: nowrap;
+}
+.settings-provider > .row > .row {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.settings-provider > .row > .row > img {
+  flex: none;
+}
+.settings-provider > .row > .row {
+  font-size: 15px;
+  font-weight: 500;
+}
+.settings-provider > .row > .row small {
+  font-size: 13px;
+  font-weight: 400;
+}
+.provider-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 4px 8px;
+  background: var(--chat);
+}
+.provider-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.provider-status.ready {
+  color: var(--success, #6ea889);
+}
+.provider-status.warning {
+  color: var(--warning, #c89e5b);
+}
+.provider-status.muted {
+  color: var(--muted);
+}
+.provider-status .spin {
+  animation: provider-spin 1s linear infinite;
+}
+@keyframes provider-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.provider-disclosure {
+  width: 100%;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 12px;
+  text-align: left;
+  font-weight: 400;
+}
+.provider-stack {
+  display: flex;
+  margin-left: auto;
+  padding-left: 8px;
+}
+.provider-stack img {
+  margin-left: -4px;
+  border: 2px solid var(--surface, var(--raised));
+  border-radius: 50%;
+  background: var(--raised);
+}
+.provider-disclosure .rotated {
+  transform: rotate(180deg);
+}
+.notify-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+}
+.settings-page .notify-settings {
+  display: grid;
+  gap: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-page button {
+    transition: none;
+  }
+}
+
+/* The approval note sits under its provider's name, not mid-gap. */
+.settings-provider:has(> .provider-note) > .row {
+  min-height: 44px;
+  padding-top: 4px;
+}
+.settings-provider > .provider-note {
+  padding: 0 0 12px 32px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Avatar, name and Save on one line. */
+.settings-page .profile-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}

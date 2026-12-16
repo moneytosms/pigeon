@@ -1,0 +1,118 @@
+/* Request cards: sender and room, a short reason, a status chip, then actions. */
+.workspace .request {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--border);
+}
+.workspace .request-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.workspace .request-head > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--subtle);
+  flex: none;
+}
+.workspace .request-who {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workspace .request-meta {
+  color: var(--subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.workspace .request-chip {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.workspace .request-chip.request-review {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.workspace .request-chip.request-failed {
+  color: var(--warning);
+}
+.workspace .request-reason {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.workspace .request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.workspace .request-actions small {
+  margin-right: auto;
+}
+.workspace .request-field {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.workspace .request-field > span {
+  color: var(--muted);
+}
+.workspace .request-list {
+  display: grid;
+  gap: 12px;
+}
+
+.workspace .pigeon-room-profile {
+  border-block: 1px solid var(--border);
+  padding-block: 12px;
+}
+.workspace .pigeon-room-profile summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.workspace .pigeon-room-profile form,
+.workspace .pigeon-room-profile label {
+  display: grid;
+  gap: 8px;
+}
+.workspace .pigeon-room-profile form { margin-top: 14px; gap: 14px; }
+.workspace .pigeon-room-profile textarea { width: 100%; resize: vertical; }
+.workspace .pigeon-room-profile .pair-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.workspace .room-projects,
+.workspace .room-projects fieldset,
+.workspace .room-projects fieldset label {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+.workspace .room-projects { margin: 14px 0; }
+.workspace .room-projects fieldset { border: 0; padding: 0; margin: 0; }
+.workspace .project-heading,
+.workspace .project-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.workspace .project-heading { justify-content: space-between; }
+.workspace .project-heading input.ui-input { flex: 1; min-width: 0; }
+.workspace .project-entry { border-top: 1px solid var(--border); padding-top: 8px; }
+.workspace .project-entry summary {
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  margin-left: 24px;
+}
+.workspace .project-entry code { display: block; margin: 5px 0 0 24px; font-size: 12px; }
+.workspace .project-actions { flex-wrap: wrap; }

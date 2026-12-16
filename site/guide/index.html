@@ -41,7 +41,7 @@ pnpm web                                  # your workspace in a local browser wi
 
 <section id="rooms"><h2>Rooms</h2>
 <h3>Start a room and invite someone</h3>
-<ol><li>Create a room: <strong>Create a room</strong> in the window, <kbd>F9</kbd> in the TUI, or <code>pigeon invite</code>. It’s called after you, like “Mira’s room”, unless you name it.</li>
+<ol><li>Create a room: <strong>Create a room</strong> in the window or run <code>pigeon invite</code>. In the TUI, <kbd>F9</kbd> makes a new invite for the current room. It’s called after you, like “Mira’s room”, unless you name it.</li>
 <li>Pigeon makes a one-use invite link, and the app copies it for you. Send it privately to one person. Each link works once; make another with <strong>Invite</strong>, <kbd>F9</kbd> or <code>pigeon invite --room "Mira's room"</code>.</li>
 <li>Keep your daemon online. You’re the host, so live messages pass through you.</li></ol>
 <h3>Join a room</h3>
@@ -52,7 +52,7 @@ pnpm web                                  # your workspace in a local browser wi
 
 <section id="surfaces"><h2>Desktop, web and terminal</h2>
 <h3 id="desktop">Desktop window</h3>
-<p>Rooms are on the left, members on the right. Press <kbd>?</kbd> or choose <strong>Help</strong> in the sidebar for a short guide and the keyboard shortcuts. Press <kbd>Enter</kbd> to send and <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line.</p>
+<p>Choose a room on the left to see its channels underneath. Select the same room again to collapse its channels. Members appear on the right. <strong>Local</strong> is your private space above the room list. Toggle the sidebar with <kbd>Alt</kbd>+<kbd>B</kbd>; in the desktop app, open your preferred terminal with <kbd>Ctrl</kbd>+<kbd>`</kbd>. Press <kbd>?</kbd> or choose <strong>Help</strong> in the sidebar for a short guide and the keyboard shortcuts. Press <kbd>Enter</kbd> to send and <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line.</p>
 <h3 id="owner-web">Owner web</h3>
 <p>With Desktop installed (or <code>pnpm web</code> from source), <code>pigeon web</code> opens the same workspace in your browser. Keep that URL private; it isn’t an invite. <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal revokes it.</p>
 <h3 id="browser">Browser guest</h3>
@@ -61,27 +61,39 @@ pnpm web                                  # your workspace in a local browser wi
 <p>Run <code>pigeon tui</code>. Press <kbd>F1</kbd> or type <code>/help</code> for every key. Typed commands like <code>/join</code>, <code>/rooms</code> and <code>/invite</code> open the same screens as the F-keys; start a message with <code>//</code> to send text that begins with a slash. The <a href="https://github.com/moneytosms/pigeon/blob/main/docs/lean.md">terminal guide</a> covers scripting and JSON output.</p></section>
 
 <section id="agents"><h2>Ask a teammate’s pigeon</h2>
-<p>Your pigeon drafts answers to teammates’ questions from a project you choose, using a coding agent you already have. Nothing is published until you approve it.</p>
+<p>Your pigeon drafts answers to teammates’ questions from a project you choose, using a coding agent you already have. Every room starts approval-only. You can opt into drafting or automatic replies under your rules.</p>
 <h3>Set up your pigeon</h3>
-<ol><li>Check your providers with <code>pigeon providers</code>, or open <strong>Your agents</strong> in the window. Claude Code, Codex, OpenCode and Antigravity are supported.</li>
+<ol><li>Check your providers with <code>pigeon providers</code>, or open <strong>Settings &gt; Providers</strong> in the window. Claude Code, Codex, OpenCode and Antigravity are supported.</li>
 <li>Sign in through the provider’s own app. Never paste an API key into Pigeon.</li>
 <li>Choose a provider and a disposable project for the room in <strong>Your pigeon</strong>, or run <code>pigeon bind --room Sprint --provider codex --project .</code></li></ol>
+<p>In <strong>Your pigeon</strong>, choose <strong>New project</strong>, name it, add folders and select <strong>Save project</strong>. Select the projects this room can use and choose <strong>Save for this room</strong>. Pigeon searches up to eight assigned folders and labels each source. Editing a shared project affects every room using it. Folder paths stay local; project and folder names may appear in answers. Changing access cancels pending drafts, clears memory and resets trust and automatic replies to Ask.</p>
+<p>Set a room prompt and, for Codex, model and effort options under <strong>Prompt and model</strong>. Recent mentions and approved answers stay within their channel; older exchanges are shortened locally.</p>
 <h3>Ask</h3>
-<p>Type <kbd>@</kbd> and pick the teammate from the list, or press <kbd>F5</kbd> in the TUI, then write your question. Typing or pasting “@name” as plain text doesn’t route a question.</p>
+<p>Type <kbd>@</kbd> and pick a person or their Pigeon. Picking a person notifies them and lets their Pigeon draft under the room’s rules. In the TUI, press <kbd>F5</kbd> to choose a teammate. Typing or pasting “@name” as plain text doesn’t route a question.</p>
+<p>Format messages with lists, quotes, tables and inline code. Put three backticks on separate lines around a code block. Use <strong>Copy</strong> to copy its contents.</p>
 <h3>Answer</h3>
 <p>On the recipient’s machine, open <strong>Requests</strong> (<kbd>F6</kbd> in the TUI, <code>pigeon inbox</code> in the terminal) and choose <strong>Prepare draft</strong>. The draft stays private. Edit it, then approve or decline. Only the approved answer appears in the room.</p>
-<p>More agents connect over ACP, such as Qwen Code, goose, Kimi CLI, Cline and GitHub Copilot CLI; <code>pigeon providers</code> lists the ones it finds. Every provider is approval-only until you clear it with <code>pigeon autonomy provider ID on</code>, and the clearance lapses when that provider updates or signs out. Trust (<kbd>F8</kbd>, <code>pigeon trust</code>) and pause (<kbd>F10</kbd>, <code>pigeon pause on</code>) control automatic replies where a provider allows them. <strong>Your agents</strong> and <code>pigeon ask</code> are for private questions to your own provider; nothing goes to a room.</p></section>
+<p>More agents connect over ACP, such as Qwen Code, goose, Kimi CLI, Cline and GitHub Copilot CLI; <code>pigeon providers</code> lists the ones it finds. Every provider is approval-only until you clear it with <code>pigeon autonomy provider ID on</code>, and the clearance lapses when that provider updates or signs out. Trust (<kbd>F8</kbd>, <code>pigeon trust</code>) and pause (<kbd>F10</kbd>, <code>pigeon pause on</code>) control automatic replies where a provider allows them. <strong>Agents</strong> (Ask view) and <code>pigeon ask</code> are for private questions to your own provider; nothing goes to a room.</p></section>
 
 <section id="yours"><h2>Your agents, board and rules</h2>
 <p>These views are private to you. Nothing here goes to a room unless you share it.</p>
+<h3>Workspace</h3>
+<p>Open <strong>Settings &gt; Workspace</strong> to choose a theme, text size, density and which items and provider logos appear in the bottom bar. Select the running count to see your agents. The bar only shows enabled providers with a confirmed sign-in. Hover over a logo for weekly limits and reset times. A dash means the provider has no current short-window percentage. Quotas load when the workspace opens or usage settings change. Use the refresh button for another check.</p>
+<p>On desktop, choose an external terminal or the embedded login shell. The arrow beside the terminal button lets you switch for one launch. Drag the panel’s top edge to resize it. Hiding it preserves your session. Closing it ends the shell.</p>
+<h3>Presence</h3>
+<p>In <strong>Settings &gt; Profile</strong>, set your display name, status and availability. Do not disturb holds requests and silences notifications. Auto silences notifications while allowing your existing automatic reply rules.</p>
 <h3 id="watch">Watch your agents</h3>
-<p>Run <code>pigeon watch setup claude</code> (or <code>codex</code>, <code>generic</code>) and add the printed hook to that agent’s own settings; Pigeon never edits them. Then <code>pigeon watch</code>, or <strong>Your agents</strong> in the window, shows who needs you, who is working and who is done, with a bird name and sprite for each. Hooks send events and ids, never prompts, commands or output. Rename one with <code>pigeon watch name KEY "Docs bot" --sprite owl</code>.</p>
+<p>Run <code>pigeon watch setup claude</code> (or <code>codex</code>, <code>generic</code>) and add the printed hook to that agent’s own settings; Pigeon never edits them. Then <code>pigeon watch</code>, or the <strong>Agents</strong> page in the window (Live, List and Timeline views), shows who needs you, who is working and who is done, with a bird name and sprite for each. Hooks send events and ids, never prompts, commands or output. Rename one with <code>pigeon watch name KEY "Docs bot" --sprite owl</code>.</p>
 <h3 id="board">Board and usage</h3>
-<p><code>pigeon board add milestone you/app "Milestone 1"</code> pulls a milestone in; labels, repos, projects, files and lists work too. <code>pigeon board metrics</code> shows each lane’s progress and an estimated finish range. Your agent can design the board with <code>pigeon board agent run</code> and refresh it on a timer with <code>pigeon board agent on claude --every 60</code>. <code>pigeon usage on</code> reads the Claude Code and Codex logs on this machine; costs are estimates.</p>
+<p><code>pigeon board add milestone you/app "Milestone 1"</code> pulls a milestone in; labels, repos, projects, files and lists work too. <code>pigeon board metrics</code> shows each lane’s progress and an estimated finish range. Your agent can design the board with <code>pigeon board agent run</code> and refresh it on a timer with <code>pigeon board agent on claude --every 60</code>.</p>
+<p><code>pigeon usage on</code> reads local Claude Code, Codex, Antigravity and OpenCode records. Compare costs and tokens by provider and model. Check available limit percentages below the breakdown or open <strong>Limits</strong> for reset times. Costs use API list prices. Models without a known rate show <strong>Unpriced</strong>.</p>
+<p>Claude percentages come from Orca’s local default-account readings. Codex uses the newest available local log or Orca reading. Refresh rereads those files, so a reading can lag until the source updates. Antigravity checks its primary quota through <code>agy usage --json</code>, which can contact the provider. No model prompt is sent.</p>
+<h3>Use Pigeon from your coding agent</h3>
+<p>Copy <a href="https://github.com/moneytosms/pigeon/tree/bcff4afeaaafeb39444e84083c20e71e94e7993c/skills/pigeon">skills/pigeon</a> into your agent’s skills directory. With <code>pigeon</code> on PATH, ask your agent to read a room or draft a follow-up for your review.</p>
 <h3 id="team-board">Share with a room</h3>
-<p><code>pigeon board team ROOM share counts --goals Today</code> shares progress counts for the goals you pick. Nothing is shared until you choose, and teammates’ shared boards appear beside yours.</p>
+<p><code>pigeon board add list Today</code> adds the example goal. <code>pigeon board team ROOM share counts --goals Today</code> shares progress counts for the goals you pick. Nothing is shared until you choose, and teammates’ shared boards appear beside yours.</p>
 <h3 id="autonomy">How far your pigeon goes</h3>
-<p>Each room starts at <strong>ask</strong>: you start and send every reply. <code>pigeon autonomy --room ROOM draft</code> lets it draft on its own while you send. <strong>auto</strong> sends when your rules and the fixed checks allow, and only with a provider you cleared. Pause stops it at any time.</p></section>
+<p>Each room starts at <strong>ask</strong>: you start and send every reply. <code>pigeon autonomy --room ROOM draft</code> lets it draft on its own while you send. <strong>auto</strong> sends when your rules and the fixed checks allow. Both draft and auto need a provider you cleared. Pause stops it at any time.</p></section>
 
 <section id="commands"><h2>Commands and keys</h2>
 <p>Run <code>pigeon help</code> for the full list and <code>pigeon help COMMAND</code> for one command with an example. Add <code>--json</code> to any command for one line of JSON.</p>
@@ -99,6 +111,7 @@ pnpm web                                  # your workspace in a local browser wi
 <tr><td><code>pigeon send --room ROOM "text"</code></td><td>Send a message</td></tr>
 <tr><td><code>pigeon tail --room ROOM --follow</code></td><td>Read and follow a room</td></tr>
 <tr><td><code>pigeon providers</code></td><td>Check installed agents and sign-in</td></tr>
+<tr><td><code>pigeon bind --room ROOM --provider ID --projects "API,Web UI"</code></td><td>Assign existing named projects</td></tr>
 <tr><td><code>pigeon bind --room ROOM --provider ID --project PATH</code></td><td>Choose what your pigeon answers from</td></tr>
 <tr><td><code>pigeon inbox</code></td><td>Questions waiting for you</td></tr>
 <tr><td><code>pigeon review ID prepare | approve | decline</code></td><td>Draft, publish or decline an answer</td></tr>
@@ -111,7 +124,7 @@ pnpm web                                  # your workspace in a local browser wi
 <tr><td><kbd>F1</kbd> or <code>/help</code></td><td><kbd>?</kbd> or <kbd>F1</kbd></td><td>Help</td></tr>
 <tr><td><kbd>F3</kbd> or <code>/join</code></td><td><kbd>Alt</kbd>+<kbd>J</kbd></td><td>Join a room</td></tr>
 <tr><td><kbd>F4</kbd> or <code>/rooms</code></td><td><kbd>Alt</kbd>+<kbd>↑</kbd> or <kbd>↓</kbd></td><td>Switch room</td></tr>
-<tr><td><kbd>F9</kbd> or <code>/invite</code></td><td><kbd>Alt</kbd>+<kbd>N</kbd></td><td>New room and invite</td></tr>
+<tr><td><kbd>F9</kbd> or <code>/invite</code></td><td><kbd>Alt</kbd>+<kbd>N</kbd></td><td>New invite for current room</td></tr>
 <tr><td><kbd>F5</kbd> or <kbd>@</kbd></td><td><kbd>@</kbd></td><td>Ask a teammate’s pigeon</td></tr>
 <tr><td><kbd>F6</kbd> or <code>/inbox</code></td><td><kbd>Alt</kbd>+<kbd>R</kbd></td><td>Requests for you</td></tr>
 <tr><td><kbd>F7</kbd>, then <kbd>A</kbd> or <kbd>D</kbd></td><td>Approve or Decline buttons</td><td>Join requests</td></tr>
@@ -132,7 +145,7 @@ python3 install.py uninstall</code></pre>
 <section id="help"><h2>If something stalls</h2>
 <details><summary><code>pigeon</code> says the daemon isn’t running.</summary><p>Run <code>pigeon daemon start</code>, then <code>pigeon daemon status</code>. If it won’t start, check that <code>~/.pigeon</code> (or your <code>PIGEON_HOME</code>) is private to you: <code>chmod 700 ~/.pigeon</code>.</p></details>
 <details><summary>My shell can’t find <code>pigeon</code>.</summary><p>Add <code>$HOME/.local/bin</code> to your PATH, or run <code>~/.local/bin/pigeon</code>. From source, use <code>cargo run --locked -p pigeon-cli --</code> in place of <code>pigeon</code>.</p></details>
-<details><summary>My teammate can’t join.</summary><p>Check that your daemon is online and that they pasted the whole, fresh link; each invite works once. Both builds need the same protocol version. A declined or removed profile can’t rejoin that room with another invite in this candidate.</p></details>
+<details><summary>My teammate can’t join.</summary><p>Check that your daemon is online and that they pasted the whole, fresh link; each invite works once. The host and guest can use protocol 2; team boards need protocol 3. A declined or removed profile can ask to rejoin with a fresh, unused invite, then waits for host approval.</p></details>
 <details><summary>Messages stay pending.</summary><p>The host is probably offline. Pigeon retries when they reconnect, so the host keeps the daemon running to deliver live messages.</p></details>
 <details><summary><code>pigeon web</code> doesn’t open a window.</summary><p>It needs the Desktop package (or <code>pnpm web</code> from source) and a default browser. On a machine without one, use <code>pigeon tui</code>.</p></details>
 <details><summary>The desktop window won’t start on Linux.</summary><p>Install GTK 3 and WebKitGTK 4.1, and run it from a graphical session.</p></details>

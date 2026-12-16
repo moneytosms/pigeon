@@ -1,11 +1,13 @@
 // The same UI talks to two owner-local transports. Neither accepts a shell
 // command, provider executable, credential, arbitrary URL or file operation.
+export type Presence = { status: string; mode: "available" | "dnd" | "auto"; working: boolean };
 export type Person = {
   id: string;
   name: string;
   mine?: boolean;
   guest?: boolean;
   online?: boolean;
+  presence?: Presence;
   /** Host view only: this member's Pigeon is too old for the room. */
   outdated?: boolean;
 };
@@ -86,6 +88,8 @@ export type Inbox = {
     | "failed";
 };
 export type Settings = {
+  library?: import("./room-projects.tsx").Project[];
+  projects?: string[] | null;
   configured: boolean;
   provider: string;
   project: string;
@@ -93,6 +97,7 @@ export type Settings = {
   // This room's own pause, on daemons with per-room pause.
   room_paused?: boolean;
   trusted: string[];
+  profile?: import("./pigeon-room-profile.tsx").RoomPigeonProfile;
 };
 export type Autonomy = {
   paused: boolean;
@@ -108,7 +113,7 @@ export type Autonomy = {
     provider_cleared: boolean;
   }[];
 };
-export type Request = { op: string; [key: string]: string | boolean | number };
+export type Request = { op: string; [key: string]: string | boolean | number | string[] };
 export type API = <T>(request: Request) => Promise<T>;
 
 export function transport(): API {
@@ -175,7 +180,7 @@ export function initials(name: string) {
     .trim()
     .split(/\s+/)
     .slice(0, 2)
-    .map((p) => Array.from(p)[0])
+    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, "")[0] ?? "")
     .join("")
     .toUpperCase();
 }

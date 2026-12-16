@@ -7,12 +7,7 @@
 import type { API, Request } from "./view-api.ts";
 
 export type Feature =
-  | "channels"
-  | "topics"
-  | "replies"
-  | "lifetime"
-  | "inviteExpiry"
-  | "roomPause";
+  "channels" | "topics" | "replies" | "lifetime" | "inviteExpiry" | "roomPause";
 export type Capabilities = Record<Feature, boolean>;
 
 export const NONE: Capabilities = {
@@ -63,6 +58,31 @@ const MISSING = new Set([
 export function errorCode(error: unknown): string {
   if (error instanceof Error) return error.message;
   return typeof error === "string" ? error : "";
+}
+
+const PLAIN_ERRORS: Record<string, string> = {
+  invalid_folder: "Check each folder. Use an existing direct path, not a symlink, home directory or filesystem root.",
+  duplicate_folder: "A folder appears more than once in this selection.",
+  folder_count: "Choose between one and eight folders in total.",
+  duplicate_project: "That project name is already in use.",
+  invalid_project_name: "Use a short project name without paths or commas.",
+  project_in_use: "Project access changed. Reopen Your pigeon to review it.",
+  unknown_project: "This project changed. Reopen Your pigeon to refresh the list.",
+  too_many_projects: "The library contains 64 projects. Remove an unused one first.",
+  codex_auth_file_missing:
+    "Codex keeps its sign-in in the system keychain, which Pigeon can't use yet. Sign in with a file login (codex login) to use Codex here.",
+  invalid_frame: "Pigeon received an invalid response. Try again.",
+  no_provider: "No provider is set up yet. Add one in Settings.",
+  room_unavailable:
+    "This room is unavailable. Check your connection and try again.",
+  unavailable: "This feature is unavailable right now.",
+  disconnected: "Pigeon is disconnected. Reconnect and try again.",
+  unauthorized: "This action is not allowed.",
+};
+
+export function plainError(error: unknown): string {
+  const code = errorCode(error);
+  return PLAIN_ERRORS[code] ?? "Something went wrong. Try again.";
 }
 
 // A success or any other refusal means a handler for the operation ran.

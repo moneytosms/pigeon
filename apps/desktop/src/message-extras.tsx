@@ -4,6 +4,7 @@ import { Pin, PinOff, Reply } from "lucide-react";
 import { pinned, type Channel } from "./channels.ts";
 import { canReply, replyChip, replyParent, type ReplyChip } from "./reply.ts";
 import type { Message } from "./view-api.ts";
+import { IconButton } from "./ui/components.tsx";
 
 export function messageExtras({
   rows,
@@ -57,22 +58,20 @@ export function messageExtras({
     return (
       <div className="tools">
         {reply && (
-          <button
+          <IconButton
             aria-label={"Reply to " + who}
             title="Reply"
+            icon={<Reply />}
             onClick={() => onReply(replyChip(m))}
-          >
-            <Reply />
-          </button>
+          />
         )}
         {pin && (
-          <button
+          <IconButton
             aria-label={(isPinned ? "Unpin " : "Pin ") + who}
             title={isPinned ? "Unpin" : "Pin"}
+            icon={isPinned ? <PinOff /> : <Pin />}
             onClick={() => onPin(m.id, !isPinned)}
-          >
-            {isPinned ? <PinOff /> : <Pin />}
-          </button>
+          />
         )}
       </div>
     );

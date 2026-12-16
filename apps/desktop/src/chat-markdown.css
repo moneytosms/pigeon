@@ -1,0 +1,86 @@
+.chat-markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.chat-markdown p {
+  white-space: pre-wrap;
+}
+.chat-markdown > :first-child {
+  margin-top: 0;
+}
+.chat-markdown > :last-child {
+  margin-bottom: 0;
+}
+.chat-markdown p,
+.chat-markdown ul,
+.chat-markdown ol,
+.chat-markdown blockquote,
+.chat-markdown pre,
+.chat-markdown table {
+  margin: 0.45em 0;
+}
+.chat-markdown ul,
+.chat-markdown ol {
+  padding-left: 1.5em;
+}
+.chat-markdown blockquote {
+  border-left: 2px solid var(--line, currentColor);
+  margin-left: 0;
+  padding-left: 0.8em;
+  opacity: 0.82;
+}
+.chat-markdown a {
+  color: var(--link, inherit);
+  text-decoration: underline;
+}
+.chat-markdown :not(pre) > code {
+  border-radius: 4px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.14));
+  padding: 0.08em 0.3em;
+  font-size: 0.92em;
+}
+.chat-code-block {
+  position: relative;
+  margin: 0.55em 0;
+}
+.chat-code-block pre {
+  overflow: auto;
+  margin: 0;
+  padding: 0.8em;
+  border: 1px solid var(--line, rgba(127, 127, 127, 0.25));
+  border-radius: 7px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.1));
+  white-space: pre;
+}
+.chat-code-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 0 0 4px;
+}
+.chat-code-copy {
+  border: 1px solid var(--line, rgba(127, 127, 127, 0.3));
+  border-radius: 5px;
+  background: var(--surface, Canvas);
+  color: inherit;
+  padding: 3px 7px;
+  font: inherit;
+  font-size: 0.75em;
+  cursor: pointer;
+}
+.chat-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+}
+.chat-markdown th,
+.chat-markdown td {
+  border: 1px solid var(--line, rgba(127, 127, 127, 0.3));
+  padding: 0.3em 0.55em;
+}

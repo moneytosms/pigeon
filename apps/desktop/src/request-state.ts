@@ -23,7 +23,8 @@ export function requestState(question: Message, rows: Message[], now: number) {
   if (!question.mine || question.kind !== "human" || !question.target) return;
   const answer = rows.find((row) => followsQuestion(row, question));
   if (answer) return answer.kind === "ask_status" ? receiptText(answer) : "Answered";
-  if (now - question.at >= 15 * 60) return "Expired";
+  // A recipient may have held this request in DND beyond the usual window.
+  if (now - question.at >= 15 * 60) return "No reply yet";
   return question.delivered ? "Checking…" : "Queued";
 }
 

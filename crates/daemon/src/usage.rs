@@ -1,9 +1,11 @@
 //! Owner-only usage and stats (#75). Off until the owner turns it on. Reads
-//! the Claude Code and Codex transcripts already on this machine, read only,
+//! the Claude Code and Codex transcripts, Antigravity conversation files and
+//! the OpenCode database already on this machine, read only,
 //! and keeps only token counts, model names and times in memory. An optional
 //! loopback OTLP receiver takes Claude Code's own metrics. No model is called,
-//! nothing is sent to a room and nothing leaves the machine.
-use pigeon_usage::{Limit, Options, Record, claude, codex, otel};
+//! nothing is sent to a room. The optional quota check uses the signed-in
+//! Antigravity CLI to request account limits and reads local Orca quota data.
+use pigeon_usage::{Limit, Options, Record, antigravity, claude, codex, opencode, otel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -23,7 +25,7 @@ use std::{
 
 type Out<T> = Result<T, String>;
 
-const KEEP_SECS: u64 = 35 * 86_400;
+const KEEP_SECS: u64 = 92 * 86_400;
 const MAX_FILES: usize = 4000;
 const MAX_DEPTH: usize = 6;
 const MAX_LINE: usize = 4 * 1024 * 1024;
@@ -40,6 +42,8 @@ pub struct Settings {
     pub enabled: bool,
     pub claude: bool,
     pub codex: bool,
+    pub antigravity: bool,
+    pub opencode: bool,
     pub limit_alert: u64,
     pub otel: bool,
     pub otel_port: u16,
@@ -52,6 +56,8 @@ impl Default for Settings {
             enabled: false,
             claude: true,
             codex: true,
+            antigravity: true,
+            opencode: true,
             limit_alert: 80,
             otel: false,
             otel_port: DEFAULT_OTEL_PORT,
@@ -71,9 +77,19 @@ struct FileScan {
     limits: Vec<Limit>,
 }
 
+/// A SQLite file another agent writes: re-read whole when it or its WAL
+/// changes.
+#[derive(Default)]
+struct DbScan {
+    seen: (i64, i64, u64),
+    records: Vec<Record>,
+}
+
 #[derive(Default)]
 struct Scan {
     files: HashMap<PathBuf, FileScan>,
+    dbs: HashMap<PathBuf, DbScan>,
+    quotas: crate::provider::quotas::Snapshot,
     at: Option<Instant>,
     truncated: bool,
 }
@@ -179,6 +195,47 @@ fn claude_roots() -> Vec<PathBuf> {
     roots.into_iter().map(|r| r.join("projects")).collect()
 }
 
+/// OpenCode's database: `$XDG_DATA_HOME/opencode/opencode.db`, else under
+/// `~/.local/share`.
+fn opencode_db() -> Option<PathBuf> {
+    absolute(env::var_os("XDG_DATA_HOME"))
+        .or_else(|| home_dir().map(|h| h.join(".local/share")))
+        .map(|d| d.join("opencode/opencode.db"))
+}
+
+/// Antigravity's per-conversation databases.
+fn antigravity_dbs(cutoff: u64, out: &mut Vec<PathBuf>) {
+    let Some(dir) = home_dir().map(|h| h.join(".gemini/antigravity/conversations")) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let path = e.path();
+        if out.len() < MAX_FILES
+            && path.extension().is_some_and(|x| x == "db")
+            && e.file_type().is_ok_and(|t| t.is_file())
+            && {
+                let (db, wal, _) = changed(&path);
+                db.max(wal) >= cutoff as i64
+            }
+        {
+            out.push(path);
+        }
+    }
+}
+
+/// Modification times of a database and its WAL, plus the WAL's length.
+fn changed(path: &Path) -> (i64, i64, u64) {
+    let wal = PathBuf::from(format!("{}-wal", path.display()));
+    let db = fs::metadata(path).map(|m| m.mtime()).unwrap_or(0);
+    let (wt, wl) = fs::metadata(wal)
+        .map(|m| (m.mtime(), m.len()))
+        .unwrap_or((0, 0));
+    (db, wt, wl)
+}
+
 fn codex_roots() -> Vec<PathBuf> {
     let Some(base) =
         absolute(env::var_os("CODEX_HOME")).or_else(|| home_dir().map(|h| h.join(".codex")))
@@ -239,8 +296,6 @@ fn read_file(path: &Path, codex_file: bool, scan: &mut FileScan, budget: &mut u6
     if meta.len() == scan.len && meta.mtime() == scan.mtime {
         return;
     }
-    scan.len = meta.len();
-    scan.mtime = meta.mtime();
     let mut reader = BufReader::new(file);
     if reader.seek(SeekFrom::Start(scan.offset)).is_err() {
         return;
@@ -254,8 +309,14 @@ fn read_file(path: &Path, codex_file: bool, scan: &mut FileScan, budget: &mut u6
         else {
             return;
         };
-        if n == 0 || *budget < n as u64 {
+        if n == 0 {
+            // Read to the end: skip this file until it changes again.
+            scan.len = meta.len();
+            scan.mtime = meta.mtime();
             return;
+        }
+        if *budget < n as u64 {
+            return; // resume here on the next scan
         }
         if line.last() != Some(&b'\n') {
             if n > MAX_LINE {
@@ -292,13 +353,39 @@ fn rescan(s: &Settings, scan: &mut Scan, at: u64) {
             walk(&root, cutoff, true, &mut files);
         }
     }
-    scan.truncated = files.len() >= MAX_FILES;
+    let mut dbs: Vec<(PathBuf, bool)> = Vec::new();
+    if s.opencode
+        && let Some(p) = opencode_db().filter(|p| p.is_file())
+    {
+        dbs.push((p, true));
+    }
+    if s.antigravity {
+        let mut found = Vec::new();
+        antigravity_dbs(cutoff, &mut found);
+        dbs.extend(found.into_iter().map(|p| (p, false)));
+    }
+    scan.dbs.retain(|p, _| dbs.iter().any(|(d, _)| d == p));
+    for (path, is_opencode) in &dbs {
+        let seen = changed(path);
+        let entry = scan.dbs.entry(path.clone()).or_default();
+        if entry.seen != seen {
+            entry.seen = seen;
+            entry.records = if *is_opencode {
+                opencode::read(path, cutoff)
+            } else {
+                antigravity::read(path, cutoff)
+            };
+        }
+        entry.records.retain(|r| r.at >= cutoff);
+    }
+    scan.truncated = files.len() >= MAX_FILES || dbs.len() >= MAX_FILES;
     let keep: std::collections::HashSet<&PathBuf> = files.iter().map(|(p, _)| p).collect();
     scan.files.retain(|p, _| keep.contains(p));
-    let mut budget = MAX_READ_PER_SCAN;
+    // One budget per provider, so a large Claude history can't starve Codex.
+    let mut budgets = [MAX_READ_PER_SCAN; 2];
     for (path, codex_file) in &files {
         let entry = scan.files.entry(path.clone()).or_default();
-        read_file(path, *codex_file, entry, &mut budget);
+        read_file(path, *codex_file, entry, &mut budgets[*codex_file as usize]);
         entry.records.retain(|r| r.at >= cutoff);
         if let Some(last) = entry.limits.last().cloned() {
             entry
@@ -341,8 +428,28 @@ fn report(home: &Path, req: &Value) -> Out<Value> {
             .filter(|d| (1..=30).contains(d))
             .ok_or("invalid_request")? as u32,
     };
+    let range = match req.get("range") {
+        None => None,
+        Some(Value::String(v)) if ["24h", "7d", "30d", "90d"].contains(&v.as_str()) => {
+            Some(v.as_str())
+        }
+        Some(_) => return Err("invalid_request".into()),
+    };
+    let provider = match req.get("provider") {
+        None => None,
+        Some(Value::String(v)) if v == "claude" => Some(pigeon_usage::Provider::Claude),
+        Some(Value::String(v)) if v == "codex" => Some(pigeon_usage::Provider::Codex),
+        Some(Value::String(v)) if v == "antigravity" => Some(pigeon_usage::Provider::Antigravity),
+        Some(Value::String(v)) if v == "opencode" => Some(pigeon_usage::Provider::OpenCode),
+        Some(_) => return Err("invalid_request".into()),
+    };
     let at = now();
+    let quotas = (req["quotas"] == true).then(|| crate::provider::quotas::snapshot(&s, at));
     let mut guard = SCAN.lock().map_err(|_| "usage_unavailable")?;
+    // A provider may have been disabled during the CLI check.
+    if quotas.is_some() && settings(home) != s {
+        return Err("usage_settings_changed".into());
+    }
     let scan = guard.get_or_insert_with(Scan::default);
     if scan.at.is_none_or(|t| t.elapsed() >= RESCAN) || req["refresh"] == true {
         rescan(&s, scan, at);
@@ -351,13 +458,25 @@ fn report(home: &Path, req: &Value) -> Out<Value> {
         .files
         .values()
         .flat_map(|f| f.records.iter().cloned())
+        .chain(scan.dbs.values().flat_map(|d| d.records.iter().cloned()))
         .collect();
+    if let Some(snapshot) = quotas {
+        scan.quotas = snapshot;
+    }
+    let signed_in = scan.quotas.signed_in.clone();
     let limits: Vec<Limit> = scan
         .files
         .values()
         .flat_map(|f| f.limits.iter().cloned())
+        .chain(
+            scan.quotas
+                .limits
+                .iter()
+                .filter(|l| l.resets_at == 0 || l.resets_at > at)
+                .cloned(),
+        )
         .collect();
-    let files = scan.files.len();
+    let files = scan.files.len() + scan.dbs.len();
     let truncated = scan.truncated;
     drop(guard);
     let mut records = records;
@@ -383,7 +502,14 @@ fn report(home: &Path, req: &Value) -> Out<Value> {
         Value::Null
     };
     let mut out = serde_json::to_value(built).map_err(|_| "usage_unavailable")?;
+    if let Some(name) = range {
+        out["range"] = serde_json::to_value(pigeon_usage::build_range(
+            &records, at, offset, name, provider,
+        ))
+        .map_err(|_| "usage_unavailable")?;
+    }
     out["enabled"] = json!(true);
+    out["signed_in"] = json!(signed_in);
     out["settings"] = public(&s);
     out["asks"] = asks;
     out["otel"] = otel;
@@ -396,7 +522,8 @@ fn report(home: &Path, req: &Value) -> Out<Value> {
 /// Settings as views see them. The OTLP token appears only on the owner socket,
 /// through `usage_otel`, so a browser view never holds it.
 fn public(s: &Settings) -> Value {
-    json!({"enabled":s.enabled,"claude":s.claude,"codex":s.codex,"limit_alert":s.limit_alert,
+    json!({"enabled":s.enabled,"claude":s.claude,"codex":s.codex,
+        "antigravity":s.antigravity,"opencode":s.opencode,"limit_alert":s.limit_alert,
         "otel":s.otel,"otel_port":s.otel_port})
 }
 
@@ -421,6 +548,12 @@ fn set(home: &Path, req: &Value) -> Out<Value> {
     if let Some(v) = flag("codex")? {
         s.codex = v;
     }
+    if let Some(v) = flag("antigravity")? {
+        s.antigravity = v;
+    }
+    if let Some(v) = flag("opencode")? {
+        s.opencode = v;
+    }
     if let Some(v) = req.get("limit_alert") {
         s.limit_alert = v
             .as_u64()
@@ -437,6 +570,7 @@ fn set(home: &Path, req: &Value) -> Out<Value> {
     } else if let Ok(mut guard) = SCAN.lock()
         && let Some(scan) = guard.as_mut()
     {
+        scan.quotas = Default::default();
         scan.at = None;
     }
     Ok(public(&s))
@@ -676,6 +810,24 @@ mod tests {
         assert_eq!(scan.records.len(), 1);
         f.write_all(&line[20..]).unwrap();
         f.write_all(b"\n").unwrap();
+        read_file(&path, false, &mut scan, &mut budget);
+        assert_eq!(scan.records.len(), 2);
+    }
+
+    #[test]
+    fn resumes_a_file_the_budget_cut_short() {
+        let dir = home();
+        let path = dir.path().join("a.jsonl");
+        let line = br#"{"type":"assistant","timestamp":"2026-12-15T05:00:00Z","sessionId":"s","requestId":"r1","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":5}}}"#;
+        let second = String::from_utf8_lossy(line)
+            .replace("m1", "m2")
+            .replace("r1", "r2");
+        fs::write(&path, [&line[..], b"\n", second.as_bytes(), b"\n"].concat()).unwrap();
+        let mut scan = FileScan::default();
+        let mut budget = line.len() as u64 + 1;
+        read_file(&path, false, &mut scan, &mut budget);
+        assert_eq!(scan.records.len(), 1);
+        let mut budget = u64::MAX;
         read_file(&path, false, &mut scan, &mut budget);
         assert_eq!(scan.records.len(), 2);
     }

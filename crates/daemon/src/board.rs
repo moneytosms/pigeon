@@ -617,6 +617,22 @@ pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
             let (board, cache) = read(home);
             Ok(view(&board, &cache))
         }
+        Some("board_rename") => {
+            let goal = text(req, "goal", 64)?;
+            let item = text(req, "item", 64)?;
+            let title = text(req, "text", MAX_TEXT)?;
+            edit(home, |b| {
+                let row = list_items(b, &goal)?
+                    .iter_mut()
+                    .find(|i| i.id == item)
+                    .ok_or("item_not_found")?;
+                row.text = title;
+                row.updated_at = now();
+                Ok(())
+            })?;
+            let (board, cache) = read(home);
+            Ok(view(&board, &cache))
+        }
         _ => Err("unsupported".into()),
     }
 }
@@ -694,6 +710,47 @@ mod tests {
         assert_eq!(v["metrics"][0]["guess"], Value::Null);
         let v = request(h, &json!({"op":"board_remove","goal":goal})).unwrap();
         assert_eq!(v["goals"], json!([]));
+    }
+
+    #[test]
+    fn list_item_rename() {
+        let dir = home();
+        let h = dir.path();
+        let v = request(h, &json!({"op":"board_add","source":"list","name":"Today"})).unwrap();
+        let goal = v["added"].as_str().unwrap().to_owned();
+        let v = request(
+            h,
+            &json!({"op":"board_item","goal":goal,"text":"Write the panel"}),
+        )
+        .unwrap();
+        let item = v["lanes"][0]["items"][0]["key"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let v = request(
+            h,
+            &json!({"op":"board_rename","goal":goal,"item":item,"text":"  Write the harbor panel "}),
+        )
+        .unwrap();
+        assert_eq!(v["lanes"][0]["items"][0]["title"], "Write the harbor panel");
+        assert_eq!(v["lanes"][0]["items"][0]["key"], item);
+        for bad in [
+            json!({"op":"board_rename","goal":goal,"item":item,"text":"   "}),
+            json!({"op":"board_rename","goal":goal,"item":item,"text":"x".repeat(MAX_TEXT + 1)}),
+            json!({"op":"board_rename","goal":goal,"item":item}),
+            json!({"op":"board_rename","goal":goal,"item":"nope","text":"Ship it"}),
+        ] {
+            assert!(request(h, &bad).is_err(), "{bad}");
+        }
+        let v = request(h, &json!({"op":"board_add","source":"repo","repo":"a/b"})).unwrap();
+        let repo = v["added"].as_str().unwrap().to_owned();
+        assert_eq!(
+            request(
+                h,
+                &json!({"op":"board_rename","goal":repo,"item":item,"text":"Ship it"})
+            ),
+            Err("not_a_list".into())
+        );
     }
 
     #[test]

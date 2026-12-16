@@ -14,9 +14,13 @@
     "build:relay": "tsc --noEmit && vite build --config vite.relay.config.mjs"
   },
   "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "ghostty-web": "0.4.0",
     "lucide-react": "1.91.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
   },
   "devDependencies": {
     "@types/react": "19.3.3",

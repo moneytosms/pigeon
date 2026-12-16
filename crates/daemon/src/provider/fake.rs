@@ -1,4 +1,4 @@
-use super::{Provider, Readiness, Session};
+use super::{Provider, Readiness, Session, guard};
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
@@ -28,13 +28,19 @@ impl Provider for Adapter {
             at: crate::now().map_err(|_| "clock")?,
         }])
     }
-    fn ask(
+    fn ask_with_context(
         &self,
-        _: &Path,
+        project: &Path,
         question: &str,
         session: Option<&str>,
         cancelled: &AtomicBool,
+        board: bool,
+        _: &super::RoomContext,
     ) -> Result<String, String> {
+        if board {
+            // The same empty-folder step a real adapter runs for board runs.
+            guard::board_prompt(project, question)?;
+        }
         if session.is_some() && session != Some("fixture") {
             return Err("not_found".into());
         }
