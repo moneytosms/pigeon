@@ -33,24 +33,97 @@ const COLORS: Record<ProviderName, string> = {
 const get = (key: string, fallback: string) =>
   localStorage.getItem(`usage-${key}`) ?? fallback;
 export function Usage({ api }: { api: API }) {
-  return (
-    <Page title="Usage" icon={<Gauge />}>
-      <UsageBody api={api} />
-    </Page>
-  );
-}
-function UsageBody({ api }: { api: API }) {
-  const [view, setView] = useState<UsageView>(),
-    [problem, warn] = useState(""),
-    [busy, pending] = useState(false);
   const [range, setRange] = useState(get("range", "7d")),
     [metric, setMetric] = useState(get("metric", "cost")),
     [provider, setProvider] = useState(get("provider", "all")),
+    [busy, setBusy] = useState(false);
+  const refresh = () => window.dispatchEvent(new CustomEvent("usage-refresh"));
+  return (
+    <Page
+      title="Usage"
+      icon={<Gauge />}
+      actions={
+        <div className="usage-controls">
+          <Select
+            label="Provider"
+            value={provider}
+            onChange={setProvider}
+            options={[
+              { value: "all", label: "All providers" },
+              {
+                value: "claude",
+                label: "Claude Code",
+                icon: <ProviderIcon id="claude" />,
+              },
+              {
+                value: "codex",
+                label: "Codex",
+                icon: <ProviderIcon id="codex" />,
+              },
+            ]}
+          />
+          <Segmented
+            label="Range"
+            value={range}
+            onChange={setRange}
+            options={[
+              { value: "24h", label: "Past 24h" },
+              { value: "7d", label: "7 days" },
+              { value: "30d", label: "30 days" },
+              { value: "90d", label: "90 days" },
+            ]}
+          />
+          <Segmented
+            label="Metric"
+            value={metric}
+            onChange={setMetric}
+            options={[
+              { value: "cost", label: "Cost" },
+              { value: "tokens", label: "Tokens" },
+              { value: "limits", label: "Limits" },
+            ]}
+          />
+          <IconButton
+            aria-label="Refresh usage"
+            title="Refresh"
+            icon={<RefreshCw size={16} />}
+            disabled={busy}
+            onClick={refresh}
+          />
+        </div>
+      }
+    >
+      <UsageBody
+        api={api}
+        range={range}
+        metric={metric}
+        provider={provider}
+        setBusy={setBusy}
+      />
+    </Page>
+  );
+}
+function UsageBody({
+  api,
+  range,
+  metric,
+  provider,
+  setBusy,
+}: {
+  api: API;
+  range: string;
+  metric: string;
+  provider: string;
+  setBusy: (v: boolean) => void;
+}) {
+  const [view, setView] = useState<UsageView>(),
+    [problem, warn] = useState(""),
     [table, setTable] = useState("model"),
     [settings, setSettings] = useState(false),
-    [hover, setHover] = useState(0);
+    [hover, setHover] = useState(0),
+    [chartActive, setChartActive] = useState(false);
   const load = async (refresh = false) => {
-    pending(true);
+    setBusy(true);
     try {
       setView(
         await api<UsageView>({
@@ -65,7 +138,7 @@ function UsageBody({ api }: { api: API }) {
     } catch (e) {
       warn(plainError(e));
     } finally {
-      pending(false);
+      setBusy(false);
     }
   };
   useEffect(() => {
@@ -73,6 +146,11 @@ function UsageBody({ api }: { api: API }) {
     localStorage.setItem("usage-metric", metric);
     localStorage.setItem("usage-provider", provider);
     void load();
+  }, [range, provider]);
+  useEffect(() => {
+    const handler = () => void load(true);
+    window.addEventListener("usage-refresh", handler);
+    return () => window.removeEventListener("usage-refresh", handler);
   }, [range, provider]);
   const change = async (req: Record<string, boolean | number>) => {
     try {
@@ -138,59 +216,9 @@ function UsageBody({ api }: { api: API }) {
   const tokenSum = tokenTypes.reduce((n, [, v]) => n + v, 0);
   return (
     <div className="usage">
-      <div className="usage-toolbar">
-        <span className="hint">
-          Estimated at API prices. Pro and Max plans aren't billed per token.
-        </span>
-        <div>
-          <Select
-            label="Provider"
-            value={provider}
-            onChange={setProvider}
-            options={[
-              { value: "all", label: "All providers" },
-              {
-                value: "claude",
-                label: "Claude Code",
-                icon: <ProviderIcon id="claude" />,
-              },
-              {
-                value: "codex",
-                label: "Codex",
-                icon: <ProviderIcon id="codex" />,
-              },
-            ]}
-          />
-          <Segmented
-            label="Range"
-            value={range}
-            onChange={setRange}
-            options={[
-              { value: "24h", label: "Past 24h" },
-              { value: "7d", label: "7 days" },
-              { value: "30d", label: "30 days" },
-              { value: "90d", label: "90 days" },
-            ]}
-          />
-          <Segmented
-            label="Metric"
-            value={metric}
-            onChange={setMetric}
-            options={[
-              { value: "cost", label: "Cost" },
-              { value: "tokens", label: "Tokens" },
-              { value: "limits", label: "Limits" },
-            ]}
-          />
-          <IconButton
-            aria-label="Refresh usage"
-            title="Refresh"
-            icon={<RefreshCw size={16} />}
-            disabled={busy}
-            onClick={() => load(true)}
-          />
-        </div>
-      </div>
+      <p className="usage-note">
+        Estimated at API prices. Pro and Max plans aren't billed per token.
+      </p>
       {problem && <p role="alert">{problem}</p>}
       {view.alerts.length > 0 && (
         <ul className="usage-alerts">
@@ -235,12 +263,34 @@ function UsageBody({ api }: { api: API }) {
                     <b>{providerName(p.provider)}</b>
                     <small>{p.sessions} sessions</small>
                     <small>
-                      {formatShare(p.share)} of {costMode ? "cost" : "tokens"} ·{" "}
-                      {costMode ? formatTokens(p.total) : formatCost(p.cost)}
-                      {p.unpriced > 0 ? " · partly unpriced" : ""}
+                      {formatShare(
+                        costMode && p.cost > 0
+                          ? p.cost /
+                              data.providers.reduce(
+                                (sum, row) => sum + row.cost,
+                                0,
+                              )
+                          : p.share,
+                      )}{" "}
+                      of {costMode && p.unpriced < p.total ? "cost" : "tokens"}{" "}
+                      ·{" "}
+                      {costMode
+                        ? p.total > 0 && p.unpriced >= p.total
+                          ? "Unpriced"
+                          : formatTokens(p.total)
+                        : formatCost(p.cost)}
+                      {p.total > 0 && p.unpriced >= p.total
+                        ? " · partly unpriced"
+                        : p.unpriced > 0
+                          ? " · partly unpriced"
+                          : ""}
                     </small>
                   </div>
-                  <b>{amount(p.total, p.cost)}</b>
+                  <b>
+                    {costMode && p.total > 0 && p.unpriced >= p.total
+                      ? "Unpriced"
+                      : amount(p.total, p.cost)}
+                  </b>
                 </div>
               ))}
               <small>
@@ -267,6 +317,15 @@ function UsageBody({ api }: { api: API }) {
                   tabIndex={0}
                   role="group"
                   aria-label="Usage chart; use left and right arrows to inspect buckets"
+                  onFocus={() => setChartActive(true)}
+                  onBlur={(e) => {
+                    if (
+                      !e.currentTarget.contains(e.relatedTarget as Node | null)
+                    )
+                      setChartActive(false);
+                  }}
+                  onMouseEnter={() => setChartActive(true)}
+                  onMouseLeave={() => setChartActive(false)}
                   onKeyDown={(e) => {
                     if (e.key === "ArrowRight") {
                       e.preventDefault();
@@ -354,22 +413,24 @@ function UsageBody({ api }: { api: API }) {
                       onMouseEnter={() => setHover(i)}
                     />
                   ))}
-                  <div className="chart-tip" aria-live="polite">
-                    {data.buckets[hover] && (
-                      <>
-                        <b>{bucketLabel(data.buckets[hover].start)}</b>
-                        {series.map((line) => (
-                          <span key={line.name}>
-                            <i style={{ background: COLORS[line.name] }} />
-                            {providerName(line.name)}{" "}
-                            {costMode
-                              ? formatCost(line.values[hover])
-                              : formatTokens(line.values[hover])}
-                          </span>
-                        ))}
-                      </>
-                    )}
-                  </div>
+                  {chartActive && (
+                    <div className="chart-tip" aria-live="polite">
+                      {data.buckets[hover] && (
+                        <>
+                          <b>{bucketLabel(data.buckets[hover].start)}</b>
+                          {series.map((line) => (
+                            <span key={line.name}>
+                              <i style={{ background: COLORS[line.name] }} />
+                              {providerName(line.name)}{" "}
+                              {costMode
+                                ? formatCost(line.values[hover])
+                                : formatTokens(line.values[hover])}
+                            </span>
+                          ))}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="chart-xlabels">
                   {[
