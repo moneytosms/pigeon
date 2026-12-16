@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { API } from "./view-api.ts";
+import { Button, Checkbox, Select, TextArea } from "./ui/components.tsx";
 import { ago, finishText, safeLink, METRICS } from "./board-model.ts";
 import {
   agentError,
@@ -42,7 +43,9 @@ export function AgentBoard({ api }: { api: API }) {
       const v = await api<AgentBoardView>(req);
       set(v);
       if (v.outcome === "unchanged")
-        warn("Nothing changed since the last design. Use Redo to make a new one.");
+        warn(
+          "Nothing changed since the last design. Use Redo to make a new one.",
+        );
       return v;
     } catch (e) {
       warn(agentError(e instanceof Error ? e.message : String(e)));
@@ -66,7 +69,11 @@ export function AgentBoard({ api }: { api: API }) {
   if (!view) return <p>{problem || "Loading…"}</p>;
   const picked = provider ?? view.provider ?? "";
   const minutes = every ?? view.every;
-  const draft = { ...view, every: minutes, runs_per_day: Math.floor(1440 / minutes) };
+  const draft = {
+    ...view,
+    every: minutes,
+    runs_per_day: Math.floor(1440 / minutes),
+  };
 
   const turnOn = async () => {
     const saved = await run({
@@ -89,7 +96,7 @@ export function AgentBoard({ api }: { api: API }) {
         {view.pending && <p>A timed redesign is due. Press Run now.</p>}
         <label>
           What should the board show?
-          <textarea
+          <TextArea
             dir="auto"
             maxLength={500}
             value={wish ?? view.instruction}
@@ -97,45 +104,45 @@ export function AgentBoard({ api }: { api: API }) {
             onChange={(e) => write(e.target.value)}
           />
         </label>
-        <button
-          type="button"
-          disabled={busy || wish === undefined || wish === view.instruction}
-          onClick={async () => {
-            if (await run({ op: "agent_board_set", instruction: wish ?? "" }))
-              write(undefined);
-          }}
-        >
-          Save
-        </button>
+        <div className="agent-footer">
+          <Button
+            variant="primary"
+            type="button"
+            disabled={busy || wish === undefined || wish === view.instruction}
+            onClick={async () => {
+              if (await run({ op: "agent_board_set", instruction: wish ?? "" }))
+                write(undefined);
+            }}
+          >
+            Save
+          </Button>
+        </div>
         <div className="agent-row">
           <label>
             Provider{" "}
-            <select
+            <Select
+              label="Provider"
               value={picked}
+              options={[
+                { value: "", label: "Pick one", disabled: true },
+                ...PROVIDERS.map((p) => ({ value: p, label: p })),
+              ]}
               disabled={busy || view.enabled}
-              onChange={(e) => choose(e.target.value)}
-            >
-              <option value="" disabled>
-                Pick one
-              </option>
-              {PROVIDERS.map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
+              onChange={choose}
+            />
           </label>
           <label>
             Every{" "}
-            <select
-              value={minutes}
+            <Select
+              label="Every"
+              value={String(minutes)}
+              options={view.every_options.map((m) => ({
+                value: String(m),
+                label: `${m} minutes`,
+              }))}
               disabled={busy || view.enabled}
-              onChange={(e) => setEvery(Number(e.target.value))}
-            >
-              {view.every_options.map((m) => (
-                <option key={m} value={m}>
-                  {m} minutes
-                </option>
-              ))}
-            </select>
+              onChange={(v) => setEvery(Number(v))}
+            />
           </label>
         </div>
         <small>
@@ -178,8 +185,8 @@ export function AgentBoard({ api }: { api: API }) {
         </div>
         {view.provider && (
           <label className="agent-unattended">
-            <input
-              type="checkbox"
+            <Checkbox
+              label="Let timed runs go without me"
               checked={Boolean(view.unattended_on)}
               disabled={busy}
               onChange={(e) =>
@@ -192,8 +199,7 @@ export function AgentBoard({ api }: { api: API }) {
                     })
                   : run({ op: "agent_board_set", unattended: false })
               }
-            />{" "}
-            Let timed runs go without me
+            />
           </label>
         )}
         {problem && <p role="alert">{problem}</p>}
@@ -225,7 +231,9 @@ export function AgentBoard({ api }: { api: API }) {
                             ? lane.metrics.blocked.count
                             : m === "quiet"
                               ? lane.metrics.quiet.count
-                              : lane.metrics.closed.map((w) => w.count).join(", ")}
+                              : lane.metrics.closed
+                                  .map((w) => w.count)
+                                  .join(", ")}
                   </small>
                 ))}
                 {lane.groups.map((g) => (
