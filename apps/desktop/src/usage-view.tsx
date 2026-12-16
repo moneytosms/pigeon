@@ -3,6 +3,7 @@ import { Gauge, RefreshCw } from "lucide-react";
 import { Page, PageEmpty } from "./page.tsx";
 import "./usage.css";
 import type { API } from "./view-api.ts";
+import { plainError } from "./capabilities.ts";
 import {
   alertText,
   compact,
@@ -43,7 +44,7 @@ function UsageBody({ api }: { api: API }) {
       );
       warn("");
     } catch (e) {
-      warn(e instanceof Error ? e.message : String(e));
+      warn(plainError(e));
     } finally {
       pending(false);
     }
@@ -53,7 +54,7 @@ function UsageBody({ api }: { api: API }) {
       await api({ op: "usage_set", ...req });
       await load();
     } catch (e) {
-      warn(e instanceof Error ? e.message : String(e));
+      warn(plainError(e));
     }
   };
 
@@ -66,17 +67,10 @@ function UsageBody({ api }: { api: API }) {
   if (!view) return <PageEmpty>{problem || "Reading usage…"}</PageEmpty>;
   if (!view.enabled)
     return (
-      <div className="board">
+      <PageEmpty action={<button className="primary" onClick={() => change({ enabled: true })}>Turn on usage</button>}>
         {problem && <p role="alert">{problem}</p>}
-        <p>
-          See tokens, an estimated cost, your limits and teammate asks. Pigeon
-          reads the Claude Code and Codex logs already on this computer. It
-          calls no model and sends nothing anywhere.
-        </p>
-        <button className="primary" onClick={() => change({ enabled: true })}>
-          Turn on usage
-        </button>
-      </div>
+        Turn on usage to see tokens, estimated costs, limits and teammate asks. Pigeon reads local Claude Code and Codex logs.
+      </PageEmpty>
     );
 
   const days = view.days;
@@ -96,7 +90,7 @@ function UsageBody({ api }: { api: API }) {
           <RefreshCw />
         </button>
       </div>
-      {problem && <p role="alert">{problem}</p>}
+      {problem && <p role="alert">{plainError(problem)}</p>}
       {view.alerts.length > 0 || view.asks?.alert ? (
         <ul className="usage-alerts" role="status">
           {view.alerts.map((a, i) => (
