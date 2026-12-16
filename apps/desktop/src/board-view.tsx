@@ -80,7 +80,7 @@ function Bar({ percent }: { percent: number }) {
   );
 }
 
-export function RoadmapBoard({ api }: { api: API }) {
+export function Board({ api }: { api: API }) {
   const [view, set] = useState<BoardView>();
   const [tab, pick] = useState<Tab>("Progress");
   const [problem, warn] = useState("");

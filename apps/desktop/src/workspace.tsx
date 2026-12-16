@@ -56,7 +56,7 @@ import { END_PRESETS, endLine, endPreset, type EndPreset } from "./lifetime.ts";
 import type { ReplyChip } from "./reply.ts";
 import { Help } from "./help.tsx";
 import { focusComposer, stepRoom, useShortcuts } from "./shortcuts.ts";
-import { RoadmapBoard } from "./board-view.tsx";
+import { Board } from "./board-view.tsx";
 import { Usage } from "./usage-view.tsx";
 import { AgentWatch, useWatchCount } from "./watch-view.tsx";
 import {
@@ -973,7 +973,7 @@ export function Workspace({ api }: { api: API }) {
       {panel && (
         <Sheet title={panel} close={() => show()}>
           {panel === "Rooms" && <div className="nav">{nav}</div>}
-          {panel === "Roadmap board" && <RoadmapBoard api={api} />}
+          {panel === "Roadmap board" && <Board api={api} />}
           {panel === "Usage" && <Usage api={api} />}
           {panel === "Room members" && people}
           {panel === "Search" && (
