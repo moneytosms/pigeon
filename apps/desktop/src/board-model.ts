@@ -92,6 +92,14 @@ const errors: Record<string, string> = {
   project_not_found: "Project not found, or you don't have access.",
   file_unavailable: "The roadmap file can't be read.",
   file_too_large: "The roadmap file is over 256 KiB.",
+  board_rename_failed: "The item title couldn't be changed.",
+  item_not_found: "That item is no longer on the board.",
+  not_list_goal: "Only items in Pigeon's own lists can be changed.",
+  not_a_list: "Only items in Pigeon's own lists can be changed.",
+  invalid_text: "Enter a title between 1 and 200 characters.",
+  goal_not_found: "That goal is no longer on the board.",
+  invalid_state: "Choose To do, Doing or Done.",
+  board_unavailable: "The board is busy. Try again.",
 };
 
 export function errorText(code: string | null | undefined) {
