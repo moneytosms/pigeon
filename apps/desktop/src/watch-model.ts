@@ -84,6 +84,20 @@ export function ago(now: number, at: number) {
   return `${Math.floor(s / 86400)}d`;
 }
 
+export function eventLabel(event: string, tool?: string) {
+  const labels: Record<string, string> = {
+    start: "Started",
+    prompt: "New request",
+    waiting: "Waiting for you",
+    sub_start: "Started a helper",
+    sub_stop: "Helper finished",
+    end: "Finished",
+  };
+  if (event === "tool") return `${tool ? "Ran" : "Used"} ${tool ?? "a tool"}`;
+  if (event === "waiting" && tool) return `Waiting to run ${tool}`;
+  return labels[event] ?? event.replaceAll("_", " ");
+}
+
 /** One plain line on what the agent is doing or waiting for. */
 export function doing(a: WatchAgent) {
   if (a.state === "waiting") return a.why ?? "Waiting for your answer";
@@ -219,6 +233,9 @@ export type Graph = {
 };
 
 export const ROW = 64;
+export const NODE_HEIGHT = ROW + 22;
+export const NODE_GAP = 16;
+export const NODE_PITCH = NODE_HEIGHT + NODE_GAP;
 const COLUMNS = [20, 250, 500];
 
 /** Folders on the left, their agents in the middle, subagents on the right.
@@ -251,7 +268,7 @@ export function layout(view: WatchView, finished: boolean): Graph {
         id: a.key,
         kind: "agent",
         x,
-        y: row * ROW + ROW / 2,
+        y: row * NODE_PITCH + NODE_HEIGHT / 2 + 2,
         agent: a,
         label: a.name,
       });
@@ -274,7 +291,7 @@ export function layout(view: WatchView, finished: boolean): Graph {
       id: `folder:${folder}`,
       kind: "folder",
       x: COLUMNS[0],
-      y: ((start + row) / 2) * ROW,
+      y: ((start + row - 1) * NODE_PITCH + NODE_HEIGHT) / 2 + 2,
       label:
         f?.label?.name ?? (folder ? (f?.place ?? folder) : "Unknown folder"),
     });
@@ -283,7 +300,7 @@ export function layout(view: WatchView, finished: boolean): Graph {
     (depthMax < COLUMNS.length
       ? COLUMNS[depthMax]
       : COLUMNS[2] + (depthMax - 2) * 230) + 230;
-  return { nodes, edges, width, height: Math.max(row, 1) * ROW + 24 };
+  return { nodes, edges, width, height: Math.max(row, 1) * NODE_PITCH + 24 };
 }
 
 export function errorText(e: unknown) {

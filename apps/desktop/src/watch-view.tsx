@@ -2,14 +2,17 @@ import { useEffect, useState } from "react";
 import { GitBranch, Pencil, Trash2, X } from "lucide-react";
 import type { API } from "./view-api.ts";
 import { Sprite } from "./watch-sprite.tsx";
-import { ProviderIcon } from "./provider-icon.tsx";
+import { ProviderIcon, providerName } from "./provider-icon.tsx";
+import { Button, Checkbox, EmptyState } from "./ui/components.tsx";
 import {
   COLORS,
   ROW,
+  NODE_HEIGHT,
   SPRITES,
   ago,
   doing,
   errorText,
+  eventLabel,
   finishedCount,
   labelRequest,
   layout,
@@ -227,7 +230,7 @@ function AgentCard({
         <button className="watch-name" onClick={toggle} aria-expanded={open}>
           <strong dir="auto">{agent.name}</strong>
           <small>
-            {agent.provider}
+            <ProviderIcon id={agent.provider} /> {providerName(agent.provider)}
             {agent.place && ` · ${agent.place}`}
           </small>
         </button>
@@ -252,9 +255,13 @@ function AgentCard({
                 <GitBranch /> {agent.branch}
               </span>
             )}
-            <span>{agent.tools} tool calls</span>
+            <span>
+              {agent.tools} tool call{agent.tools === 1 ? "" : "s"}
+            </span>
             {agent.failures > 0 && <span>{agent.failures} failed</span>}
-            <span title={agent.folder}>{agent.folder}</span>
+            <span title={agent.folder}>
+              {agent.folder.split("/").filter(Boolean).slice(-2).join("/")}
+            </span>
           </div>
           {editing ? (
             <Editor
@@ -283,8 +290,7 @@ function AgentCard({
             <ol className="watch-steps" aria-label="Recent steps">
               {[...agent.steps].reverse().map((s, i) => (
                 <li key={`${s.at}-${i}`}>
-                  <small>{ago(now, s.at)}</small> {s.event.replace("_", " ")}
-                  {s.tool && ` · ${s.tool}`}
+                  <small>{ago(now, s.at)}</small> {eventLabel(s.event, s.tool)}
                   {s.detail && ` · ${s.detail}`}
                 </li>
               ))}
@@ -360,9 +366,9 @@ function GraphView({
             >
               <rect
                 x={n.x}
-                y={n.y - ROW / 2 + 2}
+                y={n.y - NODE_HEIGHT / 2}
                 width={220}
-                height={ROW + 22}
+                height={NODE_HEIGHT}
                 rx={8}
               />
               <foreignObject
@@ -422,18 +428,19 @@ export function AgentWatch({
       {!view ? (
         <p>Reading your agents…</p>
       ) : !view.agents.length ? (
-        <div className="watch-empty">
-          <p>No agents running right now.</p>
-          <p>
-            In a terminal, run <code>pigeon watch setup claude</code> (or{" "}
-            <code>codex</code>, <code>generic</code>) and paste what it prints
-            into that agent’s settings.
-          </p>
-          <p>
-            Hooks report the step and tool name only, never prompts, commands or
-            code.
-          </p>
-        </div>
+        <EmptyState
+          title={
+            tab === "Live"
+              ? "No agents running"
+              : tab === "List"
+                ? "No agents to list"
+                : "No recent activity"
+          }
+        >
+          {tab === "Live"
+            ? "In a terminal, run pigeon watch setup claude (or codex, generic) and paste what it prints into that agent’s settings. Hooks report step and tool names only, never prompts, commands or code."
+            : "Agents and their activity will appear here when available."}
+        </EmptyState>
       ) : (
         <>
           <p className="watch-counts" role="status">
@@ -441,24 +448,23 @@ export function AgentWatch({
             working · <b>{view.counts.idle ?? 0}</b> your turn ·{" "}
             <b>{finishedCount(view)}</b> finished
           </p>
-          <div className="row spread">
-            <span>Live agents</span>
-            <div className="row">
-              <label className="row">
-                <input
-                  type="checkbox"
+          {tab === "Live" && (
+            <div className="row spread">
+              <span>Live agents</span>
+              <div className="row">
+                <Checkbox
+                  label={`Show finished${hidden > 0 && !finished ? ` (${hidden})` : ""}`}
                   checked={finished}
                   onChange={(e) => showFinished(e.target.checked)}
                 />
-                Show finished{hidden > 0 && !finished ? ` (${hidden})` : ""}
-              </label>
-              {hidden > 0 && (
-                <button onClick={() => void clear()}>
-                  <Trash2 /> Clear finished
-                </button>
-              )}
+                {hidden > 0 && (
+                  <Button variant="ghost" onClick={() => void clear()}>
+                    <Trash2 /> Clear finished
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
+          )}
           {tab === "Live" && (
             <>
               <div className="watch-live-layout">
@@ -470,13 +476,20 @@ export function AgentWatch({
                 />
                 {open && names.get(open) && (
                   <aside className="watch-detail">
-                    <button
-                      className="watch-detail-close"
-                      aria-label="Close details"
-                      onClick={() => setOpen(undefined)}
-                    >
-                      <X />
-                    </button>
+                    <header className="watch-detail-header">
+                      <strong>
+                        <ProviderIcon id={names.get(open)!.provider} />{" "}
+                        {providerName(names.get(open)!.provider)} ·{" "}
+                        {names.get(open)!.name}
+                      </strong>
+                      <button
+                        className="watch-detail-close"
+                        aria-label="Close details"
+                        onClick={() => setOpen(undefined)}
+                      >
+                        <X />
+                      </button>
+                    </header>
                     <AgentCard
                       agent={names.get(open)!}
                       now={view.now}
@@ -515,14 +528,11 @@ export function AgentWatch({
                 const a = names.get(s.key);
                 return (
                   <li key={`${s.key}-${s.at}-${i}`} className="row">
-                    {a && (
-                      <Sprite sprite={a.sprite} color={a.color} size={22} />
-                    )}
+                    {a && <ProviderIcon id={a.provider} />}
                     <small>{ago(view.now, s.at)}</small>
                     <strong dir="auto">{a?.name ?? s.key}</strong>
                     <span>
-                      {s.event.replace("_", " ")}
-                      {s.tool && ` · ${s.tool}`}
+                      {eventLabel(s.event, s.tool)}
                       {s.detail && ` · ${s.detail}`}
                     </span>
                   </li>
