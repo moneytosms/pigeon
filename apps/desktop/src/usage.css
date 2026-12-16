@@ -1,3 +1,106 @@
+.usage {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.usage-toolbar,
+.usage-toolbar > div,
+.usage-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.usage-overview {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.25fr);
+  gap: 12px;
+}
+.usage-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--raised);
+  display: grid;
+  gap: 12px;
+}
+.usage-card h2 {
+  font-size: 14px;
+  font-weight: 500;
+  margin: 0;
+  color: var(--muted);
+}
+.usage-total {
+  font-size: 36px;
+  font-weight: 500;
+}
+.provider-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.provider-row > div {
+  display: grid;
+  grid-template-columns: 20px auto 1fr;
+  align-items: center;
+  gap: 6px;
+}
+.provider-row small {
+  grid-column: 2/-1;
+  color: var(--muted);
+}
+.provider-row > b {
+  align-self: center;
+}
+.usage-card small,
+.hint {
+  color: var(--muted);
+}
+.chart-wrap {
+  height: 190px;
+  position: relative;
+  outline-offset: 4px;
+}
+.chart-wrap svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 46px,
+    var(--border) 47px,
+    transparent 48px
+  );
+}
+.chart-tip {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  padding: 5px 8px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.usage-totals {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(100px, 1fr));
+  gap: 12px;
+}
+.usage-totals div {
+  display: grid;
+  gap: 5px;
+}
+.usage-totals b {
+  font-size: 20px;
+  font-weight: 500;
+}
 .usage-alerts {
   margin: 0;
   padding: 8px 12px 8px 28px;
@@ -5,50 +108,74 @@
   background: var(--raised);
   color: var(--warning);
 }
-.usage-tiles {
+.usage-settings {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 8px;
+  justify-items: start;
+  gap: 10px;
 }
-.usage-tiles section {
+.usage-settings label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 30px;
+}
+.limit-row {
   display: grid;
-  gap: 4px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  grid-template-columns: 20px minmax(130px, 1fr) minmax(100px, 2fr) auto;
+  align-items: center;
+  gap: 10px;
 }
-.usage-tiles h3,
-.usage h3 {
-  margin: 0 0 4px;
-  font-size: 0.9em;
-  color: var(--muted);
+.limit-bar {
+  height: 6px;
+  border-radius: 8px;
+  background: var(--border);
+  overflow: hidden;
 }
-.usage-tiles strong {
-  font-size: 1.4em;
-}
-.usage-chart {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 80px;
-}
-.usage-chart div {
-  flex: 1;
-  height: 100%;
-  display: flex;
-  align-items: flex-end;
-}
-.usage-chart span {
+.limit-bar i {
   display: block;
-  width: 100%;
-  min-height: 1px;
-  border-radius: 2px 2px 0 0;
+  height: 100%;
   background: var(--accent);
 }
-.usage-chart div:hover span {
-  background: var(--action);
+@media (max-width: 1000px) {
+  .usage-overview {
+    grid-template-columns: 1fr;
+  }
+  .usage-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .limit-row {
+    grid-template-columns: 20px 1fr auto;
+  }
+  .limit-bar {
+    grid-column: 2;
+  }
+  .limit-row small {
+    grid-column: 3;
+  }
 }
-.usage details label {
-  display: block;
-  margin: 6px 0;
+@media (max-width: 760px) {
+  .usage-toolbar > div {
+    justify-content: flex-start;
+  }
+  .usage-totals {
+    grid-template-columns: 1fr 1fr;
+  }
+  .provider-row > div {
+    grid-template-columns: 20px 1fr;
+  }
+  .provider-row small {
+    grid-column: 2;
+  }
+  .limit-row {
+    grid-template-columns: 20px 1fr;
+  }
+  .limit-row span,
+  .limit-row small,
+  .limit-bar {
+    grid-column: 2;
+  }
+  .ui-table {
+    display: block;
+    overflow: auto;
+  }
 }

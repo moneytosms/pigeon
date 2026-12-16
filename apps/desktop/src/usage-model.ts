@@ -66,13 +66,23 @@ export type UsageView =
       days: Bucket[];
       hours: Bucket[];
       models: ModelRow[];
-      block: ({ active: boolean; cost_per_hour: number; projected_cost: number } & Totals) | null;
+      block:
+        | ({
+            active: boolean;
+            cost_per_hour: number;
+            projected_cost: number;
+          } & Totals)
+        | null;
       limits: LimitView[];
       alerts: Alert[];
       asks: AskStats | null;
-      otel: { today: Record<string, number>; week: Record<string, number> } | null;
+      otel: {
+        today: Record<string, number>;
+        week: Record<string, number>;
+      } | null;
       truncated: boolean;
       generated_at: number;
+      range?: RangeReport;
     };
 
 /** Seconds east of UTC, as the daemon's `offset` wants it. */
@@ -132,19 +142,68 @@ export function heights(values: number[]): number[] {
   return values.map((v) => (top > 0 ? Math.round((v / top) * 100) : 0));
 }
 
-export type RangeReport = { name: "24h" | "7d" | "30d" | "90d"; start: number; end: number; buckets: RangeBucket[]; providers: ProviderRow[]; totals: RangeTotals; models: RangeModelRow[] };
-export type RangeCell = { tokens: Tokens; total: number; cost: number; unpriced: number; sessions: number };
-export type RangeBucket = { start: number; providers: { claude?: RangeCell; codex?: RangeCell } };
-export type ProviderRow = { provider: ProviderName; sessions: number; tokens: Tokens; total: number; cost: number; unpriced: number; share: number };
-export type RangeModelRow = { provider: ProviderName; model: string; priced: boolean; tokens: Tokens; total: number; cost: number | null; sessions: number; share: number };
-export type RangeTotals = { tokens: Tokens; total: number; sessions: number; cost: number; unpriced: number; cache_savings: number | null };
+export type RangeReport = {
+  name: "24h" | "7d" | "30d" | "90d";
+  start: number;
+  end: number;
+  buckets: RangeBucket[];
+  providers: ProviderRow[];
+  totals: RangeTotals;
+  models: RangeModelRow[];
+};
+export type RangeCell = {
+  tokens: Tokens;
+  total: number;
+  cost: number;
+  unpriced: number;
+  sessions: number;
+};
+export type RangeBucket = {
+  start: number;
+  providers: { claude?: RangeCell; codex?: RangeCell };
+};
+export type ProviderRow = {
+  provider: ProviderName;
+  sessions: number;
+  tokens: Tokens;
+  total: number;
+  cost: number;
+  unpriced: number;
+  share: number;
+};
+export type RangeModelRow = {
+  provider: ProviderName;
+  model: string;
+  priced: boolean;
+  tokens: Tokens;
+  total: number;
+  cost: number | null;
+  sessions: number;
+  share: number;
+};
+export type RangeTotals = {
+  tokens: Tokens;
+  total: number;
+  sessions: number;
+  cost: number;
+  unpriced: number;
+  cache_savings: number | null;
+};
 export type ProviderName = "claude" | "codex";
 
 export function formatTokens(n: number): string {
-  for (const [size, suffix] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]] as const) {
+  for (const [size, suffix] of [
+    [1e9, "B"],
+    [1e6, "M"],
+    [1e3, "K"],
+  ] as const) {
     if (Math.abs(n) >= size) return `${(n / size).toPrecision(3)}${suffix}`;
   }
   return String(n);
 }
-export function formatCost(n: number): string { return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
-export function formatShare(n: number): string { return `${(n * 100).toFixed(1)}%`; }
+export function formatCost(n: number): string {
+  return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+export function formatShare(n: number): string {
+  return `${(n * 100).toFixed(1)}%`;
+}
