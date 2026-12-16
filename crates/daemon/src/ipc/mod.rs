@@ -431,6 +431,10 @@ fn reply(s: &mut UnixStream, result: Out<Value>) -> Out<()> {
         .unwrap_or_else(|_| b"{\"ok\":false,\"error\":\"too_large\"}\n".to_vec());
     s.write_all(&bytes).map_err(|_| "disconnected".into())
 }
+fn accepted(socket: UnixStream) -> Out<UnixStream> {
+    socket.set_nonblocking(false).map_err(|_| "unavailable")?;
+    Ok(socket)
+}
 fn bind(home: &Path) -> Out<UnixListener> {
     let socket = home.join("daemon.sock");
     match fs::symlink_metadata(&socket) {
@@ -520,6 +524,9 @@ pub fn serve() -> Out<()> {
     while !state.stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((socket, _)) => {
+                let Ok(socket) = accepted(socket) else {
+                    continue;
+                };
                 if state.connections.load(Ordering::SeqCst) >= 64 {
                     drop(socket);
                     continue;

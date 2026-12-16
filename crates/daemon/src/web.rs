@@ -317,6 +317,9 @@ pub(crate) fn owner(lease: &mut UnixStream, stop: &AtomicBool) -> Result<(), Str
             let Ok((connection, _)) = listener.accept() else {
                 break;
             };
+            if connection.set_nonblocking(false).is_err() {
+                continue;
+            }
             if state.clients.fetch_add(1, Ordering::SeqCst) >= 16 {
                 state.clients.fetch_sub(1, Ordering::SeqCst);
                 continue;
