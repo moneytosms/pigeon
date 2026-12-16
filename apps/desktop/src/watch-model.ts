@@ -283,7 +283,7 @@ export function layout(view: WatchView, finished: boolean): Graph {
     (depthMax < COLUMNS.length
       ? COLUMNS[depthMax]
       : COLUMNS[2] + (depthMax - 2) * 230) + 230;
-  return { nodes, edges, width, height: Math.max(row, 1) * ROW };
+  return { nodes, edges, width, height: Math.max(row, 1) * ROW + 24 };
 }
 
 export function errorText(e: unknown) {

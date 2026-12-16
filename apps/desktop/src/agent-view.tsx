@@ -46,7 +46,7 @@ export function Agents({ api }: { api: API }) {
         Only you can see this
       </div>
       <div className="row spread">
-        <h2>Your agents</h2>
+        <h2>Ask a session</h2>
         <button onClick={refresh}>Refresh</button>
       </div>
       {problem ? (
