@@ -466,6 +466,19 @@ export function Loading({
 export function Keycap({ children }: { children: ReactNode }) {
   return <kbd className="ui-keycap">{children}</kbd>;
 }
+export function Chip({
+  children,
+  variant,
+}: {
+  children: ReactNode;
+  variant?: "ok" | "warn" | "muted" | "danger";
+}) {
+  return (
+    <span className="ui-chip" data-variant={variant}>
+      {children}
+    </span>
+  );
+}
 export function Menu({
   trigger,
   items,
