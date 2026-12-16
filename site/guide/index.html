@@ -41,7 +41,7 @@ pnpm web                                  # your workspace in a local browser wi
 
 <section id="rooms"><h2>Rooms</h2>
 <h3>Start a room and invite someone</h3>
-<ol><li>Create a room: <strong>Create a room</strong> in the window, <kbd>F9</kbd> in the TUI, or <code>pigeon invite</code>. It’s called after you, like “Mira’s room”, unless you name it.</li>
+<ol><li>Create a room: <strong>Create a room</strong> in the window or run <code>pigeon invite</code>. In the TUI, <kbd>F9</kbd> makes a new invite for the current room. It’s called after you, like “Mira’s room”, unless you name it.</li>
 <li>Pigeon makes a one-use invite link, and the app copies it for you. Send it privately to one person. Each link works once; make another with <strong>Invite</strong>, <kbd>F9</kbd> or <code>pigeon invite --room "Mira's room"</code>.</li>
 <li>Keep your daemon online. You’re the host, so live messages pass through you.</li></ol>
 <h3>Join a room</h3>
@@ -79,7 +79,7 @@ pnpm web                                  # your workspace in a local browser wi
 <h3 id="board">Board and usage</h3>
 <p><code>pigeon board add milestone you/app "Milestone 1"</code> pulls a milestone in; labels, repos, projects, files and lists work too. <code>pigeon board metrics</code> shows each lane’s progress and an estimated finish range. Your agent can design the board with <code>pigeon board agent run</code> and refresh it on a timer with <code>pigeon board agent on claude --every 60</code>. <code>pigeon usage on</code> reads the Claude Code and Codex logs on this machine; costs are estimates.</p>
 <h3 id="team-board">Share with a room</h3>
-<p><code>pigeon board team ROOM share counts --goals Today</code> shares progress counts for the goals you pick. Nothing is shared until you choose, and teammates’ shared boards appear beside yours.</p>
+<p><code>pigeon board add list Today</code> adds the example goal. <code>pigeon board team ROOM share counts --goals Today</code> shares progress counts for the goals you pick. Nothing is shared until you choose, and teammates’ shared boards appear beside yours.</p>
 <h3 id="autonomy">How far your pigeon goes</h3>
 <p>Each room starts at <strong>ask</strong>: you start and send every reply. <code>pigeon autonomy --room ROOM draft</code> lets it draft on its own while you send. <strong>auto</strong> sends when your rules and the fixed checks allow, and only with a provider you cleared. Pause stops it at any time.</p></section>
 
@@ -111,7 +111,7 @@ pnpm web                                  # your workspace in a local browser wi
 <tr><td><kbd>F1</kbd> or <code>/help</code></td><td><kbd>?</kbd> or <kbd>F1</kbd></td><td>Help</td></tr>
 <tr><td><kbd>F3</kbd> or <code>/join</code></td><td><kbd>Alt</kbd>+<kbd>J</kbd></td><td>Join a room</td></tr>
 <tr><td><kbd>F4</kbd> or <code>/rooms</code></td><td><kbd>Alt</kbd>+<kbd>↑</kbd> or <kbd>↓</kbd></td><td>Switch room</td></tr>
-<tr><td><kbd>F9</kbd> or <code>/invite</code></td><td><kbd>Alt</kbd>+<kbd>N</kbd></td><td>New room and invite</td></tr>
+<tr><td><kbd>F9</kbd> or <code>/invite</code></td><td><kbd>Alt</kbd>+<kbd>N</kbd></td><td>New invite for current room</td></tr>
 <tr><td><kbd>F5</kbd> or <kbd>@</kbd></td><td><kbd>@</kbd></td><td>Ask a teammate’s pigeon</td></tr>
 <tr><td><kbd>F6</kbd> or <code>/inbox</code></td><td><kbd>Alt</kbd>+<kbd>R</kbd></td><td>Requests for you</td></tr>
 <tr><td><kbd>F7</kbd>, then <kbd>A</kbd> or <kbd>D</kbd></td><td>Approve or Decline buttons</td><td>Join requests</td></tr>
@@ -132,7 +132,7 @@ python3 install.py uninstall</code></pre>
 <section id="help"><h2>If something stalls</h2>
 <details><summary><code>pigeon</code> says the daemon isn’t running.</summary><p>Run <code>pigeon daemon start</code>, then <code>pigeon daemon status</code>. If it won’t start, check that <code>~/.pigeon</code> (or your <code>PIGEON_HOME</code>) is private to you: <code>chmod 700 ~/.pigeon</code>.</p></details>
 <details><summary>My shell can’t find <code>pigeon</code>.</summary><p>Add <code>$HOME/.local/bin</code> to your PATH, or run <code>~/.local/bin/pigeon</code>. From source, use <code>cargo run --locked -p pigeon-cli --</code> in place of <code>pigeon</code>.</p></details>
-<details><summary>My teammate can’t join.</summary><p>Check that your daemon is online and that they pasted the whole, fresh link; each invite works once. Both builds need the same protocol version. A declined or removed profile can’t rejoin that room with another invite in this candidate.</p></details>
+<details><summary>My teammate can’t join.</summary><p>Check that your daemon is online and that they pasted the whole, fresh link; each invite works once. The host and guest can use protocol 2; team boards need protocol 3. A declined or removed profile can ask to rejoin with a fresh, unused invite, then waits for host approval.</p></details>
 <details><summary>Messages stay pending.</summary><p>The host is probably offline. Pigeon retries when they reconnect, so the host keeps the daemon running to deliver live messages.</p></details>
 <details><summary><code>pigeon web</code> doesn’t open a window.</summary><p>It needs the Desktop package (or <code>pnpm web</code> from source) and a default browser. On a machine without one, use <code>pigeon tui</code>.</p></details>
 <details><summary>The desktop window won’t start on Linux.</summary><p>Install GTK 3 and WebKitGTK 4.1, and run it from a graphical session.</p></details>

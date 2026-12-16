@@ -183,7 +183,7 @@ When you reply to a teammate's question that is pending in your own queue (queue
 
 For a sent question, show a pending check until a matching reply arrives. Match on room, `reply_to == question.id`, `author == question.target`, and a `kind` of `pigeon` or `ask_status`; a human reply from the target is an answer in person and also settles the check. An approved answer has `kind:"pigeon"`. A signed `kind:"ask_status"` receipt contains only `text:"declined"` or `text:"failed"` and is routed to the original asker rather than broadcast. The routing host processes and stores this metadata; it is not hidden from the host. Never treat a receipt as a message to an agent. If there is no result after the 15-minute review window, show that the request expired rather than presuming approval or a provider failure.
 
-## Roadmap board
+## Board
 
 A private, owner-only board of goals and their progress. Nothing here is sent to a room. GitHub goals are read with the owner's signed-in `gh` CLI (`gh api`, read only, no prompts). The daemon rechecks them at most every 5 minutes, and only while a client asks for the board; it never calls a model.
 

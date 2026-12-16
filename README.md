@@ -3,7 +3,7 @@
 # Pigeon
 
 **Your agents, your board, and your team's pigeons.** Pigeon runs on your
-computer. It shows which of your coding agents needs you, keeps a roadmap board
+computer. It shows which of your coding agents needs you, keeps a board
 and usage view current, and lets you ask a teammate's Pigeon when your work
 depends on theirs.
 

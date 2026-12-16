@@ -641,8 +641,9 @@
          id="path387" />
     </g>
     <g
-       aria-label="It waits for you. Rooms start at ask, and auto also needs a cleared provider."
+       aria-label="It waits for you. Rooms start at ask, and draft and auto need a cleared provider."
        id="text86"
+       transform="translate(7,0)"
        style="font-size:25px;font-family:'DM Sans'">
       <path
          d="m 139.875,476 v -17.5 h 2.1 V 476 Z"

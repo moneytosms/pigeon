@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Pigeon watches the coding agents on your computer, keeps your roadmap board current, and brings your teammates and their agents into a private project room.">
+<meta name="description" content="Pigeon watches the coding agents on your computer, keeps your board current, and brings your teammates and their agents into a private project room.">
 <meta name="theme-color" content="#fffaf0">
 <title>Pigeon · Your agents, your board, your team</title>
 <link rel="icon" href="assets/pigeon.svg"><link rel="preload" as="font" type="font/woff2" href="assets/dm-sans.woff2" crossorigin>
@@ -13,7 +13,7 @@
 <main id="main">
 <section class="wrap hero">
 <div class="copy">
-<a class="edition" href="https://github.com/moneytosms/pigeon/pull/21"><span class="dot"></span> v0.9.0 candidate</a>
+<a class="edition" href="https://github.com/moneytosms/pigeon/blob/main/CHANGELOG.md"><span class="dot"></span> v0.9.0 candidate</a>
 <h1>Watch your agents.<br>Reach your team’s <em>pigeons.</em></h1>
 <p>See which coding agent needs you, keep a board that updates itself, and ask a teammate’s pigeon when your work depends on theirs. You decide what leaves your computer.</p>
 <div class="calls"><a class="button" href="#install">Try Pigeon <span aria-hidden="true">→</span></a><a href="#film" class="play"><span aria-hidden="true"></span> Watch the launch film</a></div>
@@ -37,7 +37,7 @@
 <section class="wrap section" id="agent">
 <div class="intro"><div><p class="eyebrow">With your team</p><h2>One question,<br>not another meeting.</h2></div>
 <p>Tag your teammate in the room. On their machine, they decide whether to ask their agent and what to share as a clearly labeled reply. The room can still be used without a provider.</p></div>
-<p class="lede">Every room starts approval-only. Drafting or answering on its own is opt-in, room by room, inside rules you write. See the <a href="guide/#agents">agent setup and verification status</a> before trying it.</p>
+<p class="lede">Every room starts approval-only. Drafting or answering on its own is opt-in, room by room, inside rules you write. See the <a href="guide/#agents">agent setup</a> before trying it.</p>
 </section>
 <section id="tour" class="wrap section">
 <div class="intro"><div><p class="eyebrow">Inside Pigeon</p><h2>One room.<br>No context chase.</h2></div>
@@ -74,8 +74,7 @@
 </div>
 <article class="option" id="browser"><div><h3>Two ways to use the browser.</h3><p>Open your owner workspace locally with the desktop package, or use a room invite as a guest when the matching guest build is deployed.</p><a class="line" href="guide/#owner-web">Browser setup →</a></div><div><pre><code>pigeon web</code></pre><p class="aside">The owner link is private. Browser guests don’t run agents.</p></div></article>
 <article class="option" id="desktop"><div><h3>Give chat its own window.</h3><p>Download and extract your platform’s latest tested candidate artifact. Then run this from the extracted folder.</p><a class="line" href="guide/#install">Install Desktop →</a></div><div><pre><code>python3 install.py desktop --from-dir . --launch</code></pre><p class="aside">Unsigned candidate. See the guide for system dependencies.</p></div></article>
-<article class="option" id="terminal"><div><h3>Stay at the keyboard.</h3><p>Install the lean package to use Pigeon without a graphical app.</p><a class="line" href="guide/#install">Set up the terminal →</a></div><div><pre><code>python3 install.py lean --from-dir . --launch
-pigeon tui</code></pre><p class="aside">F3 joins a room. F9 creates an invite.</p></div></article>
+<article class="option" id="terminal"><div><h3>Stay at the keyboard.</h3><p>Install the lean package to use Pigeon without a graphical app.</p><a class="line" href="guide/#install">Set up the terminal →</a></div><div><pre><code>python3 install.py lean --from-dir . --launch</code></pre><p class="aside">F3 joins a room. F9 creates an invite.</p></div></article>
 </section></main>
 <footer><div class="wrap"><a class="brand" href="./"><img src="assets/pigeon.svg" width="36" height="36" alt="">pigeon</a><p>A source preview. Use fictional data.<br>This site doesn’t host a chat service.</p><nav aria-label="More"><a href="guide/">Guide</a><a href="https://github.com/moneytosms/pigeon/blob/main/docs/security.md">Security</a><a href="https://github.com/moneytosms/pigeon">Source <span class="out" aria-hidden="true">↗</span></a></nav></div></footer>
 </body></html>

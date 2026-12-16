@@ -43,6 +43,6 @@
     <text x="620" y="356" font-family="DM Sans" font-weight="700" font-size="29" fill="#41488D" text-anchor="middle">2. Labeled reply</text>
     <text x="620" y="261" font-family="Caveat" font-weight="700" font-size="34" fill="#41488D" text-anchor="middle" transform="rotate(-3 620 261)">only if every check passes!</text>
     <text x="45" y="476" font-family="DM Sans" font-weight="700" font-size="25">Unsure?</text>
-    <text x="138" y="476" font-family="DM Sans" font-size="25">It waits for you. Rooms start at ask, and auto also needs a cleared provider.</text>
+    <text x="145" y="476" font-family="DM Sans" font-size="25">It waits for you. Rooms start at ask, and draft and auto need a cleared provider.</text>
   </g>
 </svg>

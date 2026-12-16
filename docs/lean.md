@@ -160,7 +160,7 @@ pigeon --json log --room "$ROOM"                      # automatic replies
 pigeon clear --room "$ROOM"                           # forget its pigeon state
 ```
 
-Your roadmap board, private to you:
+Your board, private to you:
 
 ```sh
 pigeon board add milestone you/app "Milestone 1"     # also: label, repo, project, file, list
