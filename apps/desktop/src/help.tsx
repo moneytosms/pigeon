@@ -6,7 +6,7 @@ const GUIDE = "https://moneytosms.github.io/pigeon/guide/";
 const topics: { title: string; text: string }[] = [
   {
     title: "The Local room",
-    text: "Local stays on this device. Nobody else can see it, so use it for notes or to try things out.",
+    text: "The sidebar links to Agents, Board, Requests, Usage and Settings. Local stays on this device. Nobody else can see it, so use it for notes or to try things out.",
   },
   {
     title: "Start a room",
@@ -45,6 +45,7 @@ export function Help() {
       ))}
       <section>
         <h3>Keyboard shortcuts</h3>
+        <p>Open Settings with Cmd+, on Mac or Ctrl+, on other computers.</p>
         <dl className="keys">
           {SHORTCUTS.map((s) => (
             <div key={s.keys.join("+") + s.label}>

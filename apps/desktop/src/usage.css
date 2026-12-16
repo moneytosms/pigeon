@@ -8,12 +8,12 @@
 .usage-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 .usage-tiles section {
   display: grid;
-  gap: 2px;
-  padding: 10px;
+  gap: 4px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
 }
@@ -45,6 +45,7 @@
   border-radius: 2px 2px 0 0;
   background: var(--accent);
 }
+.usage-chart div:hover span { background: var(--action); }
 .usage details label {
   display: block;
   margin: 6px 0;

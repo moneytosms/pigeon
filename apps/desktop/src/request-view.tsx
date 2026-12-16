@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Bird, Check, CirclePause, X } from "lucide-react";
 import { time, type API, type Inbox, type Room, type Settings, type Autonomy } from "./view-api.ts";
 import { readiness, useProviders } from "./agent-view.tsx";
+import { plainError } from "./capabilities.ts";
 export function RequestReview({
   row,
   room,
@@ -167,8 +168,8 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
     try {
       await api(update);
       recheck((n) => n + 1);
-    } catch {
-      warn("Couldn’t save. Check your local project and provider.");
+    } catch (e) {
+      warn(plainError(e));
     } finally {
       loading(false);
     }
