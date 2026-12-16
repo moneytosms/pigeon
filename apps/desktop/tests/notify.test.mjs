@@ -5,10 +5,21 @@ import {
   mentionAlert,
   mentionRooms,
   requestAlerts,
+  presenceNotifications,
 } from "../src/notify.ts";
 
 const on = { enabled: true, preview: false, muted: [] };
 const away = { room: "other", visible: false };
+test("DND and Auto silence notifications without changing preferences", () => {
+  for (const mode of ["dnd", "auto"]) {
+    const settings = presenceNotifications(on, mode);
+    assert.deepEqual(mentionRooms([room("a")], [room("a", 1)], settings, away), []);
+    assert.deepEqual(requestAlerts([], [{ request_id: "q", status: "checking", room: "a" }], [room("a")], settings, { ...away, requests: false }), []);
+  }
+  assert.equal(presenceNotifications(on, "available"), on);
+  assert.equal(presenceNotifications(on, undefined), on);
+  assert.equal(on.enabled, true);
+});
 const room = (id, mentions = 0) => ({
   id,
   name: "Room " + id,

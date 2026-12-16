@@ -40,6 +40,12 @@ try {
           if (["channels", "pins", "room_extend", "ask_clear"].includes(q.op) || "reply_to" in q || "expires" in q)
             throw "invalid_request";
           switch (q.op) {
+            case "presence": return { mode: "available", status: "" };
+            case "usage": return { enabled: true, limits: [{ provider: "codex", window_minutes: 300, used_percent: 37, resets_at: sampleTime + 1800 }] };
+            case "ask_settings": return {configured: true, project: "/fixture/alpha", provider: "codex", trusted: [], paused: false, profile: window.savedProfile};
+            case "ask_profile_set": window.savedProfile = q; return { saved: true };
+            case "ask_log": return [];
+            case "autonomy_get": return { rooms: [{room: "First", provider: "codex", level: "ask", provider_cleared: false}] };
             case "status": return { name: "Me" };
             case "notify_settings": return { enabled: true, preview: false, muted: [] };
             case "ask_inbox": return window.askReviews.length ? [] : [{
@@ -79,7 +85,7 @@ try {
               { name: "Mira", id: "status", author: "recipient", kind: "ask_status", at: sampleTime + 50,
                 room: "First", reply_to: "declined-ask", text: "declined" },
               { name: "Mira", id: "one", author: "recipient", kind: "human", at: sampleTime + 60,
-                text: "<img src=https://example.invalid/> @Mira" },
+                text: "<img src=https://example.invalid/> @Mira\n\n~~~js\nconst ready = true;\n~~~\n![diagram](https://example.invalid/pixel)" },
             ] : [];
             case "send":
               window.deliveries.push(q);
@@ -97,6 +103,34 @@ try {
     await page.getByRole("heading", { name, exact: true }).waitFor();
   };
   await change("First");
+  await page.locator(".chat-code-block pre").getByText("const ready = true;").waitFor();
+  assert.equal(await page.locator(".chat-markdown img").count(), 0);
+  await page.getByRole("button", { name: "Toggle sidebar" }).click();
+  await page.locator(".workspace > .nav").waitFor({ state: "detached" });
+  await page.keyboard.press("Alt+b");
+  await page.locator(".workspace > .nav").waitFor();
+  await page.keyboard.press("Control+Backquote");
+  await page.getByRole("region", { name: "Local terminal" }).waitFor();
+  await page.keyboard.press("Control+Backquote");
+  await page.locator(".terminal-panel").waitFor({state: "hidden"});
+  await page.keyboard.press("Control+Backquote");
+  await page.locator(".terminal-panel").getByRole("button", {name:"Close"}).click();
+  await page.locator(".terminal-panel").waitFor({state: "detached"});
+  await page.getByText("37% used").waitFor();
+  await page.getByRole("button", { name: "Your pigeon", exact: true }).click();
+  await page.getByText("Prompt and model").click();
+  await page.getByLabel("System prompt").fill("Use two sentences.");
+  await page.getByLabel("Codex model").fill("fixture-model");
+  await page.getByRole("button", {name:"Apply room settings"}).click();
+  await page.getByText("Saved for this room.").waitFor();
+  assert.equal(await page.evaluate(() => window.savedProfile.prompt), "Use two sentences.");
+  assert.equal(await page.evaluate(() => window.savedProfile.model), "fixture-model");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Your pigeon", exact: true }).click();
+  await page.getByText("Prompt and model").click();
+  assert.equal(await page.getByLabel("System prompt").inputValue(), "Use two sentences.");
+  if (process.env.PIGEON_UI_PROOF) await page.screenshot({path: join(process.env.PIGEON_UI_PROOF, "profile.png")});
+  await page.keyboard.press("Escape");
   const input = page.getByRole("textbox", { name: "Message", exact: true });
   const send = page.getByRole("button", { name: "Send", exact: true });
   await page.getByText("<img src=https://example.invalid/> @Mira").waitFor();
@@ -114,7 +148,7 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   }
   await assertChatLayout();
-  await page.locator(".pigeon-label").getByText("pigeon", { exact: true }).waitFor();
+  await page.locator("article .attribution").getByText("Mira’s Pigeon", { exact: true }).waitFor();
   await page.locator("article").filter({ hasText: "is the route ready to test?" })
     .getByText("Answered", { exact: true }).waitFor();
   await page.locator("article").filter({ hasText: "Can you check the preview?" })
@@ -151,7 +185,9 @@ try {
   await input.press("Enter");
   await page.waitForFunction(() => window.deliveries.length === 1);
   await input.pressSequentially("@Mi");
-  assert.equal(await page.getByRole("option").count(), 1, "never target a browser guest");
+  assert.equal(await page.getByRole("option").count(), 2);
+  assert.equal(await page.getByRole("option").filter({hasText: "guest"}).count(), 0);
+  assert.equal(await page.getByRole("option").filter({hasText: "Pigeon"}).count(), 1);
   await input.press("Enter");
   await page.getByRole("button", { name: "Clear tag" }).waitFor();
   await input.fill("private draft");

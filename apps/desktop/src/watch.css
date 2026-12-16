@@ -466,3 +466,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.workspace .watch-search { display: grid; gap: 6px; max-width: 360px; color: var(--muted); }
+.workspace .watch-search input { width: 100%; }
+.workspace .watch-graph .node.agent:focus-visible rect { stroke: var(--accent); stroke-width: 2; }
+@media (max-width: 760px) {
+  .workspace .watch-timeline-row { grid-template-columns: 64px 20px minmax(0, 1fr); }
+  .workspace .watch-timeline-row > span { grid-column: 3; white-space: normal; }
+}

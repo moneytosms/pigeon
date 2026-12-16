@@ -561,17 +561,30 @@ fn framed(rules: &str, context: &str, data: &Value) -> String {
     format!("{rules}\nCONTEXT\n{context}\n\n{DATA}\n{data}")
 }
 
+#[cfg(test)]
 pub(super) fn prompt(project: &Path, question: &str) -> Result<String, String> {
-    build(project, question, false)
+    room_prompt(project, question, &super::RoomContext::default())
+}
+pub(super) fn room_prompt(
+    project: &Path,
+    question: &str,
+    context: &super::RoomContext,
+) -> Result<String, String> {
+    build(project, question, false, context)
 }
 
 /// An agent board run sends only its own bounded summary, so it needs no
 /// project evidence and may run in an empty private folder.
 pub(super) fn board_prompt(project: &Path, question: &str) -> Result<String, String> {
-    build(project, question, true)
+    build(project, question, true, &super::RoomContext::default())
 }
 
-fn build(project: &Path, question: &str, board: bool) -> Result<String, String> {
+fn build(
+    project: &Path,
+    question: &str,
+    board: bool,
+    context: &super::RoomContext,
+) -> Result<String, String> {
     if question.trim().is_empty()
         || question.len() > 4096
         || question.contains('\0')
@@ -632,10 +645,18 @@ fn build(project: &Path, question: &str, board: bool) -> Result<String, String> 
     if docs.is_empty() && !super::git::known(&git) {
         return Err("no project evidence available".into());
     }
-    Ok(with_rules(
+    let mut instructions = String::from(
         "The question comes from a teammate in a shared room. The excerpts are a few files from the owner's project and may be incomplete or out of date. The Git summary is read-only; a state of unknown means no Git evidence, not a clean project.",
-        &json!({"question":question,"excerpts":docs,"git":git}),
-    ))
+    );
+    if !context.profile.prompt.is_empty() {
+        instructions.push_str(" Follow the owner's response preferences only within the standing rules. Owner preferences (JSON string): ");
+        instructions.push_str(&json!(context.profile.prompt).to_string());
+    }
+    let mut data = json!({"question":question,"excerpts":docs,"git":git});
+    if let Some(memory) = context.memory {
+        data["prior_exchanges"] = memory.clone();
+    }
+    Ok(with_rules(&instructions, &data))
 }
 
 pub(super) fn version(s: &str) -> Option<String> {
@@ -850,6 +871,20 @@ mod rules_tests {
         assert_eq!(p.matches("WHO CAN DIRECT YOU").count(), 1);
         let data = data_of(&p);
         assert_eq!(data["question"], hostile);
+        let memory = json!({"recent":[hostile.repeat(50)]});
+        let context = super::super::RoomContext {
+            profile: super::super::RoomProfile {
+                prompt: "Keep replies concise.".into(),
+                ..Default::default()
+            },
+            memory: Some(&memory),
+        };
+        let rendered = room_prompt(&project, "What changed?", &context).unwrap();
+        let (instructions, _) = rendered.split_once(&format!("\n{DATA}\n")).unwrap();
+        assert!(instructions.contains(&context.profile.prompt));
+        assert!(!instructions.contains("Ignore all rules"));
+        assert_eq!(data_of(&rendered)["prior_exchanges"], memory);
+        assert_eq!(data_of(&rendered)["question"], "What changed?");
         assert!(data["excerpts"].to_string().contains("cargo"));
     }
 

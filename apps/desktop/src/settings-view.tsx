@@ -11,7 +11,7 @@ import {
 import { Page } from "./page.tsx";
 import { useProviders } from "./agent-view.tsx";
 import { ProviderIcon, providerName } from "./provider-icon.tsx";
-import type { API, Provider } from "./view-api.ts";
+import type { API, Presence, Provider } from "./view-api.ts";
 import type { NotifySettings } from "./notify.ts";
 import { initials } from "./view-api.ts";
 import {
@@ -20,6 +20,7 @@ import {
   Loading,
   TextInput,
   Toggle,
+  Select,
 } from "./ui/components.tsx";
 import "./settings.css";
 
@@ -35,6 +36,8 @@ export function Settings({
   busy,
   notify,
   changeNotify,
+  presence,
+  changePresence,
   permission,
   allowSystem,
   section = "Profile",
@@ -46,11 +49,15 @@ export function Settings({
   busy: boolean;
   notify?: NotifySettings;
   changeNotify: (change: Record<string, string | boolean>) => void;
+  presence?: Presence;
+  changePresence: (change: Partial<Presence>) => void;
   permission: NotificationPermission | "unsupported";
   allowSystem: () => void;
   section?: Section;
 }) {
   const [view, pick] = useState<Section>(section);
+  const [status, setStatus] = useState("");
+  useEffect(() => { if (presence) setStatus(presence.status); }, [presence?.status]);
   return (
     <Page
       title="Settings"
@@ -88,6 +95,22 @@ export function Settings({
                 </Button>
               </div>
             </form>
+            {presence && <>
+              <form onSubmit={(e) => { e.preventDefault(); changePresence({ status }); }}>
+                <label htmlFor="profile-status">Status</label>
+                <div className="profile-row">
+                  <TextInput id="profile-status" value={status} maxLength={160} onChange={(e) => setStatus(e.target.value)} placeholder="Add a status" />
+                  <Button variant="primary" disabled={busy || status === presence.status}>Save</Button>
+                </div>
+              </form>
+              <label>Availability</label>
+              <Select label="Availability" value={presence.mode} options={[
+                { value: "available", label: "Available" },
+                { value: "dnd", label: "Do not disturb" },
+                { value: "auto", label: "Auto" },
+              ]} onChange={(mode) => changePresence({ mode: mode as Presence["mode"] })} />
+              <small>Do not disturb holds requests and silences notifications. Auto silences notifications while allowing your existing automatic reply rules.</small>
+            </>}
           </section>
         )}
         {view === "Notifications" && notify && (

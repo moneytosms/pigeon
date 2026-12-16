@@ -7,6 +7,9 @@ export type NotifySettings = {
   preview: boolean;
   muted: string[];
 };
+export function presenceNotifications(settings: NotifySettings, mode?: "available" | "dnd" | "auto") {
+  return mode === "dnd" || mode === "auto" ? { ...settings, enabled: false } : settings;
+}
 export type Alert = {
   key: string;
   room: string;

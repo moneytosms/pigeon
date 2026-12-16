@@ -8,6 +8,8 @@ mod paired_grant;
 #[cfg(unix)]
 mod snapshot;
 #[cfg(unix)]
+mod terminal;
+#[cfg(unix)]
 mod workspace;
 
 use tauri::webview::{NewWindowResponse, PermissionResponse};
@@ -79,7 +81,14 @@ fn main() {
     let use_workspace = false;
     #[cfg(unix)]
     let app = if use_workspace {
-        app.invoke_handler(tauri::generate_handler![workspace::workspace])
+        app.manage(terminal::Terminals::default())
+            .invoke_handler(tauri::generate_handler![
+                workspace::workspace,
+                terminal::terminal_start,
+                terminal::terminal_write,
+                terminal::terminal_resize,
+                terminal::terminal_close
+            ])
     } else {
         app
     };
@@ -92,7 +101,7 @@ fn main() {
     } else {
         app
     };
-    app
+    let app = app
         .setup(move |app| {
             let label = if pair_mode { "paired" } else if use_workspace { "workspace" } else { "main" };
             #[cfg(unix)]
@@ -147,8 +156,15 @@ fn main() {
             builder.build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("failed to start the local Pigeon preview");
+        .build(tauri::generate_context!())
+        .expect("failed to build local Pigeon preview");
+    app.run(move |app, event| {
+        #[cfg(unix)]
+        if use_workspace && matches!(event, tauri::RunEvent::Exit) {
+            use tauri::Manager;
+            app.state::<terminal::Terminals>().close_all();
+        }
+    });
 }
 
 #[cfg(test)]

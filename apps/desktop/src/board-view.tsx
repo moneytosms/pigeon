@@ -149,6 +149,7 @@ function BoardBody({
   const [draft, write] = useState<Record<string, string>>({});
   const [dragging, drag] = useState<string>("");
   const [over, setOver] = useState<BoardState | "">("");
+  const [query, search] = useState("");
   const [editing, setEditing] = useState<string>("");
   const [titleDraft, setTitleDraft] = useState("");
 
@@ -356,17 +357,25 @@ function BoardBody({
   );
 
   const empty = view.goals.length === 0;
+  const matches = (item: { title: string; assignees: string[] }, lane: string) =>
+    [item.title, lane, ...item.assignees].some((value) => value.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="board">
       {problem && <p role="alert">{problem}</p>}
       {adding && addForm}
-      {empty && !adding && (
+      {empty && !adding && tab !== "Agent" && tab !== "Team" && (
         <PageEmpty
           action={<button onClick={() => showAdd(true)}>Add goal</button>}
         >
           Add a milestone, Projects board, label or your own list, and your
           progress shows here.
         </PageEmpty>
+      )}
+
+      {!empty && (tab === "Kanban" || tab === "Table") && (
+        <label className="board-search">Find work
+          <input type="search" value={query} onChange={(e) => search(e.target.value)} placeholder="Title, goal or assignee" />
+        </label>
       )}
 
       {!empty && tab === "Kanban" && (
@@ -401,7 +410,8 @@ function BoardBody({
                 </span>
                 <small>{c.count}</small>
               </h3>
-              {c.items.map((card) => (
+              {c.items.filter((card) => matches(card, card.lane)).length === 0 && <p className="board-column-empty">{query ? "No matching items." : "No items here."}</p>}
+              {c.items.filter((card) => matches(card, card.lane)).map((card) => (
                 <div
                   className="board-card"
                   key={card.goal + card.key}
@@ -456,7 +466,7 @@ function BoardBody({
                   </div>
                 </div>
               ))}
-              {c.count > c.items.length && (
+              {!query && c.count > c.items.length && (
                 <small>and {c.count - c.items.length} more</small>
               )}
             </section>
@@ -476,6 +486,9 @@ function BoardBody({
               </tr>
             </thead>
             <tbody>
+              {query && !view.lanes.some((lane) => lane.items.some((item) => matches(item, lane.name))) && (
+                <tr><td colSpan={4}>No matching items.</td></tr>
+              )}
               {view.lanes
                 .flatMap((l) =>
                   l.items.map((i) => ({
@@ -485,6 +498,7 @@ function BoardBody({
                     editable: lists.has(l.goal),
                   })),
                 )
+                .filter((item) => matches(item, item.lane))
                 .sort(
                   (a, b) =>
                     a.goal.localeCompare(b.goal) ||

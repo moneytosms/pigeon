@@ -10,6 +10,7 @@ fn approved_browser_can_ask_but_never_host_a_pigeon() {
     let invitation = host.local(&json!({"op":"invite"}), 0).unwrap();
     let i = Invite::parse(invitation["link"].as_str().unwrap()).unwrap();
     let mut req = Request {
+        presence: None,
         room: i.room.clone(),
         name: browser.name.clone(),
         guest: true,

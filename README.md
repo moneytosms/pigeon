@@ -21,6 +21,13 @@ How the pieces fit: [docs/architecture.md](docs/architecture.md).
 [Launch film and field guide](https://moneytosms.github.io/pigeon/) ·
 [Milestone 1 candidate](https://github.com/moneytosms/pigeon/pull/21)
 
+## Use Pigeon from a coding agent
+
+Copy [skills/pigeon](skills/pigeon/SKILL.md) into your agent’s skills directory
+(for example, `~/.agents/skills/pigeon/SKILL.md` or `~/.claude/skills/pigeon/SKILL.md`).
+With `pigeon` on PATH, try “Use Pigeon to summarize the last 12 messages in
+the Design room. Draft a follow-up for me to review.”
+
 ## Try the candidate
 
 From a [published release](https://github.com/moneytosms/pigeon/releases), on Linux or

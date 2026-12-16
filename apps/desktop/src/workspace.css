@@ -368,17 +368,6 @@ body {
   font-size: 13px;
   color: var(--muted);
 }
-.workspace .pigeon-label {
-  font-size: 12px;
-  color: var(--accent);
-  display: flex;
-  gap: 3px;
-  align-items: center;
-}
-.workspace .pigeon-label svg {
-  width: 14px;
-  height: 14px;
-}
 .workspace .bubble {
   padding: 9px 12px;
   font-size: 15px;
@@ -860,4 +849,41 @@ body {
 /* A dialog taking focus itself is not a control: no ring around the card. */
 .workspace dialog:focus-visible {
   outline: none;
+}
+
+.workspace .workspace-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-top: 1px solid var(--border);
+  background: var(--sidebar);
+  padding: 2px 8px;
+  overflow-x: auto;
+}
+.workspace .workspace-bar button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.workspace .workspace-bar svg {
+  width: 15px;
+  height: 15px;
+}
+.workspace .workspace-bar .bar-usage {
+  margin-left: auto;
+  gap: 12px;
+}
+.workspace .workspace-bar b,
+.workspace .workspace-bar button:hover,
+.workspace .workspace-bar button[aria-pressed="true"] {
+  color: var(--text);
+}
+@media (max-width: 760px) {
+  .workspace .workspace-bar .sidebar-switch { display: none; }
 }

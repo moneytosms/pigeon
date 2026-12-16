@@ -212,11 +212,13 @@ function AgentCard({
   toggle: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [problem, warn] = useState("");
   const forget = async () => {
     try {
       update(await api<WatchView>({ op: "watch_forget", key: agent.key }));
-    } catch {
-      /* the next poll shows the current list */
+      warn("");
+    } catch (e) {
+      warn(errorText(e));
     }
   };
   return (
@@ -251,6 +253,7 @@ function AgentCard({
       )}
       {open && (
         <div className="watch-more">
+          {problem && <p role="alert">{problem}</p>}
           <div className="row watch-facts">
             {agent.branch && (
               <span className="row">
@@ -363,7 +366,7 @@ function GraphView({
               aria-label={`${n.label}, ${stateLabel(n.agent!)}, ${liveLine(n.agent!, view.now)}`}
               onClick={() => pick(n.id)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") pick(n.id);
+                if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(n.id); }
               }}
             >
               <rect
@@ -423,6 +426,8 @@ export function AgentWatch({
   const { view, set, problem } = useWatch(api);
   const tab = selectedView;
   const [finished, showFinished] = useState(false);
+  const [query, search] = useState("");
+  const [actionProblem, warnAction] = useState("");
   const [open, setOpen] = useState<string>();
   const toggle = (key: string) => setOpen((k) => (k === key ? undefined : key));
   useEffect(() => {
@@ -435,17 +440,22 @@ export function AgentWatch({
   const clear = async () => {
     try {
       set(await api<WatchView>({ op: "watch_forget", key: "finished" }));
-    } catch {
-      /* next poll */
+      warnAction("");
+    } catch (e) {
+      warnAction(errorText(e));
     }
   };
   const names = new Map(view?.agents.map((a) => [a.key, a]) ?? []);
   const hidden = view ? finishedCount(view) : 0;
+  const filtered = view ? sections(view, finished).map((section) => ({
+    ...section,
+    agents: section.agents.filter((a) => [a.name, a.task, a.place, a.folder, stateLabel(a)].some((v) => v?.toLowerCase().includes(query.trim().toLowerCase()))),
+  })).filter((section) => section.agents.length) : [];
   return (
     <section className="watch">
-      {problem && <p role="alert">{problem}</p>}
+      {(problem || actionProblem) && <p role="alert">{problem || actionProblem}</p>}
       {!view ? (
-        <p>Reading your agents…</p>
+        <p role="status">{problem ? "Could not read agents. Retrying…" : "Reading your agents…"}</p>
       ) : !view.agents.length ? (
         <EmptyState
           icon={<Radio />}
@@ -482,9 +492,14 @@ export function AgentWatch({
               <b>{finishedCount(view)}</b> finished
             </Chip>
           </div>
-          {tab === "Live" && (
+          {tab === "List" && (
+            <label className="watch-search">Find an agent
+              <input type="search" value={query} onChange={(e) => search(e.target.value)} placeholder="Name, task, folder or state" />
+            </label>
+          )}
+          {(tab === "Live" || tab === "List") && (
             <div className="row spread">
-              <span>Live agents</span>
+              <span>{tab === "Live" ? "Live agents" : "Agents"}</span>
               <div className="row">
                 <Checkbox
                   label={`Show finished${hidden > 0 && !finished ? ` (${hidden})` : ""}`}
@@ -535,7 +550,7 @@ export function AgentWatch({
             </>
           )}
           {tab === "List" &&
-            sections(view, finished).map((s) => (
+            filtered.map((s) => (
               <div key={s.title} className="watch-section">
                 <h3>{s.title}</h3>
                 <ul>
@@ -553,8 +568,10 @@ export function AgentWatch({
                 </ul>
               </div>
             ))}
+          {tab === "List" && filtered.length === 0 && <p>{query ? "No agents match your search." : "No active agents. Show finished to see earlier work."}</p>}
           {tab === "Timeline" && (
             <ol className="watch-timeline">
+              {view.timeline.length === 0 && <li>No recent activity.</li>}
               {view.timeline.map((s, i) => {
                 const a = names.get(s.key);
                 const date = new Date(s.at * 1000);

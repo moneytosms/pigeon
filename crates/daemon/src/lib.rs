@@ -14,6 +14,8 @@ pub(crate) mod board;
 #[cfg(unix)]
 pub mod ipc;
 #[cfg(unix)]
+pub(crate) mod memory;
+#[cfg(unix)]
 pub mod provider;
 #[cfg(unix)]
 pub(crate) mod team_board;

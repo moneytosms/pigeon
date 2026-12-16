@@ -22,6 +22,7 @@ paired = ["dep:pigeon-iroh-proof", "dep:tokio", "dep:serde", "dep:zeroize", "tau
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process"] }
+portable-pty = "=0.9.0"
 base64 = "=0.23.1"
 pigeon-snapshot = { path = "../../../crates/snapshot" }
 

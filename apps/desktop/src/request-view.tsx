@@ -11,6 +11,7 @@ import {
 import { readiness, useProviders } from "./agent-view.tsx";
 import { plainError } from "./capabilities.ts";
 import { ProviderIcon, providerName } from "./provider-icon.tsx";
+import { PigeonRoomProfile, type RoomPigeonProfile } from "./pigeon-room-profile.tsx";
 import {
   Button,
   Checkbox,
@@ -167,6 +168,7 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
   const [busy, loading] = useState(false);
   const [error, warn] = useState("");
   const [rev, recheck] = useState(0);
+  const [profile, setProfile] = useState<RoomPigeonProfile>({});
   const [auto, setAuto] = useState<Autonomy>();
   useEffect(() => {
     let alive = true;
@@ -184,6 +186,7 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
           set(r);
           choose(r.provider ?? "");
           pick(r.project ?? "");
+          setProfile(r.profile ?? {});
         }
       },
       () => {
@@ -285,6 +288,18 @@ export function MyPigeon({ api, room }: { api: API; room: Room }) {
       )}
       {unchanged && active && mine && (
         <>
+          <PigeonRoomProfile
+            owner
+            key={room.id}
+            profile={profile}
+            modelEffortSupported={active.id === "codex"}
+            apply={(value) => {
+              return api({ op: "ask_profile_set", room: room.id, ...value }).then(() => {
+                setProfile(value);
+                recheck((n) => n + 1);
+              });
+            }}
+          />
           <h3>When teammates ask</h3>
           <div className="request-field">
             <span>Your pigeon</span>

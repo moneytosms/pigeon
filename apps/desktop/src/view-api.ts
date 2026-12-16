@@ -1,11 +1,13 @@
 // The same UI talks to two owner-local transports. Neither accepts a shell
 // command, provider executable, credential, arbitrary URL or file operation.
+export type Presence = { status: string; mode: "available" | "dnd" | "auto"; working: boolean };
 export type Person = {
   id: string;
   name: string;
   mine?: boolean;
   guest?: boolean;
   online?: boolean;
+  presence?: Presence;
   /** Host view only: this member's Pigeon is too old for the room. */
   outdated?: boolean;
 };
@@ -93,6 +95,7 @@ export type Settings = {
   // This room's own pause, on daemons with per-room pause.
   room_paused?: boolean;
   trusted: string[];
+  profile?: import("./pigeon-room-profile.tsx").RoomPigeonProfile;
 };
 export type Autonomy = {
   paused: boolean;

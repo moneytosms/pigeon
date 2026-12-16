@@ -60,6 +60,7 @@ fn process(
     prompt: Option<&str>,
     rules: &'static str,
     cancel: &AtomicBool,
+    profile: &super::RoomProfile,
 ) -> Result<String, String> {
     let bin = guard::executable("codex").ok_or(ERR)?;
     let cwd = guard::workspace()?;
@@ -90,7 +91,16 @@ fn process(
         "mcp_servers={}",
         "-c",
         "project_doc_max_bytes=0",
-    ];
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect::<Vec<_>>();
+    for (key, value) in profile.options() {
+        if !value.is_empty() {
+            args.extend(["-c".into(), format!("{key}={}", json!(value))]);
+        }
+    }
+    let mut args = args.iter().map(String::as_str).collect::<Vec<_>>();
     for feature in DISABLED {
         args.extend(["--disable", feature]);
     }
@@ -337,7 +347,13 @@ fn sessions_from(data: &Value, project: &Path) -> Result<Vec<(String, String, u6
     Ok(rows)
 }
 fn list(project: &Path, cancel: &AtomicBool) -> Result<Vec<Session>, String> {
-    let s = process(project, None, guard::RULES, cancel)?;
+    let s = process(
+        project,
+        None,
+        guard::RULES,
+        cancel,
+        &super::RoomProfile::default(),
+    )?;
     let rows: Vec<(String, String, u64)> = serde_json::from_str(&s).map_err(|_| ERR)?;
     Ok(rows
         .into_iter()
@@ -377,27 +393,28 @@ impl Provider for Adapter {
     fn sessions(&self, project: &Path) -> Result<Vec<Session>, String> {
         list(project, &AtomicBool::new(false))
     }
-    fn ask(
+    fn ask_with_context(
         &self,
         project: &Path,
         question: &str,
         session_id: Option<&str>,
         cancelled: &AtomicBool,
         board: bool,
+        context: &super::RoomContext,
     ) -> Result<String, String> {
         let prompt = if let Some(id) = session_id {
             guard::session_prompt(list(project, cancelled)?, id, question)?
         } else if board {
             guard::board_prompt(project, question)?
         } else {
-            guard::prompt(project, question)?
+            guard::room_prompt(project, question, context)?
         };
         let rules = if board && session_id.is_none() {
             guard::BOARD_RULES
         } else {
             guard::RULES
         };
-        process(project, Some(&prompt), rules, cancelled)
+        process(project, Some(&prompt), rules, cancelled, &context.profile)
     }
 }
 

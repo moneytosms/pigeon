@@ -154,6 +154,7 @@ function UsageBody({
   const change = async (req: Record<string, boolean | number>) => {
     try {
       await api({ op: "usage_set", ...req });
+      window.dispatchEvent(new Event("usage-change"));
       await load();
     } catch (e) {
       warn(plainError(e));

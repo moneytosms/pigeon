@@ -139,13 +139,14 @@ impl Provider for Adapter {
     fn sessions(&self, project: &Path) -> Result<Vec<Session>, String> {
         sessions(project, &AtomicBool::new(false))
     }
-    fn ask(
+    fn ask_with_context(
         &self,
         project: &Path,
         question: &str,
         session_id: Option<&str>,
         cancelled: &AtomicBool,
         board: bool,
+        context: &super::RoomContext,
     ) -> Result<String, String> {
         let bin = guard::executable("claude").ok_or(ERR)?;
         let work = guard::workspace()?;
@@ -165,7 +166,7 @@ impl Provider for Adapter {
         } else if board {
             guard::board_prompt(project, question)?
         } else {
-            guard::prompt(project, question)?
+            guard::room_prompt(project, question, context)?
         };
         result(&guard::run(
             &bin,

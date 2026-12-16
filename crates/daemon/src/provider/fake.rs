@@ -28,13 +28,14 @@ impl Provider for Adapter {
             at: crate::now().map_err(|_| "clock")?,
         }])
     }
-    fn ask(
+    fn ask_with_context(
         &self,
         project: &Path,
         question: &str,
         session: Option<&str>,
         cancelled: &AtomicBool,
         board: bool,
+        _: &super::RoomContext,
     ) -> Result<String, String> {
         if board {
             // The same empty-folder step a real adapter runs for board runs.

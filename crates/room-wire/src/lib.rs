@@ -12,9 +12,9 @@ use std::fmt::Write;
 
 /// Room protocol spoken by this build. Bump it, and the ALPN below, whenever
 /// a peer on the previous protocol could no longer parse what we send.
-/// Protocol 3 adds shared team boards. They travel only between peers that
-/// both announce 3 or later, so the ALPN stays at 2.
-pub const PROTOCOL: u32 = 3;
+/// Protocols 3 and 4 add optional boards and presence, sent only after the
+/// other peer advertises support, so the ALPN stays at 2.
+pub const PROTOCOL: u32 = 4;
 /// Oldest protocol a host still serves. A newer joiner is told to update.
 pub const MIN_PROTOCOL: u32 = 2;
 const _: () = assert!(MIN_PROTOCOL <= PROTOCOL);
@@ -24,6 +24,8 @@ pub const APP_VERSION: &str = "0.9.0";
 pub const ALPN: &[u8] = b"pigeon/team/2";
 /// First room protocol that carries shared team boards.
 pub const BOARD_PROTOCOL: u32 = 3;
+/// First protocol carrying optional presence information.
+pub const PRESENCE_PROTOCOL: u32 = 4;
 /// Bytes in one shared board post. Matches the board crate's encoder.
 pub const MAX_BOARD_TEXT: usize = 3800;
 /// The first room protocol. A host accepts it only to recognise an out of
@@ -546,10 +548,26 @@ pub struct Member {
     pub guest: bool,
     pub online: bool,
 }
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Presence {
+    pub status: String,
+    pub mode: String,
+    pub working: bool,
+}
+impl Presence {
+    pub fn valid(&self) -> bool {
+        self.status.len() <= 160
+            && !self.status.chars().any(char::is_control)
+            && matches!(self.mode.as_str(), "available" | "dnd" | "auto")
+    }
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub room: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presence: Option<Presence>,
     pub name: String,
     pub guest: bool,
     pub nonce: Option<String>,
@@ -597,6 +615,8 @@ pub enum Response {
     },
     Open {
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        presence: Option<Vec<(String, Presence)>>,
         members: Vec<Member>,
         events: Vec<(u64, Signed)>,
         accepted: Option<String>,
@@ -636,6 +656,7 @@ impl Response {
             ends,
             channels,
             boards,
+            presence,
             ..
         } = self
         else {
@@ -646,6 +667,14 @@ impl Response {
             || ends.is_some_and(|t| t == 0 || t >= i64::MAX as u64)
             || members.len() > MAX_MEMBERS
             || events.len() > PAGE
+            || presence.as_ref().is_some_and(|ps| {
+                ps.len() > MAX_MEMBERS
+                    || ps.iter().enumerate().any(|(i, (id, p))| {
+                        !p.valid()
+                            || !members.iter().any(|m| m.id == *id && !m.guest)
+                            || ps[..i].iter().any(|(prior, _)| prior == id)
+                    })
+            })
             || !members.iter().any(|m| m.id == host && !m.guest)
             || !members.iter().any(|m| m.id == me)
             || channels.as_ref().is_some_and(|c| !c.verify(room, host))
@@ -1351,6 +1380,7 @@ mod tests {
             })
             .collect();
         let response = Response::Open {
+            presence: None,
             name: "\"".repeat(40),
             members,
             events: Vec::new(),
@@ -1423,6 +1453,11 @@ mod tests {
         assert!(bad(|p| p.at = 0));
         // The largest request a member sends with a board fits.
         let req = Request {
+            presence: Some(Presence {
+                status: "\"".repeat(160),
+                mode: "available".into(),
+                working: true,
+            }),
             room: ROOM.into(),
             name: "\"".repeat(40),
             guest: false,
@@ -1468,6 +1503,7 @@ mod tests {
             online: true,
         };
         let open = |members: Vec<Member>, boards| Response::Open {
+            presence: None,
             name: "Team".into(),
             members,
             events: Vec::new(),

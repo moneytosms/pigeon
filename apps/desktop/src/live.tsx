@@ -747,6 +747,7 @@ export function Live({
             <PigeonRoomProfile
               key={state.roomId}
               profile={roomProfile}
+              modelEffortSupported
               apply={setRoomProfile}
             />
           )}

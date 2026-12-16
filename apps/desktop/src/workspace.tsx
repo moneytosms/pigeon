@@ -1,7 +1,10 @@
 import "./workspace.css";
+import { WorkspaceBar } from "./workspace-bar.tsx";
+import { TerminalPanel } from "./terminal.tsx";
 import "./rooms.css";
 import { Select } from "./ui/components.tsx";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useRef,
@@ -38,6 +41,7 @@ import { MyPigeon, RequestReview } from "./request-view.tsx";
 import { badge, title } from "./unread.ts";
 import {
   latestMention,
+  presenceNotifications,
   mentionAlert,
   mentionRooms,
   requestAlerts,
@@ -72,6 +76,7 @@ import {
   type Inbox,
   type Message,
   type Room,
+  type Presence,
 } from "./view-api.ts";
 
 const SILENT: NotifySettings = { enabled: false, preview: false, muted: [] };
@@ -190,6 +195,17 @@ export function Workspace({ api }: { api: API }) {
   const [copied, mark] = useState(false);
   const [busy, pending] = useState(false);
   const [error, warn] = useState("");
+  const [sidebar, setSidebar] = useState(() => localStorage.getItem("sidebar-hidden") !== "1");
+  const [terminal, setTerminal] = useState<"closed" | "visible" | "hidden">("closed");
+  function toggleTerminal() {
+    setTerminal(state => state === "visible" ? "hidden" : "visible");
+  }
+  const native = import.meta.env.MODE !== "browser" && "__TAURI_INTERNALS__" in window;
+  function toggleSidebar() {
+    if (window.matchMedia("(max-width: 760px)").matches) return show("Rooms");
+    localStorage.setItem("sidebar-hidden", sidebar ? "1" : "0");
+    setSidebar(!sidebar);
+  }
   const [page, setPage] = useState<PageName>("room");
   const [settingsSection, setSettingsSection] = useState<
     "Profile" | "Providers"
@@ -198,6 +214,9 @@ export function Workspace({ api }: { api: API }) {
   const [revision, tick] = useState(0);
   const refresh = () => tick((x) => x + 1);
   const [notify, setNotify] = useState<NotifySettings>();
+  const [presence, setPresence] = useState<Presence>();
+  const lastPresence = useRef<Presence | undefined>(undefined);
+  const presenceRevision = useRef(0);
   const [toasts, setToasts] = useState<Alert[]>([]);
   const [permission, setPermission] = useState(systemPermission);
   // What the person is looking at, read by the polling loop without restarting it.
@@ -236,7 +255,8 @@ export function Workspace({ api }: { api: API }) {
         const readable = active.state === "open" || active.state === "offline";
         const filtered = caps.channels && active.id !== "local" && readable;
         const tail = { op: "tail", room: active.id, limit: 100 };
-        const [rows, inbox, settings, list] = await Promise.all([
+        const presenceVersion = presenceRevision.current;
+        const [rows, inbox, settings, list, fetchedPresence] = await Promise.all([
           current && readable
             ? filtered
               ? api<Message[]>({
@@ -257,8 +277,10 @@ export function Workspace({ api }: { api: API }) {
                 () => undefined,
               )
             : undefined,
+          current ? api<Presence>({ op: "presence" }).catch(() => lastPresence.current) : undefined,
         ]);
         if (!live) return;
+        const availability = presenceVersion === presenceRevision.current ? fetchedPresence : lastPresence.current;
         set({
           name: current,
           release: releaseTag(status.release?.latest),
@@ -269,7 +291,9 @@ export function Workspace({ api }: { api: API }) {
           channels: list,
         });
         setNotify(settings);
-        void announce(rooms, inbox, settings, active.id, rows);
+        lastPresence.current = availability;
+        setPresence(availability);
+        void announce(rooms, inbox, presenceNotifications(settings, availability?.mode), active.id, rows);
         connectionLost(false);
       } catch {
         if (live) connectionLost(true);
@@ -318,6 +342,7 @@ export function Workspace({ api }: { api: API }) {
     for (const alert of alerts) deliver(alert);
   }
   function deliver(alert: Alert) {
+    if (lastPresence.current && lastPresence.current.mode !== "available") return;
     if (shown.current.has(alert.key)) return;
     shown.current.add(alert.key);
     const open = () => {
@@ -352,6 +377,15 @@ export function Workspace({ api }: { api: API }) {
         await api<NotifySettings>({ op: "notify_settings", ...change }),
       );
     }, "Couldn’t save notification settings. Try again.");
+  }
+  function changePresence(change: Partial<Presence>) {
+    void run(async () => {
+      const saved = await api<Presence>({ op: "presence", ...change });
+      presenceRevision.current++;
+      lastPresence.current = saved;
+      setPresence(saved);
+      refresh();
+    }, "Couldn’t save your status. Try again.");
   }
   async function allowSystem() {
     if (typeof Notification === "undefined") return;
@@ -426,8 +460,10 @@ export function Workspace({ api }: { api: API }) {
     else if (action === "requests") pageTo("requests");
     else if (action === "help") pageTo("help");
     else if (action === "settings") pageTo("settings");
+    else if (action === "sidebar") toggleSidebar();
+    else if (action === "terminal") toggleTerminal();
     else show(sheets[action]);
-  });
+  }, native);
   async function run(
     action: () => Promise<void>,
     reason: string | ((code: string) => string),
@@ -726,17 +762,20 @@ export function Workspace({ api }: { api: API }) {
     <>
       <h3>Members · {room.members.length}</h3>
       {room.members.map((m) => (
+        <Fragment key={m.id}>
         <div className="person" key={m.id}>
           <span className="badge">{initials(m.name)}</span>
           <div>
             <strong dir="auto">{m.name}</strong>
             <small>
-              {m.mine
-                ? "You"
-                : [
+              {[
+                    m.mine && "You",
                     m.guest && "Browser guest",
-                    m.online === false ? "Offline" : "Online",
+                    m.online === false ? "Offline" : m.online === true ? "Online" : false,
                     m.outdated && "Pigeon out of date",
+                    m.presence?.mode === "dnd" && "Do not disturb",
+                    m.presence?.mode === "auto" && "Auto",
+                    m.presence?.status,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -754,6 +793,16 @@ export function Workspace({ api }: { api: API }) {
             </button>
           )}
         </div>
+        {!m.guest && (
+          <div className="person">
+            <span className="badge" aria-hidden="true"><Carrier /></span>
+            <div>
+              <strong dir="auto">{m.name}’s Pigeon</strong>
+              <small>{m.online === false ? "Offline" : m.presence ? (m.presence.working ? "Working" : "Ready") : "Status unavailable"}</small>
+            </div>
+          </div>
+        )}
+        </Fragment>
       ))}
     </>
   );
@@ -780,7 +829,7 @@ export function Workspace({ api }: { api: API }) {
   );
   return (
     <div className="workspace">
-      <aside className="nav">{nav}</aside>
+      {sidebar && <aside className="nav">{nav}</aside>}
       <main>
         {/* Pages have their own header; this bar only keeps the menu on narrow windows. */}
         <header className={page === "room" ? undefined : "narrow-only"}>
@@ -896,6 +945,8 @@ export function Workspace({ api }: { api: API }) {
             saveName={saveName}
             busy={busy}
             notify={notify}
+            presence={presence}
+            changePresence={changePresence}
             changeNotify={changeNotify}
             permission={permission}
             allowSystem={() => void allowSystem()}
@@ -1019,6 +1070,14 @@ export function Workspace({ api }: { api: API }) {
             )}
           </>
         )}
+        {native && terminal !== "closed" && (
+          <TerminalPanel hidden={terminal === "hidden"} onClose={() => setTerminal("closed")} />
+        )}
+        <WorkspaceBar api={api} sidebar={sidebar} toggleSidebar={toggleSidebar}
+          terminal={terminal === "visible"} toggleTerminal={native ? toggleTerminal : undefined}
+          presence={presence} openProfile={() => { setSettingsSection("Profile"); pageTo("settings"); }}
+          requests={asks.length} openRequests={() => pageTo("requests")}
+          openUsage={() => pageTo("usage")} />
       </main>
       {page === "room" && !local && room.state === "open" && (
         <aside className="members">{people}</aside>

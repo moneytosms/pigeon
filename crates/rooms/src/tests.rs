@@ -29,6 +29,66 @@ fn tail(s: &mut State, room: &str) -> Value {
 }
 
 #[test]
+fn presence_syncs_only_with_capable_peers() {
+    let (mut host, mut ada) = (peer("Host"), peer("Ada"));
+    let link = local(&mut host, json!({"op":"invite"}));
+    let room = link["room"].as_str().unwrap();
+    invite(&mut host, &mut ada, room);
+    local(
+        &mut host,
+        json!({"op":"presence_set","presence":{"status":"Reading","mode":"auto","working":true}}),
+    );
+    local(
+        &mut ada,
+        json!({"op":"presence_set","presence":{"status":"Away","mode":"dnd","working":false}}),
+    );
+    exchange(&mut host, &mut ada, room);
+    let host_view = local(&mut host, json!({"op":"members","room":room}));
+    let ada_view = local(&mut ada, json!({"op":"members","room":room}));
+    assert_eq!(
+        host_view["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == "Ada")
+            .unwrap()["presence"]["mode"],
+        "dnd"
+    );
+    let p = &ada_view["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "Host")
+        .unwrap()["presence"];
+    assert_eq!(p["status"], "Reading");
+    assert_eq!(p["working"], true);
+    let mut old = ada.sync_request(room).unwrap();
+    old.protocol = Some(3);
+    old.presence = None;
+    let response = host.accept(&ada.me, old).unwrap();
+    let json = serde_json::to_value(response).unwrap();
+    assert!(json.get("presence").is_none());
+    let host_view = local(&mut host, json!({"op":"members","room":room}));
+    assert!(
+        host_view["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == "Ada")
+            .unwrap()
+            .get("presence")
+            .is_none()
+    );
+    assert!(
+        host.local(
+            &json!({"op":"presence_set","presence":{"status":"x\ny","mode":"dnd","working":false}}),
+            0
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn host_authentication_moderation_and_nonretroactive_access() {
     let (mut h, mut a, mut b) = (peer("Meera"), peer("Ada"), peer("Ivy"));
     let link = local(&mut h, json!({"op":"invite","name":"Sprint"}));
@@ -427,6 +487,7 @@ fn update_hint_tracks_only_newer_releases_from_real_peers() {
     // Host side: only admitted or pending members count, not strangers.
     let stranger = peer("Eve");
     let req = Request {
+        presence: None,
         room: room.clone(),
         name: "Eve".into(),
         guest: false,
@@ -1656,6 +1717,7 @@ fn host_signed_channels_reach_every_member_including_late_joiners() {
         panic!("open");
     };
     let fake = Response::Open {
+        presence: None,
         name,
         members,
         events,

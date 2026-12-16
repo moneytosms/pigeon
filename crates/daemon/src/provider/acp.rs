@@ -471,13 +471,14 @@ impl Provider for Agent {
         let dir = guard::workspace()?;
         self.list(project, dir.path(), &AtomicBool::new(false))
     }
-    fn ask(
+    fn ask_with_context(
         &self,
         project: &Path,
         question: &str,
         session_id: Option<&str>,
         cancel: &AtomicBool,
         board: bool,
+        context: &super::RoomContext,
     ) -> Result<String, String> {
         if cancel.load(Ordering::Acquire) {
             return Err("cancelled".into());
@@ -492,7 +493,7 @@ impl Provider for Agent {
                 guard::session_prompt(self.list(project, dir.path(), cancel)?, id, question)?
             }
             None if board => guard::board_prompt(project, question)?,
-            None => guard::prompt(project, question)?,
+            None => guard::room_prompt(project, question, context)?,
         };
         let mut dialogue = Dialogue::new(self);
         guard::rpc(

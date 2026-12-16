@@ -14,7 +14,7 @@ const receipt = {
 test("only my structured questions show queue, delivery and expiry status", () => {
   assert.equal(requestState(question, [], 999), "Checking…");
   assert.equal(requestState({ ...question, delivered: false }, [], 999), "Queued");
-  assert.equal(requestState(question, [], 1000), "Expired");
+  assert.equal(requestState(question, [], 1000), "No reply yet");
   assert.equal(requestState({ ...question, target: undefined }, [receipt], 999), undefined);
   assert.equal(requestState({ ...question, mine: false }, [receipt], 999), undefined);
 });

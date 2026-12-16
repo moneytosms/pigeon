@@ -190,6 +190,7 @@ impl State {
         CREATE TABLE IF NOT EXISTS reads(room TEXT PRIMARY KEY,seq INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS boards(room TEXT NOT NULL,author TEXT NOT NULL,seq INTEGER NOT NULL,packet TEXT NOT NULL,PRIMARY KEY(room,author));
         CREATE TABLE IF NOT EXISTS board_out(room TEXT PRIMARY KEY,packet TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS presence(room TEXT NOT NULL,device TEXT NOT NULL,packet TEXT NOT NULL,PRIMARY KEY(room,device));
         ",
         )?;
         Self::migrate(&mut db)?;
@@ -365,6 +366,7 @@ impl State {
             "reads",
             "boards",
             "board_out",
+            "presence",
         ] {
             db.execute(&format!("DELETE FROM {table} WHERE room=?"), [room])?;
         }
@@ -577,6 +579,7 @@ impl State {
         if state == "leaving" {
             return Ok(Request {
                 room: room.into(),
+                presence: None,
                 name: self.name.clone(),
                 guest: false,
                 nonce: None,
@@ -611,6 +614,11 @@ impl State {
         let board = board.filter(|_| post.is_none());
         Ok(Request {
             room: room.into(),
+            presence: if self.host_protocol(room)? >= PRESENCE_PROTOCOL {
+                Some(self.own_presence()?)
+            } else {
+                None
+            },
             name: name.clone(),
             guest: false,
             nonce,
@@ -624,6 +632,29 @@ impl State {
             board,
             boards,
         })
+    }
+    fn host_protocol(&self, room: &str) -> Fallible<u32> {
+        Ok(self.db.query_row(
+            "SELECT COALESCE(host_protocol,0) FROM rooms WHERE id=?",
+            [room],
+            |r| r.get(0),
+        )?)
+    }
+    fn own_presence(&self) -> Fallible<Presence> {
+        let raw: Option<String> = self
+            .db
+            .query_row("SELECT value FROM settings WHERE key='presence'", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(raw
+            .and_then(|s| serde_json::from_str::<Presence>(&s).ok())
+            .filter(Presence::valid)
+            .unwrap_or(Presence {
+                status: String::new(),
+                mode: "available".into(),
+                working: false,
+            }))
     }
     /// The pending own board post and the board cursor, only toward a host
     /// that announced BOARD_PROTOCOL or later. Older hosts get neither.
@@ -755,10 +786,12 @@ impl State {
                 tx.execute("DELETE FROM members WHERE room=?", [room])?;
                 tx.execute("DELETE FROM rosters WHERE room=?", [room])?;
                 tx.execute("DELETE FROM boards WHERE room=?", [room])?;
+                tx.execute("DELETE FROM presence WHERE room=?", [room])?;
                 tx.execute("DELETE FROM board_out WHERE room=?", [room])?;
             }
             Response::Open {
                 name,
+                presence,
                 members,
                 events,
                 accepted,
@@ -800,6 +833,15 @@ impl State {
                     params![name, ends, room],
                 )?;
                 tx.execute("DELETE FROM members WHERE room=?", [room])?;
+                tx.execute("DELETE FROM presence WHERE room=?", [room])?;
+                if let Some(presence) = presence {
+                    for (id, p) in presence {
+                        tx.execute(
+                            "INSERT INTO presence VALUES(?,?,?)",
+                            params![room, id, serde_json::to_string(&p)?],
+                        )?;
+                    }
+                }
                 for m in members {
                     tx.execute(
                         "INSERT INTO members VALUES(?,?,?,?,?,'open',0)",
@@ -1003,6 +1045,7 @@ impl State {
                 self.newest = Some(seen);
             }
         }
+        let own_presence = self.own_presence()?;
         let tx = self.db.transaction()?;
         let meta: Option<(String, String, Option<u64>)> = tx
             .query_row(
@@ -1036,6 +1079,10 @@ impl State {
             }
             tx.execute(
                 "UPDATE members SET state='removed' WHERE room=? AND device=? AND state IN ('open','pending')",
+                params![room, peer],
+            )?;
+            tx.execute(
+                "DELETE FROM presence WHERE room=? AND device=?",
                 params![room, peer],
             )?;
             tx.commit()?;
@@ -1094,6 +1141,24 @@ impl State {
             "UPDATE members SET name=?,seen=? WHERE room=? AND device=?",
             params![r.name, now(), room, peer],
         )?;
+        if !guest && r.protocol.is_some_and(|p| p >= PRESENCE_PROTOCOL) {
+            if let Some(p) = r.presence.as_ref().filter(|p| p.valid()) {
+                tx.execute(
+                    "INSERT OR REPLACE INTO presence VALUES(?,?,?)",
+                    params![room, peer, serde_json::to_string(p)?],
+                )?;
+            } else {
+                tx.execute(
+                    "DELETE FROM presence WHERE room=? AND device=?",
+                    params![room, peer],
+                )?;
+            }
+        } else {
+            tx.execute(
+                "DELETE FROM presence WHERE room=? AND device=?",
+                params![room, peer],
+            )?;
+        }
         if let Some(relay) = r.relay.filter(|n| usize::from(*n) < RELAYS.len()) {
             tx.execute(
                 "INSERT OR REPLACE INTO seats VALUES(?,?,?)",
@@ -1185,9 +1250,28 @@ impl State {
         } else {
             Self::host_roster(&tx, &self.key, &self.me, room)?
         };
+        let presence = if !guest && r.protocol.is_some_and(|p| p >= PRESENCE_PROTOCOL) {
+            let mut list = vec![(self.me.clone(), own_presence)];
+            let mut st = tx.prepare("SELECT device,packet FROM presence WHERE room=? AND device IN (SELECT device FROM members WHERE room=? AND state='open' AND guest=0)")?;
+            for row in st.query_map(params![room, room], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })? {
+                let (id, raw) = row?;
+                if id != self.me
+                    && let Ok(p) = serde_json::from_str::<Presence>(&raw)
+                    && p.valid()
+                {
+                    list.push((id, p));
+                }
+            }
+            Some(list)
+        } else {
+            None
+        };
         tx.commit()?;
         let mut response = Response::Open {
             name,
+            presence,
             members,
             events,
             accepted,
@@ -1327,6 +1411,7 @@ impl State {
                 [room],
             )?;
             tx.execute("DELETE FROM members WHERE room=?", [room])?;
+            tx.execute("DELETE FROM presence WHERE room=?", [room])?;
             tx.execute("DELETE FROM rosters WHERE room=?", [room])?;
             return Ok(true);
         }
@@ -1341,6 +1426,10 @@ impl State {
         for device in known.iter().filter(|d| r.seat(d).is_none()) {
             tx.execute(
                 "DELETE FROM members WHERE room=? AND device=?",
+                params![room, device],
+            )?;
+            tx.execute(
+                "DELETE FROM presence WHERE room=? AND device=?",
                 params![room, device],
             )?;
         }
@@ -1938,6 +2027,25 @@ impl State {
         for m in Self::roster(&self.db, room, &self.me, "open")? {
             let mut row = row(&m)?;
             row["mine"] = json!(m.id == self.me);
+            if !m.guest && m.online {
+                let p = if m.id == self.me {
+                    Some(self.own_presence()?)
+                } else {
+                    let raw: Option<String> = self
+                        .db
+                        .query_row(
+                            "SELECT packet FROM presence WHERE room=? AND device=?",
+                            params![room, m.id],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    raw.and_then(|s| serde_json::from_str::<Presence>(&s).ok())
+                        .filter(Presence::valid)
+                };
+                if let Some(p) = p {
+                    row["presence"] = serde_json::to_value(p)?;
+                }
+            }
             members.push(row);
         }
         let mut pending = Vec::new();
@@ -1993,6 +2101,14 @@ impl State {
             self.name = name.to_owned();
         }
         match op {
+            "presence_set" => {
+                let p: Presence = serde_json::from_value(req["presence"].clone())?;
+                if !p.valid() {
+                    return Err("invalid presence".into());
+                }
+                self.db.execute("INSERT INTO settings VALUES('presence',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value!=excluded.value", [serde_json::to_string(&p)?])?;
+                Ok(json!({"ok":true}))
+            }
             "rooms" => {
                 let mut st = self.db.prepare("SELECT id FROM rooms ORDER BY rowid")?;
                 let mut rows = Vec::new();
@@ -2175,6 +2291,12 @@ impl State {
                 let changed=self.db.execute("UPDATE members SET state=?,first_seq=(SELECT COALESCE(MAX(seq),0) FROM events WHERE room=?) WHERE room=? AND device=? AND state=? AND EXISTS(SELECT 1 FROM rooms WHERE id=? AND host=?)",params![state,room,room,peer,from,room,self.me])?;
                 if changed != 1 {
                     return Err("not pending".into());
+                }
+                if op != "approve" {
+                    self.db.execute(
+                        "DELETE FROM presence WHERE room=? AND device=?",
+                        params![room, peer],
+                    )?;
                 }
                 Ok(json!({"room":room,"member":peer,"state":state}))
             }

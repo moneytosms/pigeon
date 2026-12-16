@@ -455,3 +455,64 @@
 .board-more[open] summary svg {
   transform: rotate(90deg);
 }
+
+.workspace .agent-board { display: grid; gap: 32px; min-width: 0; }
+.workspace .agent-settings { border-bottom: 1px solid var(--border); padding-bottom: 16px; }
+.workspace .agent-settings summary { cursor: pointer; font-weight: 500; margin-bottom: 16px; }
+.workspace .board-column-empty { color: var(--muted); font-size: 13px; }
+.workspace .agent-board .board-metrics { gap: 24px; }
+.workspace .agent-board .board-metrics > section { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .workspace .board-activity li { grid-template-columns: 64px 80px minmax(0, 1fr); }
+  .workspace .board-activity li > small:last-child { grid-column: 3; text-align: left; }
+}
+.workspace .board-search { display: grid; gap: 6px; max-width: 360px; color: var(--muted); }
+.workspace .board-search input { width: 100%; }
+/* Keep the board hierarchy open, with the cards as the actionable surface. */
+.workspace .board-kanban section {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.workspace .board-kanban h3 {
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+.workspace .board-kanban { gap: 20px; }
+
+.workspace .agent-heading, .workspace .agent-board .board-metrics h4 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.workspace .agent-heading h2 { margin: 0 0 4px; font-size: 24px; }
+.workspace .agent-board .board-metrics { margin-top: 20px; align-items: start; }
+.workspace .agent-board .board-metrics > section {
+  border: 0;
+  padding: 0;
+  gap: 12px;
+}
+.workspace .agent-board progress {
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border: none;
+  background: var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.workspace .agent-board progress::-webkit-progress-bar { background: var(--border); }
+.workspace .agent-board progress::-webkit-progress-value { background: var(--accent); }
+.workspace .agent-board .board-metrics ul { padding: 0; list-style: none; }
+.workspace .agent-board .board-metrics li {
+  display: flex;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.workspace .work-state { color: var(--muted); min-width: 70px; font-size: 12px; }

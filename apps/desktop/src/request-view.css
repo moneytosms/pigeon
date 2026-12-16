@@ -72,3 +72,20 @@
   display: grid;
   gap: 12px;
 }
+
+.workspace .pigeon-room-profile {
+  border-block: 1px solid var(--border);
+  padding-block: 12px;
+}
+.workspace .pigeon-room-profile summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.workspace .pigeon-room-profile form,
+.workspace .pigeon-room-profile label {
+  display: grid;
+  gap: 8px;
+}
+.workspace .pigeon-room-profile form { margin-top: 14px; gap: 14px; }
+.workspace .pigeon-room-profile textarea { width: 100%; resize: vertical; }
+.workspace .pigeon-room-profile .pair-buttons { display: flex; gap: 8px; flex-wrap: wrap; }

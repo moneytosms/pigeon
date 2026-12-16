@@ -353,13 +353,14 @@ impl Provider for Adapter {
             &AtomicBool::new(false),
         )
     }
-    fn ask(
+    fn ask_with_context(
         &self,
         project: &Path,
         question: &str,
         session_id: Option<&str>,
         cancel: &AtomicBool,
         board: bool,
+        context: &super::RoomContext,
     ) -> Result<String, String> {
         if cancel.load(Ordering::Acquire) {
             return Err("cancelled".into());
@@ -378,7 +379,7 @@ impl Provider for Adapter {
         } else if board {
             guard::board_prompt(project, question)?
         } else {
-            guard::prompt(project, question)?
+            guard::room_prompt(project, question, context)?
         };
         let mut dialogue = Dialogue::default();
         guard::rpc(

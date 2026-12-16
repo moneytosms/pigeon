@@ -11,6 +11,8 @@ export type ShortcutAction =
   | "join-room"
   | "focus-composer"
   | "help"
+  | "sidebar"
+  | "terminal"
   | "settings";
 
 export type KeyLike = {
@@ -27,6 +29,7 @@ export type KeyLike = {
 };
 
 export const SHORTCUTS: { keys: string[]; label: string }[] = [
+  { keys: ["Alt", "B"], label: "Toggle sidebar" },
   { keys: ["Alt", "↑"], label: "Previous room" },
   { keys: ["Alt", "↓"], label: "Next room" },
   { keys: ["Alt", "R"], label: "Open Requests" },
@@ -40,6 +43,7 @@ export const SHORTCUTS: { keys: string[]; label: string }[] = [
 ];
 
 const letters: Record<string, ShortcutAction> = {
+  b: "sidebar",
   r: "requests",
   n: "new-room",
   j: "join-room",
@@ -58,12 +62,14 @@ function typing(target: unknown) {
 // another handler took the key (like the @ picker) or with Ctrl or Meta held.
 export function shortcutFor(
   e: KeyLike,
-  { dialogOpen = false }: { dialogOpen?: boolean } = {},
+  { dialogOpen = false, native = false }: { dialogOpen?: boolean; native?: boolean } = {},
 ): ShortcutAction | undefined {
-  if (e.defaultPrevented || dialogOpen) return;
+  if (e.defaultPrevented || dialogOpen || e.isComposing || e.keyCode === 229) return;
+  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.code === "Backquote" &&
+      native) return "terminal";
   if ((e.ctrlKey || e.metaKey) && e.key === ",") return "settings";
   if (e.ctrlKey || e.metaKey) return;
-  if (e.isComposing || e.keyCode === 229) return;
+
   const field = typing(e.target);
   if (e.altKey) {
     if (e.shiftKey) return;
@@ -104,12 +110,13 @@ export function focusComposer() {
   return true;
 }
 
-export function useShortcuts(run: (action: ShortcutAction) => void) {
+export function useShortcuts(run: (action: ShortcutAction) => void, native = false) {
   const latest = useRef(run);
   latest.current = run;
   useEffect(() => {
     function listen(e: KeyboardEvent) {
       const action = shortcutFor(e, {
+        native,
         dialogOpen: !!document.querySelector("dialog[open]"),
       });
       if (!action) return;
@@ -118,5 +125,5 @@ export function useShortcuts(run: (action: ShortcutAction) => void) {
     }
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
-  }, []);
+  }, [native]);
 }

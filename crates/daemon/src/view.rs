@@ -8,6 +8,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("tail") => &["room", "limit", "channel"],
         Some("read") => &["room", "through"],
         Some("notify_settings") => &["enabled", "preview", "room", "muted"],
+        Some("presence") => &["mode", "status"],
         Some("search") => &["query", "room", "limit"],
         Some("channels") => &["room"],
         Some("channel_create") => &["room", "name", "category"],
@@ -45,6 +46,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("approve" | "decline" | "remove") => &["room", "member"],
         Some("ask_settings" | "ask_log" | "ask_clear") => &["room"],
         Some("ask_binding") => &["room", "provider", "project"],
+        Some("ask_profile_set") => &["room", "prompt", "model", "effort", "summary", "verbosity"],
         Some("ask_trust") => &["room", "member", "enabled"],
         Some("ask_pause") => &["paused", "room"],
         Some("ask_review") => &["request_id", "decision", "text"],
@@ -142,6 +144,9 @@ mod tests {
     use serde_json::json;
     #[test]
     fn no_command_or_configuration_escape() {
+        assert!(allowed(
+            &json!({"op":"ask_profile_set","room":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","prompt":"Be concise","model":"gpt-5-codex","effort":"high"})
+        ));
         for request in [
             json!({"op":"stop"}),
             json!({"op":"daemon"}),

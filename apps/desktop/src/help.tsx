@@ -17,7 +17,7 @@ const groups: { title: string; topics: Topic[] }[] = [
       },
       {
         title: "Requests",
-        text: "When a teammate asks your pigeon, it shows here. Prepare a private draft, edit it, then approve to send it or decline. Nothing leaves until you approve.",
+        text: "When a teammate asks your pigeon, it shows here. Prepare a private draft, edit it, then approve to send it or decline. In Ask mode, only your approved reply is posted.",
       },
       {
         title: "Board",
@@ -26,6 +26,23 @@ const groups: { title: string; topics: Topic[] }[] = [
       {
         title: "Usage",
         text: "Cost and tokens from Claude Code, Codex, Antigravity and OpenCode logs on this computer. Costs are estimates at API list prices; models with no published price show as Unpriced. Pick a provider and a range from 24 hours to 90 days, switch between Cost, Tokens and Limits, and break totals down by model or day.",
+      },
+    ],
+  },
+  {
+    title: "Working together",
+    topics: [
+      {
+        title: "Format a message",
+        text: "Use **bold**, lists, quotes and tables. Wrap inline code in backticks. Put three backticks on separate lines around a code block, with an optional language after the opening fence. Copy takes just the code.",
+      },
+      {
+        title: "Connect a coding agent",
+        text: "Copy skills/pigeon from the Pigeon repository into your agent’s skills folder. Try asking it to summarize a room and draft a reply. In a terminal, run pigeon help send for message and targeting options.",
+      },
+      {
+        title: "Workspace controls",
+        text: "Alt+B toggles the sidebar. The bottom bar opens Requests and Usage. In the desktop app, Ctrl + backtick opens the local terminal panel. Closing the terminal ends its session.",
       },
     ],
   },
@@ -50,7 +67,7 @@ const groups: { title: string; topics: Topic[] }[] = [
       },
       {
         title: "Ask a teammate’s pigeon",
-        text: "Type @ or press the @ button, then pick a teammate from the list. Your question goes to their pigeon. Pasted @text doesn’t route an ask, so always pick from the list.",
+        text: "In a shared room, type @ and pick a teammate or their Pigeon. Picking a teammate also lets their Pigeon draft an answer under the room’s approval rules. Pasting a name alone won’t route the question.",
       },
     ],
   },
