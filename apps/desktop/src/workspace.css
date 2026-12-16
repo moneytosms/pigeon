@@ -269,7 +269,8 @@ body {
 .workspace .shortcuts button {
   background: var(--sidebar);
 }
-.workspace .mobile-toggle {
+.workspace .mobile-toggle,
+.workspace header.narrow-only {
   display: none;
 }
 .workspace .history-frame {
@@ -640,7 +641,8 @@ body {
   .workspace > .nav {
     display: none;
   }
-  .workspace .mobile-toggle {
+  .workspace .mobile-toggle,
+  .workspace header.narrow-only {
     display: flex;
   }
   .workspace header {

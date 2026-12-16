@@ -775,16 +775,15 @@ export function Workspace({ api }: { api: API }) {
     <div className="workspace">
       <aside className="nav">{nav}</aside>
       <main>
-        <header>
-          {page === "room" && (
-            <button
-              className="mobile-toggle"
-              aria-label="Show rooms"
-              onClick={() => show("Rooms")}
-            >
-              <Menu />
-            </button>
-          )}
+        {/* Pages have their own header; this bar only keeps the menu on narrow windows. */}
+        <header className={page === "room" ? undefined : "narrow-only"}>
+          <button
+            className="mobile-toggle"
+            aria-label="Show rooms"
+            onClick={() => show("Rooms")}
+          >
+            <Menu />
+          </button>
           {page === "room" ? (
             <>
               <Hash />
