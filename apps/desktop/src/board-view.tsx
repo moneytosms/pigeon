@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Check,
+  LayoutDashboard,
   CircleDot,
   Circle,
   Plus,
@@ -8,6 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { API } from "./view-api.ts";
+import { Page } from "./page.tsx";
 import { AgentBoard } from "./agent-board-view.tsx";
 import { TeamBoard } from "./team-board-view.tsx";
 import {
@@ -81,6 +83,14 @@ function Bar({ percent }: { percent: number }) {
 }
 
 export function Board({ api }: { api: API }) {
+  return (
+    <Page title="Board" icon={<LayoutDashboard />}>
+      <BoardBody api={api} />
+    </Page>
+  );
+}
+
+function BoardBody({ api }: { api: API }) {
   const [view, set] = useState<BoardView>();
   const [tab, pick] = useState<Tab>("Progress");
   const [problem, warn] = useState("");

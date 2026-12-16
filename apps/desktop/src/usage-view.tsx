@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Gauge, RefreshCw } from "lucide-react";
+import { Page } from "./page.tsx";
 import type { API } from "./view-api.ts";
 import {
   alertText,
@@ -16,6 +17,14 @@ import {
 const POLL_MS = 60_000;
 
 export function Usage({ api }: { api: API }) {
+  return (
+    <Page title="Usage" icon={<Gauge />}>
+      <UsageBody api={api} />
+    </Page>
+  );
+}
+
+function UsageBody({ api }: { api: API }) {
   const [view, set] = useState<UsageView>();
   const [problem, warn] = useState("");
   const [busy, pending] = useState(false);

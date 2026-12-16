@@ -1,8 +1,11 @@
-import { Bell, ChevronRight } from "lucide-react";
+import { Bell, ChevronRight, Settings2 } from "lucide-react";
+import { Page } from "./page.tsx";
+import type { API } from "./view-api.ts";
 import type { NotifySettings } from "./notify.ts";
 import { initials } from "./view-api.ts";
 
 export function Settings({
+  api,
   input,
   changeName,
   saveName,
@@ -12,6 +15,7 @@ export function Settings({
   permission,
   allowSystem,
 }: {
+  api: API;
   input: string;
   changeName: (name: string) => void;
   saveName: () => void;
@@ -21,7 +25,8 @@ export function Settings({
   permission: NotificationPermission | "unsupported";
   allowSystem: () => void;
 }) {
-  return <div className="settings-page">
+  void api;
+  return <Page title="Settings" icon={<Settings2 />}><div className="settings-page">
     <section>
       <h2>Profile</h2>
       <form onSubmit={(e) => { e.preventDefault(); saveName(); }}>
@@ -38,5 +43,5 @@ export function Settings({
         {permission === "default" && notify.enabled && <button onClick={allowSystem}><Bell />Allow system notifications</button>}
       </fieldset>
     </section>}
-  </div>;
+  </div></Page>;
 }

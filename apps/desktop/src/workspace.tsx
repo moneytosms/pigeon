@@ -30,7 +30,7 @@ import {
 import { defaultRoomName, inviteIn, looksLikeInvite } from "./invite-text.ts";
 import { Carrier } from "./carrier.tsx";
 import { ChatHistory, WriteMessage } from "./room-view.tsx";
-import { Agents } from "./agent-view.tsx";
+import { AgentsPage } from "./agents-page.tsx";
 import { MyPigeon, RequestReview } from "./request-view.tsx";
 import { badge, title } from "./unread.ts";
 import {
@@ -61,7 +61,7 @@ import { Board } from "./board-view.tsx";
 import { Usage } from "./usage-view.tsx";
 import { Page, PageEmpty } from "./page.tsx";
 import { Settings } from "./settings-view.tsx";
-import { AgentWatch, useWatchCount } from "./watch-view.tsx";
+import { useWatchCount } from "./watch-view.tsx";
 import {
   initials,
   type API,
@@ -832,14 +832,11 @@ export function Workspace({ api }: { api: API }) {
         )}
         {error && !panel && <p role="alert">{error}</p>}
         {page === "agents" ? (
-          <Page title="Agents" icon={<Bird />}><div className="agents-home">
-            <AgentWatch api={api} />
-            <Agents api={api} />
-          </div></Page>
-        ) : page === "board" ? <Page title="Board" icon={<LayoutDashboard />}><Board api={api} /></Page>
-        : page === "usage" ? <Page title="Usage" icon={<Gauge />}><Usage api={api} /></Page>
+          <AgentsPage api={api} openSettings={() => pageTo("settings")} />
+        ) : page === "board" ? <Board api={api} />
+        : page === "usage" ? <Usage api={api} />
         : page === "help" ? <Page title="Help" icon={<CircleHelp />}><Help /></Page>
-        : page === "settings" ? <Page title="Settings" icon={<Settings2 />}><Settings input={input} changeName={type} saveName={saveName} busy={busy} notify={notify} changeNotify={changeNotify} permission={permission} allowSystem={() => void allowSystem()} /></Page>
+        : page === "settings" ? <Settings api={api} input={input} changeName={type} saveName={saveName} busy={busy} notify={notify} changeNotify={changeNotify} permission={permission} allowSystem={() => void allowSystem()} />
         : page === "requests" ? <Page title="Requests" icon={<LockKeyhole />}>{asks.length ? asks.map(review) : <PageEmpty>No requests waiting for you.</PageEmpty>}</Page>
         : (
           <>
