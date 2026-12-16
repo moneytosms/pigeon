@@ -1,11 +1,37 @@
 import { Bot } from "lucide-react";
 import acp from "./assets/providers/acp.svg?no-inline";
 import agy from "./assets/providers/agy.svg?no-inline";
+import auggie from "./assets/providers/auggie.svg?no-inline";
 import claude from "./assets/providers/claude.svg?no-inline";
+import cline from "./assets/providers/cline.svg?no-inline";
 import codex from "./assets/providers/codex.svg?no-inline";
+import cursor from "./assets/providers/cursor.svg?no-inline";
+import dsh from "./assets/providers/dsh.svg?no-inline";
+import gemini from "./assets/providers/gemini.svg?no-inline";
+import goose from "./assets/providers/goose.svg?no-inline";
+import kilo from "./assets/providers/kilo.svg?no-inline";
+import kimi from "./assets/providers/kimi.png?no-inline";
+import kiro from "./assets/providers/kiro.png?no-inline";
 import opencode from "./assets/providers/opencode.svg?no-inline";
+import qwen from "./assets/providers/qwen.svg?no-inline";
 
-const marks: Record<string, string> = { acp, agy, claude, codex, opencode };
+const marks: Record<string, string> = {
+  acp,
+  agy,
+  auggie,
+  claude,
+  cline,
+  codex,
+  cursor,
+  dsh,
+  gemini,
+  goose,
+  kilo,
+  kimi,
+  kiro,
+  opencode,
+  qwen,
+};
 
 const names: Record<string, string> = {
   acp: "ACP agent",
