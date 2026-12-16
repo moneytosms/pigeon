@@ -55,7 +55,12 @@ fn checked(value: bool) -> Result<(), String> {
 fn empty(v: &Value) -> bool {
     v.as_array().is_some_and(Vec::is_empty)
 }
-fn process(project: &Path, prompt: Option<&str>, cancel: &AtomicBool) -> Result<String, String> {
+fn process(
+    project: &Path,
+    prompt: Option<&str>,
+    rules: &'static str,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
     let bin = guard::executable("codex").ok_or(ERR)?;
     let cwd = guard::workspace()?;
     let scratch = if prompt.is_some() {
@@ -93,6 +98,7 @@ fn process(project: &Path, prompt: Option<&str>, cancel: &AtomicBool) -> Result<
         project,
         cwd: cwd.path(),
         prompt,
+        rules,
         waiting: 1,
         thread: None,
         turn: None,
@@ -130,6 +136,7 @@ struct Protocol<'a> {
     project: &'a Path,
     cwd: &'a Path,
     prompt: Option<&'a str>,
+    rules: &'static str,
     waiting: u64,
     thread: Option<String>,
     turn: Option<String>,
@@ -221,7 +228,7 @@ impl Protocol<'_> {
                     json!({"id":4,"method":"thread/start","params":{
                         "cwd":self.cwd,"ephemeral":true,"environments":[],"dynamicTools":[],
                         "approvalPolicy":"never","sandbox":"read-only","modelProvider":"openai",
-                        "baseInstructions":guard::RULES}})
+                        "baseInstructions":self.rules}})
                 }
                 4 => {
                     let Some(prompt) = self.prompt else {
@@ -330,7 +337,7 @@ fn sessions_from(data: &Value, project: &Path) -> Result<Vec<(String, String, u6
     Ok(rows)
 }
 fn list(project: &Path, cancel: &AtomicBool) -> Result<Vec<Session>, String> {
-    let s = process(project, None, cancel)?;
+    let s = process(project, None, guard::RULES, cancel)?;
     let rows: Vec<(String, String, u64)> = serde_json::from_str(&s).map_err(|_| ERR)?;
     Ok(rows
         .into_iter()
@@ -385,7 +392,12 @@ impl Provider for Adapter {
         } else {
             guard::prompt(project, question)?
         };
-        process(project, Some(&prompt), cancelled)
+        let rules = if board && session_id.is_none() {
+            guard::BOARD_RULES
+        } else {
+            guard::RULES
+        };
+        process(project, Some(&prompt), rules, cancelled)
     }
 }
 
@@ -413,6 +425,7 @@ mod tests {
             cwd: Path::new("/scratch"),
             project: Path::new("/owner"),
             prompt: Some("x"),
+            rules: guard::RULES,
             waiting: 2,
             thread: None,
             turn: None,
@@ -426,6 +439,7 @@ mod tests {
             cwd: Path::new("/scratch"),
             project: Path::new("/owner"),
             prompt: Some("no shell"),
+            rules: guard::RULES,
             waiting: 4,
             thread: None,
             turn: None,
