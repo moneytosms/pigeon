@@ -95,6 +95,11 @@ const errors: Record<string, string> = {
   board_rename_failed: "The item title couldn't be changed.",
   item_not_found: "That item is no longer on the board.",
   not_list_goal: "Only items in Pigeon's own lists can be changed.",
+  not_a_list: "Only items in Pigeon's own lists can be changed.",
+  invalid_text: "Enter a title between 1 and 200 characters.",
+  goal_not_found: "That goal is no longer on the board.",
+  invalid_state: "Choose To do, Doing or Done.",
+  board_unavailable: "The board is busy. Try again.",
 };
 
 export function errorText(code: string | null | undefined) {

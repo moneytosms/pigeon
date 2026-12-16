@@ -124,7 +124,7 @@ function BoardBody({ api, tab }: { api: API; tab: Tab }) {
       set(await api<BoardView>(req));
       return true;
     } catch (e) {
-      warn(e instanceof Error ? e.message : String(e));
+      warn(errorText(e instanceof Error ? e.message : String(e)));
       return false;
     } finally {
       pending(false);
@@ -152,7 +152,7 @@ function BoardBody({ api, tab }: { api: API; tab: Tab }) {
             );
           }
         },
-        (e) => alive && warn(e instanceof Error ? e.message : String(e)),
+        (e) => alive && warn(errorText(e instanceof Error ? e.message : String(e))),
       );
     load();
     const timer = setInterval(() => {
@@ -188,6 +188,24 @@ function BoardBody({ api, tab }: { api: API; tab: Tab }) {
     item: BoardItem,
     state: BoardState | "delete",
   ) => run({ op: "board_check", goal, item: item.key, state });
+
+  const moveCard = async (goal: string, key: string, state: BoardState) => {
+    const before = view;
+    const lane = before.lanes.find((l) => l.goal === goal);
+    const item = lane?.items.find((i) => i.key === key);
+    if (!item || item.state === state) return;
+    const optimistic: BoardView = {
+      ...before,
+      lanes: before.lanes.map((l) => l.goal === goal ? { ...l, items: l.items.map((i) => i.key === key ? { ...i, state } : i) } : l),
+      kanban: { columns: before.kanban.columns.map((c) => ({ ...c, items: c.items.filter((i) => i.goal !== goal || i.key !== key), count: c.count - (c.state === item.state ? 1 : 0) + (c.state === state ? 1 : 0) })).map((c) => c.state === state ? { ...c, items: [{ ...item, goal, lane: lane?.name ?? "" }, ...c.items] } : c) },
+    };
+    set(optimistic);
+    pending(true);
+    warn("");
+    try { set(await api<BoardView>({ op: "board_check", goal, item: key, state })); }
+    catch (e) { set(before); warn(errorText(e instanceof Error ? e.message : String(e))); }
+    finally { pending(false); }
+  };
 
   const addForm = (
     <form
@@ -309,7 +327,7 @@ function BoardBody({ api, tab }: { api: API; tab: Tab }) {
       {!empty && tab === "Kanban" && (
         <div className="board-kanban">
           {view.kanban.columns.map((c) => (
-            <section key={c.state} aria-label={c.title} className={over === c.state ? "board-drop-over" : ""} onDragOver={(e) => { if (dragging) { e.preventDefault(); setOver(c.state); } }} onDragLeave={() => setOver("")} onDrop={(e) => { e.preventDefault(); const [goal, key] = dragging.split("\u0000"); if (goal && key) run({ op: "board_check", goal, item: key, state: c.state }); drag(""); setOver(""); }}>
+            <section key={c.state} aria-label={c.title} className={over === c.state ? "board-drop-over" : ""} onDragOver={(e) => { if (dragging) { e.preventDefault(); setOver(c.state); } }} onDragLeave={() => setOver("")} onDrop={(e) => { e.preventDefault(); const [goal, key] = dragging.split("\u0000"); if (goal && key) moveCard(goal, key, c.state); drag(""); setOver(""); }}>
               <h3>
                 {c.title} · {c.count}
               </h3>
@@ -332,8 +350,10 @@ function BoardBody({ api, tab }: { api: API; tab: Tab }) {
 
       {!empty && tab === "Lanes" && (
         <div className="board-lanes">
+          <div className="board-lane-row overall"><strong>Overall · {view.progress.overall.percent}% · {view.progress.overall.done}/{view.progress.overall.total} done</strong><Bar percent={view.progress.overall.percent} /></div>
           {view.lanes.map((lane) => {
             const own = lists.has(lane.goal);
+            const progress = view.progress.lanes.find((p) => p.goal === lane.goal && p.name === lane.name);
             return (
               <section key={lane.goal + lane.name} aria-label={lane.name}>
                 <div className="row spread">
@@ -351,6 +371,7 @@ function BoardBody({ api, tab }: { api: API; tab: Tab }) {
                     </button>
                   )}
                 </div>
+                {progress && <><small>{progress.percent}% · {progress.done}/{progress.total} done{progress.in_progress > 0 && ` · ${progress.in_progress} in progress`}</small><Bar percent={progress.percent} /></>}
                 {lane.error && (
                   <p className="board-error">{errorText(lane.error)}</p>
                 )}

@@ -184,7 +184,9 @@
 .team-board fieldset { border-color: var(--border); }
 .team-board fieldset label { display: flex; align-items: center; gap: 6px; }
 .team-board fieldset input { flex: none; }
-.team-board button:disabled, .agent-board button:disabled { opacity: .55; }
+.agent-board .agent-unattended { display: flex; align-items: center; gap: 6px; }
+.agent-board .agent-unattended input { flex: none; }
+.team-board button:disabled, .agent-board button:disabled { opacity: .55; background: var(--raised); border: 1px solid var(--border); }
 .board-lanes form button { white-space: nowrap; flex-shrink: 0; }
 .team-board .stale {
   opacity: 0.6;
