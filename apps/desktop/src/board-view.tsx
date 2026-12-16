@@ -390,8 +390,14 @@ function BoardBody({
               }}
             >
               <h3>
-                {{ open: "To do", in_progress: "Doing", done: "Done" }[c.state]}{" "}
-                · {c.count}
+                <span>
+                  {
+                    { open: "To do", in_progress: "Doing", done: "Done" }[
+                      c.state
+                    ]
+                  }
+                </span>
+                <small>{c.count}</small>
               </h3>
               {c.items.map((card) => (
                 <div
@@ -410,36 +416,42 @@ function BoardBody({
                   }}
                 >
                   <Title item={card} />
-                  <small dir="auto">{card.lane}</small>
-                  {lists.has(card.goal) ? (
-                    <Select
-                      label={`Move ${card.title}`}
-                      value={c.state}
-                      options={[
-                        { value: "open", label: "To do" },
-                        { value: "in_progress", label: "Doing" },
-                        { value: "done", label: "Done" },
-                      ]}
-                      onChange={(state) =>
-                        setState(
-                          card.goal,
-                          { ...card, state: c.state },
-                          state as BoardState,
-                        )
-                      }
-                    />
-                  ) : (
-                    <small
-                      title={
-                        view.goals.find((g) => g.id === card.goal)?.source ===
-                        "file"
-                          ? "From your roadmap file; change it there"
-                          : "From GitHub; change it there"
-                      }
-                    >
-                      🔒 {card.number ? `#${card.number}` : "Read only"}
+                  <div className="board-card-meta">
+                    <small dir="auto">
+                      {view.goals.find((g) => g.id === card.goal)?.name ??
+                        card.lane}
                     </small>
-                  )}
+                    {lists.has(card.goal) ? (
+                      <Select
+                        size="sm"
+                        label={`Move ${card.title}`}
+                        value={c.state}
+                        options={[
+                          { value: "open", label: "To do" },
+                          { value: "in_progress", label: "Doing" },
+                          { value: "done", label: "Done" },
+                        ]}
+                        onChange={(state) =>
+                          setState(
+                            card.goal,
+                            { ...card, state: c.state },
+                            state as BoardState,
+                          )
+                        }
+                      />
+                    ) : (
+                      <small
+                        title={
+                          view.goals.find((g) => g.id === card.goal)?.source ===
+                          "file"
+                            ? "From your roadmap file; change it there"
+                            : "From GitHub; change it there"
+                        }
+                      >
+                        🔒 {card.number ? `#${card.number}` : "Read only"}
+                      </small>
+                    )}
+                  </div>
                 </div>
               ))}
               {c.count > c.items.length && (
@@ -519,6 +531,7 @@ function BoardBody({
                     <td>
                       {i.editable ? (
                         <Select
+                          size="sm"
                           label={`Status for ${i.title}`}
                           value={i.state}
                           options={[
@@ -570,16 +583,15 @@ function BoardBody({
                 <div className="row spread">
                   <h3 dir="auto">{lane.name}</h3>
                   {view.goals.some((g) => g.id === lane.goal) && (
-                    <button
+                    <IconButton
+                      icon={<Trash2 />}
                       aria-label={`Remove ${lane.name}`}
                       title="Remove from the board"
                       onClick={() => {
                         if (confirm(`Remove "${lane.name}" from the board?`))
                           run({ op: "board_remove", goal: lane.goal });
                       }}
-                    >
-                      <Trash2 />
-                    </button>
+                    />
                   )}
                 </div>
                 {progress && (

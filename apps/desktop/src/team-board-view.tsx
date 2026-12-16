@@ -80,7 +80,7 @@ export function TeamBoard({ api }: { api: API }) {
   const update = share?.preview.update;
   return (
     <div className="team-board">
-      <label>
+      <label className="team-room">
         Room{" "}
         <Select
           label="Room"
@@ -135,8 +135,8 @@ export function TeamBoard({ api }: { api: API }) {
                 />
               </label>
             </div>
-            <fieldset disabled={busy}>
-              <legend>Goals to share</legend>
+            <div className="team-goals">
+              <strong>Goals to share</strong>
               {share.available.length === 0 && (
                 <small>Add goals to your board first.</small>
               )}
@@ -155,7 +155,7 @@ export function TeamBoard({ api }: { api: API }) {
                   }
                 />
               ))}
-            </fieldset>
+            </div>
             {share.summary_mode !== "never" && (
               <>
                 <label>
