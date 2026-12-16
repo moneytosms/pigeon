@@ -239,6 +239,7 @@ impl Guest {
         }
         let request = Request {
             room: self.invite.room.clone(),
+            presence: None,
             name: self.name.clone(),
             guest: true,
             nonce: (!self.open).then(|| self.invite.nonce.clone()),

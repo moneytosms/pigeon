@@ -133,7 +133,7 @@ try {
   await page.locator(".workspace > .nav").waitFor();
   await page.keyboard.press("Control+Backquote");
   await page.getByRole("region", { name: "Local terminal" }).waitFor();
-  await page.locator(".terminal-host .xterm").waitFor();
+  await page.locator(".terminal-host canvas").waitFor();
   const resize=page.getByRole("separator",{name:"Resize terminal panel"});
   const before=Number(await resize.getAttribute("aria-valuenow"));
   await resize.press("ArrowUp");
@@ -319,8 +319,8 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.launched),[app==="Ghostty"?"ghostty":"system"]);
 
   await bar.locator('[aria-haspopup="menu"]').click();
-  await page.getByRole("menuitem",{name:"Embedded terminal"}).click({timeout:4000});
-  await page.locator(".terminal-host .xterm").waitFor();
+  await page.getByRole("menuitem",{name:"Embedded (Ghostty)"}).click({timeout:4000});
+  await page.locator(".terminal-host canvas").waitFor();
   await page.locator(".terminal-panel").getByRole("button",{name:"Close"}).click();
   assert.deepEqual(await page.evaluate(() => window.unexpected), []);
   assert.deepEqual(errors, []);
