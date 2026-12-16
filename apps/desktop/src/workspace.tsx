@@ -814,7 +814,7 @@ export function Workspace({ api }: { api: API }) {
                 </button>
               )}
             </>
-          ) : <h1>{page === "agents" ? "Agents" : page[0].toUpperCase() + page.slice(1)}</h1>}
+          ) : null}
           <button
             className="search-open"
             title="Search messages (Ctrl+F or ⌘F)"
