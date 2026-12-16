@@ -345,9 +345,12 @@ impl Provider for Adapter {
         question: &str,
         session_id: Option<&str>,
         cancelled: &AtomicBool,
+        board: bool,
     ) -> Result<String, String> {
         let prompt = if let Some(id) = session_id {
             guard::session_prompt(list(project, cancelled)?, id, question)?
+        } else if board {
+            guard::board_prompt(project, question)?
         } else {
             guard::prompt(project, question)?
         };

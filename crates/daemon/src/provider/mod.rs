@@ -46,12 +46,15 @@ pub trait Provider: Send + Sync {
 
     fn detect(&self) -> Readiness;
     fn sessions(&self, project: &Path) -> Result<Vec<Session>, String>;
+    /// `board` marks an agent board run: its question is a bounded board
+    /// summary, so the project-evidence step is skipped for it only.
     fn ask(
         &self,
         project: &Path,
         question: &str,
         session_id: Option<&str>,
         cancelled: &AtomicBool,
+        board: bool,
     ) -> Result<String, String>;
 }
 
@@ -200,15 +203,16 @@ pub(crate) fn request_if_authorized(
                 .filter(|s| !s.trim().is_empty() && s.len() <= 256)
                 .ok_or("invalid_session")?,
         ),
-        "ask" if req.get("session_id").is_none() => None,
+        "ask" | "board" if req.get("session_id").is_none() => None,
         _ => return Err("invalid".into()),
     };
     let question = req["question"]
         .as_str()
         .filter(|q| !q.trim().is_empty() && q.len() <= 8192 && !q.contains('\0'))
         .ok_or("invalid_question")?;
+    let board = op == "board";
     let answer = run_job(id, authorized, |flag| {
-        adapter.ask(&project, question, session, flag)
+        adapter.ask(&project, question, session, flag, board)
     })?;
     if answer.len() > 65536 || answer.trim().is_empty() || answer.contains('\0') {
         return Err("invalid_answer".into());
@@ -301,6 +305,7 @@ mod automatic_capability_tests {
             _: &str,
             _: Option<&str>,
             _: &AtomicBool,
+            _: bool,
         ) -> Result<String, String> {
             unreachable!()
         }
@@ -341,6 +346,7 @@ mod automatic_capability_tests {
             _: &str,
             _: Option<&str>,
             _: &AtomicBool,
+            _: bool,
         ) -> Result<String, String> {
             unreachable!()
         }
