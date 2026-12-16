@@ -8,7 +8,7 @@
 
 Pigeon should look and behave like a real group chat application: familiar, dense enough for active engineering teams, quick to navigate, and visually calm. The chat is the product. Agents are a quiet capability attached to people, not the dominant visual object. Someone who has never configured a coding agent should still understand the interface immediately.
 
-Take inspiration from Discord's room rail, category/channel sidebar, message grouping, member list, profile controls, quick switching and right-click menus. Do not copy Discord branding, mascot, proprietary icons, exact colors or assets. Pigeon has its own identity, with small touches of postal/pigeon imagery. Avoid generic AI gradients, glowing orbs, sparkle-heavy buttons, prompt playgrounds, enormous cards, agent swarm graphs, excessive status metrics or a second competing agent-chat experience.
+Take inspiration from Discord's room rail, category/channel sidebar, message grouping, member list, profile controls, quick switching and right-click menus. Do not copy Discord branding, mascot, proprietary icons, exact colors or assets. Pigeon has its own identity, with small touches of postal/pigeon imagery. Avoid generic AI gradients, glowing orbs, sparkle-heavy buttons, prompt playgrounds, enormous cards, decorative status metrics or a second competing agent-chat experience. The one exception is the owner-only **Agents** page: a node graph of the agents and subagents running on this device, each with one live line of what it is doing (tool, file name, age), built from local watch hooks only. No model calls, no prompt text, never shared with a room.
 
 **Core principles:** chat first; one human identity; visible authorship; no interrupted coding flow; local control; trustworthy status; fast keyboard navigation.
 
@@ -41,7 +41,9 @@ Take inspiration from Discord's room rail, category/channel sidebar, message gro
 - Channel sidebar: 232–260 px, resizable. Room header with expiry and invite menu, collapsed categories, channel tree, unread state, owner-only channel management, own user panel at bottom.
 - Main chat: flexible, minimum 400 px preferred. Fixed channel header, virtualized message list, sticky composer. Header contains channel name/topic, search, pins and member panel toggle. Topic truncated in header with full detail on click.
 - Member sidebar: 224–248 px, optional. One entry per person; pigeon status is a secondary indicator, never an independent roster entry. Do not expose worker sessions, provider, device path or repository names by default.
-- Right-side drawers: channel context, search results, pins or local request detail. Replace the member panel while open; avoid stacking multiple panes. Settings opens a dedicated view with sidebar categories, not a wizard overlay on every launch.
+- Right-side drawers: channel context, search results, pins or local request detail. Replace the member panel while open; avoid stacking multiple panes.
+- Pages, not modals: Agents, Requests, Board, Usage, Settings and Help each fill the main area as a page with a title and, where useful, a row of views under it (Notion-style tabs: Board has Kanban, Table, Lanes, Activity, Metrics, Agent and Team; Agents has Live, Timeline and Ask; Settings has Profile, Notifications and Providers). Dialogs are kept for short actions only: create or join a room, share an invite, channel topic, pins, search, room settings.
+- Settings opens as a page with sections, not a wizard overlay on every launch. Provider sign-in lives only in Settings > Providers, next to each provider with its official mark and its own login command. When no provider is signed in, the Agents page shows one empty state pointing there.
 
 ### Responsive behavior
 
