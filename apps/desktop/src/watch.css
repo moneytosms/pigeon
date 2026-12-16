@@ -330,3 +330,70 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.workspace .watch-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.workspace .watch-counts b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.workspace .watch > .row.spread {
+  min-height: 32px;
+  margin: 0 0 16px;
+}
+.workspace .watch > .row.spread > span {
+  font-weight: 500;
+}
+.workspace .watch > .row.spread .row {
+  align-items: center;
+  height: 32px;
+  gap: 8px;
+}
+.workspace .watch .ui-checkbox {
+  height: 32px;
+  align-items: center;
+}
+.workspace .watch .ui-chip {
+  font-weight: 500;
+}
+.workspace .watch-timeline {
+  border-top: 1px solid var(--border);
+}
+.workspace .watch-timeline > li {
+  border-bottom: 1px solid var(--border);
+}
+.workspace .watch-timeline h4 {
+  margin: 12px 0 4px;
+  color: var(--subtle);
+  font-size: 12px;
+  font-weight: 500;
+}
+.workspace .watch-timeline-row {
+  display: grid;
+  grid-template-columns: 48px 20px minmax(100px, 180px) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.workspace .watch-timeline-row > small {
+  color: var(--subtle);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.workspace .watch-timeline-row > strong {
+  font-weight: 500;
+}
+.workspace .watch-timeline-row > span {
+  color: var(--subtle);
+}
+.workspace .watch-node-card .ui-chip {
+  font-weight: 500;
+}
+.workspace .watch-graph .node.needs rect {
+  stroke: color-mix(in srgb, var(--warning) 70%, transparent);
+  stroke-width: 1;
+}

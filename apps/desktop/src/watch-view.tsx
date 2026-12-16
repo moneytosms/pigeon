@@ -3,7 +3,7 @@ import { GitBranch, Pencil, Trash2, X } from "lucide-react";
 import type { API } from "./view-api.ts";
 import { Sprite } from "./watch-sprite.tsx";
 import { ProviderIcon, providerName } from "./provider-icon.tsx";
-import { Button, Checkbox, EmptyState } from "./ui/components.tsx";
+import { Button, Checkbox, Chip, EmptyState } from "./ui/components.tsx";
 import {
   COLORS,
   ROW,
@@ -381,7 +381,17 @@ function GraphView({
                   <div className="watch-node-head">
                     <ProviderIcon id={n.agent!.provider} />
                     <strong>{n.label}</strong>
-                    <span>{stateLabel(n.agent!)}</span>
+                    <Chip
+                      tone={
+                        n.agent!.needs_you
+                          ? "warn"
+                          : n.agent!.state === "working"
+                            ? "ok"
+                            : "muted"
+                      }
+                    >
+                      {stateLabel(n.agent!)}
+                    </Chip>
                   </div>
                   <small>{liveLine(n.agent!, view.now)}</small>
                 </div>
@@ -443,11 +453,20 @@ export function AgentWatch({
         </EmptyState>
       ) : (
         <>
-          <p className="watch-counts" role="status">
-            <b>{view.needs_you}</b> need you · <b>{view.counts.working ?? 0}</b>{" "}
-            working · <b>{view.counts.idle ?? 0}</b> your turn ·{" "}
-            <b>{finishedCount(view)}</b> finished
-          </p>
+          <div className="watch-counts" role="status">
+            <Chip tone="warn">
+              <b>{view.needs_you}</b> needs you
+            </Chip>
+            <Chip tone="ok">
+              <b>{view.counts.working ?? 0}</b> working
+            </Chip>
+            <Chip>
+              <b>{view.counts.idle ?? 0}</b> your turn
+            </Chip>
+            <Chip>
+              <b>{finishedCount(view)}</b> finished
+            </Chip>
+          </div>
           {tab === "Live" && (
             <div className="row spread">
               <span>Live agents</span>
@@ -526,15 +545,41 @@ export function AgentWatch({
             <ol className="watch-timeline">
               {view.timeline.map((s, i) => {
                 const a = names.get(s.key);
+                const date = new Date(s.at * 1000);
+                const today = new Date(view.now * 1000);
+                const day =
+                  date.toDateString() === today.toDateString()
+                    ? "Today"
+                    : date.toDateString() ===
+                        new Date(today.getTime() - 86400000).toDateString()
+                      ? "Yesterday"
+                      : date.toLocaleDateString();
+                const prev =
+                  i > 0 ? new Date(view.timeline[i - 1].at * 1000) : null;
+                const prevDay =
+                  prev?.toDateString() === today.toDateString()
+                    ? "Today"
+                    : prev?.toDateString() ===
+                        new Date(today.getTime() - 86400000).toDateString()
+                      ? "Yesterday"
+                      : prev?.toLocaleDateString();
                 return (
-                  <li key={`${s.key}-${s.at}-${i}`} className="row">
-                    {a && <ProviderIcon id={a.provider} />}
-                    <small>{ago(view.now, s.at)}</small>
-                    <strong dir="auto">{a?.name ?? s.key}</strong>
-                    <span>
-                      {eventLabel(s.event, s.tool)}
-                      {s.detail && ` · ${s.detail}`}
-                    </span>
+                  <li key={`${s.key}-${s.at}-${i}`}>
+                    {day !== prevDay && <h4>{day}</h4>}
+                    <div className="watch-timeline-row">
+                      <small>
+                        {date.toLocaleTimeString([], {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </small>
+                      {a && <ProviderIcon id={a.provider} />}
+                      <strong dir="auto">{a?.name ?? s.key}</strong>
+                      <span>
+                        {eventLabel(s.event, s.tool)}
+                        {s.detail && ` · ${s.detail}`}
+                      </span>
+                    </div>
                   </li>
                 );
               })}

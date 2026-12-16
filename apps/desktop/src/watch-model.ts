@@ -92,6 +92,7 @@ export function eventLabel(event: string, tool?: string) {
     sub_start: "Started a helper",
     sub_stop: "Helper finished",
     end: "Finished",
+    done: "Finished",
   };
   if (event === "tool") return `${tool ? "Ran" : "Used"} ${tool ?? "a tool"}`;
   if (event === "waiting" && tool) return `Waiting to run ${tool}`;
