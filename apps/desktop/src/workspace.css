@@ -787,9 +787,6 @@ body {
   color: var(--text);
   border-radius: 2px;
 }
-.workspace dialog[aria-label="Roadmap board"] {
-  width: min(760px, calc(100% - 24px));
-}
 .board {
   display: grid;
   gap: 14px;

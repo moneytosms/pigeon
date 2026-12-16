@@ -10,7 +10,8 @@ export type ShortcutAction =
   | "new-room"
   | "join-room"
   | "focus-composer"
-  | "help";
+  | "help"
+  | "settings";
 
 export type KeyLike = {
   key: string;
@@ -34,6 +35,7 @@ export const SHORTCUTS: { keys: string[]; label: string }[] = [
   { keys: ["/"], label: "Write a message" },
   { keys: ["?"], label: "Open Help" },
   { keys: ["F1"], label: "Open Help" },
+  { keys: ["⌘", ","], label: "Open Settings" },
   { keys: ["Esc"], label: "Close a sheet" },
 ];
 
@@ -58,7 +60,9 @@ export function shortcutFor(
   e: KeyLike,
   { dialogOpen = false }: { dialogOpen?: boolean } = {},
 ): ShortcutAction | undefined {
-  if (e.ctrlKey || e.metaKey || e.defaultPrevented || dialogOpen) return;
+  if (e.defaultPrevented || dialogOpen) return;
+  if ((e.ctrlKey || e.metaKey) && e.key === ",") return "settings";
+  if (e.ctrlKey || e.metaKey) return;
   if (e.isComposing || e.keyCode === 229) return;
   const field = typing(e.target);
   if (e.altKey) {

@@ -59,6 +59,8 @@ import { Help } from "./help.tsx";
 import { focusComposer, stepRoom, useShortcuts } from "./shortcuts.ts";
 import { Board } from "./board-view.tsx";
 import { Usage } from "./usage-view.tsx";
+import { Page, PageEmpty } from "./page.tsx";
+import { Settings } from "./settings-view.tsx";
 import { AgentWatch, useWatchCount } from "./watch-view.tsx";
 import {
   initials,
@@ -72,23 +74,20 @@ import "./rooms.css";
 
 const SILENT: NotifySettings = { enabled: false, preview: false, muted: [] };
 
+type PageName = "room" | "agents" | "board" | "requests" | "usage" | "settings" | "help";
 type Panel =
   | "New room"
   | "Join a room"
-  | "Your profile"
   | "Share invite"
   | "Room members"
   | "Your pigeon"
   | "Rooms"
-  | "Requests"
   | "Search"
   | "Room settings"
   | "Channels"
   | "Pinned messages"
   | "Channel topic"
-  | "Help"
-  | "Roadmap board"
-  | "Usage";
+  ;
 type WorkspaceState = {
   name: string;
   release?: string;
@@ -141,10 +140,8 @@ function systemPermission(): NotificationPermission | "unsupported" {
 }
 
 const sheets = {
-  requests: "Requests",
   "new-room": "New room",
   "join-room": "Join a room",
-  help: "Help",
 } as const satisfies Record<string, Panel>;
 
 function note({ state, compat, direct }: Pick<Room, "state" | "compat" | "direct">) {
@@ -182,7 +179,7 @@ export function Workspace({ api }: { api: API }) {
   const [copied, mark] = useState(false);
   const [busy, pending] = useState(false);
   const [error, warn] = useState("");
-  const [agents, solo] = useState(false);
+  const [page, setPage] = useState<PageName>("room");
   const watching = useWatchCount(api);
   const [revision, tick] = useState(0);
   const refresh = () => tick((x) => x + 1);
@@ -305,7 +302,7 @@ export function Workspace({ api }: { api: API }) {
     shown.current.add(alert.key);
     const open = () => {
       window.focus();
-      if (alert.request) show("Requests");
+      if (alert.request) pageTo("requests");
       else go(alert.room);
     };
     if (systemPermission() === "granted") {
@@ -353,38 +350,43 @@ export function Workspace({ api }: { api: API }) {
     window.addEventListener("keydown", find);
     return () => window.removeEventListener("keydown", find);
   });
-  function show(next?: Panel) {
+  function show(next?: Panel | "Requests" | "Help") {
     warn("");
     type(
-      next === "Your profile"
-        ? (data?.name ?? "")
-        : next === "New room"
+      next === "New room"
           ? defaultRoomName(data?.name ?? "")
           : "",
     );
     mark(false);
     reveal(undefined);
     setEnds("none");
-    open(next);
+    if (next === "Requests") pageTo("requests");
+    else if (next === "Help") pageTo("help");
+    else open(next);
+  }
+  function pageTo(next: PageName) {
+    open(undefined);
+    setPage(next);
+    if (next === "settings") type(data?.name ?? "");
   }
   function go(id: string) {
     select(id);
     pickChannel("");
     setReply(undefined);
-    solo(false);
+    setPage("room");
     show();
   }
   function goChannel(id: string) {
     pickChannel(id);
     setReply(undefined);
-    solo(false);
+    setPage("room");
     show();
   }
   const room = data?.rooms.find((r) => r.id === data.room);
   view.current = {
     room: data?.room ?? "",
-    agents,
-    requests: panel === "Requests",
+    agents: page === "agents",
+    requests: page === "requests",
   };
   useEffect(() => {
     document.title = title(data?.rooms ?? []);
@@ -405,6 +407,9 @@ export function Workspace({ api }: { api: API }) {
       const ids = data.rooms.map((r) => r.id);
       go(stepRoom(ids, room.id, action === "next-room" ? 1 : -1));
     } else if (action === "focus-composer") focusComposer();
+    else if (action === "requests") pageTo("requests");
+    else if (action === "help") pageTo("help");
+    else if (action === "settings") pageTo("settings");
     else show(sheets[action]);
   });
   async function run(
@@ -451,7 +456,7 @@ export function Workspace({ api }: { api: API }) {
       select(res.id);
       pickChannel("");
       setReply(undefined);
-      solo(false);
+      setPage("room");
       show("Share invite");
       reveal(inviteFrom(res.id, res));
       // Copy straight away so sharing is one paste; the sheet says if it failed.
@@ -557,7 +562,7 @@ export function Workspace({ api }: { api: API }) {
   );
   const here = asks.filter((q) => q.room === room.id);
   const readable = room.state === "open" || room.state === "offline";
-  const channels = !agents && !local && readable ? data.channels : undefined;
+  const channels = page === "room" && !local && readable ? data.channels : undefined;
   const ending = endLine(room.ends, Date.now() / 1000);
   const extras = messageExtras({
     rows: data.rows,
@@ -590,26 +595,20 @@ export function Workspace({ api }: { api: API }) {
         <Carrier labelled />
         pigeon
       </div>
-      <button
-        onClick={() => {
-          show();
-          solo(true);
-        }}
-        aria-current={agents}
-      >
+      <button onClick={() => pageTo("agents")} aria-current={page === "agents" ? "page" : undefined}>
         <Bird />
-        Your agents
+        Agents
         {watching > 0 && <b title="Agents that need you">{watching}</b>}
       </button>
-      <button onClick={() => show("Requests")}>
+      <button onClick={() => pageTo("requests")} aria-current={page === "requests" ? "page" : undefined}>
         <LockKeyhole />
         Requests{asks.length > 0 && <b>{asks.length}</b>}
       </button>
-      <button onClick={() => show("Roadmap board")}>
+      <button onClick={() => pageTo("board")} aria-current={page === "board" ? "page" : undefined}>
         <LayoutDashboard />
-        Roadmap board
+        Board
       </button>
-      <button onClick={() => show("Usage")}>
+      <button onClick={() => pageTo("usage")} aria-current={page === "usage" ? "page" : undefined}>
         <Gauge />
         Usage
       </button>
@@ -630,7 +629,7 @@ export function Workspace({ api }: { api: API }) {
             <button
               key={r.id}
               onClick={() => go(r.id)}
-              aria-current={!agents && room.id === r.id}
+              aria-current={page === "room" && room.id === r.id ? "page" : undefined}
               className={count ? "unread" : undefined}
             >
               <Hash />
@@ -673,11 +672,11 @@ export function Workspace({ api }: { api: API }) {
           in a terminal.
         </p>
       )}
-      <button className="help-link" onClick={() => show("Help")}>
+      <button className="help-link" onClick={() => pageTo("help")} aria-current={page === "help" ? "page" : undefined}>
         <CircleHelp />
         Help
       </button>
-      <button className="identity" onClick={() => show("Your profile")}>
+      <button className="identity" onClick={() => pageTo("settings")} aria-current={page === "settings" ? "page" : undefined}>
         <span className="badge">{initials(data.name)}</span>
         <strong>{data.name}</strong>
         <Settings2 />
@@ -752,12 +751,7 @@ export function Workspace({ api }: { api: API }) {
           >
             <Menu />
           </button>
-          {agents ? (
-            <>
-              <Bird />
-              <h1>Your agents</h1>
-            </>
-          ) : (
+          {page === "room" ? (
             <>
               <Hash />
               <h1 dir="auto">{room.name}</h1>
@@ -820,7 +814,7 @@ export function Workspace({ api }: { api: API }) {
                 </button>
               )}
             </>
-          )}
+          ) : <h1>{page === "agents" ? "Agents" : page[0].toUpperCase() + page.slice(1)}</h1>}
           <button
             className="search-open"
             title="Search messages (Ctrl+F or ⌘F)"
@@ -837,12 +831,17 @@ export function Workspace({ api }: { api: API }) {
           </div>
         )}
         {error && !panel && <p role="alert">{error}</p>}
-        {agents ? (
-          <div className="agents-home">
+        {page === "agents" ? (
+          <Page title="Agents" icon={<Bird />}><div className="agents-home">
             <AgentWatch api={api} />
             <Agents api={api} />
-          </div>
-        ) : (
+          </div></Page>
+        ) : page === "board" ? <Page title="Board" icon={<LayoutDashboard />}><Board api={api} /></Page>
+        : page === "usage" ? <Page title="Usage" icon={<Gauge />}><Usage api={api} /></Page>
+        : page === "help" ? <Page title="Help" icon={<CircleHelp />}><Help /></Page>
+        : page === "settings" ? <Page title="Settings" icon={<Settings2 />}><Settings input={input} changeName={type} saveName={saveName} busy={busy} notify={notify} changeNotify={changeNotify} permission={permission} allowSystem={() => void allowSystem()} /></Page>
+        : page === "requests" ? <Page title="Requests" icon={<LockKeyhole />}>{asks.length ? asks.map(review) : <PageEmpty>No requests waiting for you.</PageEmpty>}</Page>
+        : (
           <>
             {local && controls}
             {room.state === "pending" && (
@@ -943,7 +942,7 @@ export function Workspace({ api }: { api: API }) {
           </>
         )}
       </main>
-      {!agents && !local && room.state === "open" && (
+      {page === "room" && !local && room.state === "open" && (
         <aside className="members">{people}</aside>
       )}
       <div className="toasts" role="status" aria-live="polite">
@@ -953,7 +952,7 @@ export function Workspace({ api }: { api: API }) {
               className="toast-open"
               onClick={() => {
                 setToasts((all) => all.filter((a) => a.key !== t.key));
-                if (t.request) show("Requests");
+                if (t.request) pageTo("requests");
                 else go(t.room);
               }}
             >
@@ -974,59 +973,14 @@ export function Workspace({ api }: { api: API }) {
       {panel && (
         <Sheet title={panel} close={() => show()}>
           {panel === "Rooms" && <div className="nav">{nav}</div>}
-          {panel === "Roadmap board" && <Board api={api} />}
-          {panel === "Usage" && <Usage api={api} />}
           {panel === "Room members" && people}
           {panel === "Search" && (
             <SearchPanel
               api={api}
-              room={agents ? undefined : room.id}
+              room={page !== "room" ? undefined : room.id}
               roomName={room.name}
               open={go}
             />
-          )}
-          {panel === "Your profile" && nameForm}
-          {panel === "Your profile" && notify && (
-            <fieldset className="notify-settings">
-              <legend>Notifications</legend>
-              <label className="tick">
-                <input
-                  type="checkbox"
-                  checked={notify.enabled}
-                  disabled={busy}
-                  onChange={(e) => {
-                    changeNotify({ enabled: e.target.checked });
-                    if (e.target.checked && permission === "default")
-                      void allowSystem();
-                  }}
-                />
-                Notify me about mentions and requests for my pigeon
-              </label>
-              <label className="tick">
-                <input
-                  type="checkbox"
-                  checked={notify.preview}
-                  disabled={busy || !notify.enabled}
-                  onChange={(e) => changeNotify({ preview: e.target.checked })}
-                />
-                Show message text in notifications
-              </label>
-              <small>
-                {permission === "granted"
-                  ? "Shown as system notifications."
-                  : permission === "unsupported"
-                    ? "This window can’t show system notifications, so Pigeon shows them here instead."
-                    : permission === "denied"
-                      ? "System notifications are blocked for Pigeon, so they appear in this window instead."
-                      : "Pigeon shows them in this window until you allow system notifications."}
-              </small>
-              {permission === "default" && notify.enabled && (
-                <button onClick={() => void allowSystem()}>
-                  <Bell />
-                  Allow system notifications
-                </button>
-              )}
-            </fieldset>
           )}
           {panel === "Your pigeon" && (
             <MyPigeon key={room.id} api={api} room={room} />
@@ -1066,9 +1020,6 @@ export function Workspace({ api }: { api: API }) {
               }}
             />
           )}
-          {panel === "Help" && <Help />}
-          {panel === "Requests" &&
-            (asks.length ? asks.map(review) : <p>No pending requests.</p>)}
           {(panel === "Join a room" || panel === "New room") && (
             <form
               onSubmit={(e) => {
