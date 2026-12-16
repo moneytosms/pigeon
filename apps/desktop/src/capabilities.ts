@@ -61,6 +61,8 @@ export function errorCode(error: unknown): string {
 }
 
 const PLAIN_ERRORS: Record<string, string> = {
+  codex_auth_file_missing:
+    "Codex keeps its sign-in in the system keychain, which Pigeon can't use yet. Sign in with a file login (codex login) to use Codex here.",
   invalid_frame: "Pigeon received an invalid response. Try again.",
   no_provider: "No provider is set up yet. Add one in Settings.",
   room_unavailable:
