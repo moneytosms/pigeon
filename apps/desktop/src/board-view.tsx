@@ -12,6 +12,7 @@ import { Page, PageEmpty } from "./page.tsx";
 import "./board.css";
 import { AgentBoard } from "./agent-board-view.tsx";
 import { TeamBoard } from "./team-board-view.tsx";
+import { Button, Select } from "./ui/components.tsx";
 import {
   addRequest,
   ago,
@@ -97,14 +98,16 @@ export function Board({ api }: { api: API }) {
       pick={(v) => pick(v as Tab)}
       actions={
         <div className="row">
-          <button
+          <Button
             onClick={() => refresh((n) => n + 1)}
             title="Check GitHub and files now"
           >
             <RefreshCw />
             Refresh
-          </button>
-          <button onClick={() => add((n) => n + 1)}>Add goal</button>
+          </Button>
+          <Button variant="primary" onClick={() => add((n) => n + 1)}>
+            Add goal
+          </Button>
         </div>
       }
     >
@@ -363,7 +366,7 @@ function BoardBody({
             <section
               key={c.state}
               aria-label={c.title}
-              className={over === c.state ? "board-drop-over" : ""}
+              className={`${over === c.state ? "board-drop-over" : ""} ${dragging ? "board-drop-target" : ""}`}
               onDragOver={(e) => {
                 if (dragging) {
                   e.preventDefault();
@@ -401,21 +404,22 @@ function BoardBody({
                   <Title item={card} />
                   <small dir="auto">{card.lane}</small>
                   {lists.has(card.goal) ? (
-                    <select
-                      aria-label={`Move ${card.title}`}
+                    <Select
+                      label={`Move ${card.title}`}
                       value={c.state}
-                      onChange={(e) =>
+                      options={[
+                        { value: "open", label: "To do" },
+                        { value: "in_progress", label: "Doing" },
+                        { value: "done", label: "Done" },
+                      ]}
+                      onChange={(state) =>
                         setState(
                           card.goal,
                           { ...card, state: c.state },
-                          e.target.value as BoardState,
+                          state as BoardState,
                         )
                       }
-                    >
-                      <option value="open">To do</option>
-                      <option value="in_progress">Doing</option>
-                      <option value="done">Done</option>
-                    </select>
+                    />
                   ) : (
                     <small
                       title={
@@ -765,13 +769,15 @@ function BoardBody({
         </ul>
       )}
 
-      <p className="hint">
-        {view.refreshing
-          ? "Checking…"
-          : view.fetched_at
-            ? `Checked ${ago(view.fetched_at)}.`
-            : ""}
-      </p>
+      {view.goals.some((g) => g.source !== "list") && (
+        <p className="hint board-checked">
+          {view.refreshing
+            ? "Checking…"
+            : view.fetched_at
+              ? `Checked ${ago(view.fetched_at)}.`
+              : ""}
+        </p>
+      )}
     </div>
   );
 }

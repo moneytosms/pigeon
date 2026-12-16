@@ -31,8 +31,7 @@
   background: var(--accent);
 }
 .board-lane-row.overall {
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
+  padding-bottom: 8px;
 }
 .board-error {
   color: var(--warning);
@@ -55,6 +54,11 @@
   padding: 10px;
   min-width: 0;
 }
+.board-kanban section {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
 .board-kanban h3,
 .board-lanes h3 {
   margin: 0 0 8px;
@@ -63,10 +67,24 @@
   display: grid;
   gap: 2px;
   padding: 8px;
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
   background: var(--sidebar);
-  margin-bottom: 6px;
+  margin: 0;
+  transition:
+    background-color 120ms ease,
+    box-shadow 120ms ease;
   overflow-wrap: anywhere;
+}
+.board-card:hover {
+  background: var(--raised);
+  box-shadow: 0 2px 5px var(--shadow, #0002);
+}
+.board-card[draggable="true"]:active {
+  background: var(--raised);
+}
+.board-drop-target {
+  border-color: var(--accent) !important;
 }
 .board-card[draggable="true"] {
   cursor: grab;
@@ -110,7 +128,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 4px;
+  gap: 8px;
 }
 .board-lanes li,
 .board-activity li {
@@ -121,6 +139,25 @@
 }
 .board-lanes li > :nth-child(2) {
   flex: 1;
+}
+.board-lanes li button[aria-label^="Delete"] {
+  opacity: 0;
+}
+.board-lanes li:hover button[aria-label^="Delete"],
+.board-lanes li:focus-within button[aria-label^="Delete"] {
+  opacity: 1;
+}
+.board-checked {
+  margin: 0;
+}
+.board-title-edit {
+  font: inherit;
+  color: inherit;
+  cursor: text;
+  border-radius: 6px;
+}
+.board-title-edit:hover {
+  background: var(--raised);
 }
 .board-lanes li svg,
 .board-activity li svg {
