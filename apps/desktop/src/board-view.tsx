@@ -357,38 +357,6 @@ function BoardBody({
         </PageEmpty>
       )}
 
-      {!empty && tab === "Lanes" && (
-        <div className="board-progress">
-          <div className="board-lane-row overall">
-            <strong>Overall · {view.progress.overall.percent}%</strong>
-            <Bar percent={view.progress.overall.percent} />
-          </div>
-          {view.progress.lanes.map((l) => (
-            <div key={l.goal + l.name} className="board-lane-row">
-              <div className="row spread">
-                <strong dir="auto">{l.name}</strong>
-                <span>
-                  {l.percent}% · {l.done}/{l.total} done
-                  {l.in_progress > 0 && ` · ${l.in_progress} in progress`}
-                </span>
-              </div>
-              <Bar percent={l.percent} />
-              {l.error && <p className="board-error">{errorText(l.error)}</p>}
-            </div>
-          ))}
-          <div className="board-lane-row overall">
-            <div className="row spread">
-              <strong>Overall</strong>
-              <span>
-                {view.progress.overall.percent}% · {view.progress.overall.done}/
-                {view.progress.overall.total} done
-              </span>
-            </div>
-            <Bar percent={view.progress.overall.percent} />
-          </div>
-        </div>
-      )}
-
       {!empty && tab === "Kanban" && (
         <div className="board-kanban">
           {view.kanban.columns.map((c) => (
