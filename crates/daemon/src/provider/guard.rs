@@ -579,7 +579,7 @@ fn build(project: &Path, question: &str, board: bool) -> Result<String, String> 
     }
     if board {
         return Ok(with_rules(
-            "The question comes from the owner's own agent board. The data is the bounded board summary only; no project files or Git state were read.",
+            "The question comes from the owner's own agent board. The data is the bounded board summary only; no project files or Git state were read. For this request only, reply with the single JSON object the question describes instead of plain text; Pigeon checks it against a fixed schema. Every other rule still applies.",
             &json!({"question":question}),
         ));
     }
