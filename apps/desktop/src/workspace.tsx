@@ -1,3 +1,5 @@
+import "./workspace.css";
+import "./rooms.css";
 import {
   useCallback,
   useEffect,
@@ -69,8 +71,6 @@ import {
   type Message,
   type Room,
 } from "./view-api.ts";
-import "./workspace.css";
-import "./rooms.css";
 
 const SILENT: NotifySettings = { enabled: false, preview: false, muted: [] };
 

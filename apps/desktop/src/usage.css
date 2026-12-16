@@ -1,0 +1,51 @@
+.usage-alerts {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--warning);
+}
+.usage-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+.usage-tiles section {
+  display: grid;
+  gap: 2px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.usage-tiles h3,
+.usage h3 {
+  margin: 0 0 4px;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.usage-tiles strong {
+  font-size: 1.4em;
+}
+.usage-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 80px;
+}
+.usage-chart div {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.usage-chart span {
+  display: block;
+  width: 100%;
+  min-height: 1px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+.usage details label {
+  display: block;
+  margin: 6px 0;
+}

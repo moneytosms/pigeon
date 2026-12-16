@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Gauge, RefreshCw } from "lucide-react";
 import { Page } from "./page.tsx";
+import "./usage.css";
 import type { API } from "./view-api.ts";
 import {
   alertText,

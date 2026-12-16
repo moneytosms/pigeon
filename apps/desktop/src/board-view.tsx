@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { API } from "./view-api.ts";
 import { Page } from "./page.tsx";
+import "./board.css";
 import { AgentBoard } from "./agent-board-view.tsx";
 import { TeamBoard } from "./team-board-view.tsx";
 import {
