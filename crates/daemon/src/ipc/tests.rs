@@ -23,6 +23,31 @@ fn framing_needs_a_newline_and_an_exact_bound() {
 }
 
 #[test]
+fn large_reply_works_after_accepting_from_nonblocking_listener() {
+    let tmp = tempfile::tempdir().unwrap();
+    let listener = UnixListener::bind(tmp.path().join("large.sock")).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let path = tmp.path().join("large.sock");
+    let server = thread::spawn(move || {
+        let (socket, _) = loop {
+            match listener.accept() {
+                Ok(pair) => break pair,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => thread::yield_now(),
+                Err(e) => panic!("accept failed: {e}"),
+            }
+        };
+        let mut socket = accepted(socket).unwrap();
+        let payload = json!({"data":"x".repeat(64 * 1024)});
+        reply(&mut socket, Ok(payload.clone())).unwrap();
+        payload
+    });
+    let mut client = UnixStream::connect(path).unwrap();
+    let parsed = read_frame(&mut BufReader::new(&mut client), MAX_RESPONSE).unwrap();
+    assert_eq!(parsed["data"]["data"].as_str().unwrap().len(), 64 * 1024);
+    assert_eq!(parsed["data"], server.join().unwrap());
+}
+
+#[test]
 fn single_owner_lock_rejects_links_and_public_files() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
