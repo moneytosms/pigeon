@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import "@xterm/xterm/css/xterm.css";
 import "./terminal.css";
 
 export function TerminalPanel({
@@ -25,12 +24,12 @@ export function TerminalPanel({
     setError("");
     let cleanup = () => {};
     try {
-      const [{ Terminal }, { FitAddon }, { Channel, invoke }] =
+      const [{ init, Terminal, FitAddon }, { Channel, invoke }] =
         await Promise.all([
-          import("@xterm/xterm"),
-          import("@xterm/addon-fit"),
+          import("ghostty-web"),
           import("@tauri-apps/api/core"),
         ]);
+      await init();
       if (!host.current) return;
       const term = new Terminal({
         cursorBlink: true,

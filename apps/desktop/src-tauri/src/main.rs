@@ -211,8 +211,8 @@ mod tests {
         let csp = security.csp.as_ref().unwrap().to_string();
         for required in [
             "default-src 'none'",
-            "script-src 'self'",
-            "connect-src 'none'",
+            "script-src 'self' 'wasm-unsafe-eval'",
+            "connect-src data:",
             "form-action 'none'",
             "base-uri 'none'",
         ] {

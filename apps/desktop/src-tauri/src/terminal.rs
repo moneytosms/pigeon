@@ -44,21 +44,10 @@ pub fn terminal_start(
             pixel_height: 0,
         })
         .map_err(|_| "pty unavailable")?;
-    let shell = std::env::var("SHELL")
-        .ok()
-        .filter(|s| std::path::Path::new(s).is_absolute())
-        .unwrap_or_else(|| {
-            if cfg!(windows) {
-                "powershell.exe".into()
-            } else {
-                "/bin/sh".into()
-            }
-        });
-    let mut command = CommandBuilder::new(shell);
-    #[cfg(not(windows))]
-    command.arg("-l");
-    command.cwd(std::env::current_dir().map_err(|_| "working directory unavailable")?);
+    // The user's login shell ($SHELL, else the passwd entry), started in their home folder.
+    let mut command = CommandBuilder::new_default_prog();
     command.env("TERM", "xterm-256color");
+    command.env("COLORTERM", "truecolor");
     let mut reader = pair
         .master
         .try_clone_reader()

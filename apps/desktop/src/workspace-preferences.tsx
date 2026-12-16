@@ -6,6 +6,7 @@ import { PROVIDERS } from "./usage-model.ts";
 
 const mac = navigator.platform.startsWith("Mac");
 export const terminals = [
+  { value: "embedded", label: "Embedded (Ghostty)" },
   ...(mac
     ? [
         { value: "ghostty", label: "Ghostty" },
@@ -13,7 +14,6 @@ export const terminals = [
         { value: "iterm", label: "iTerm2" },
       ]
     : []),
-  { value: "embedded", label: "Embedded terminal" },
   ...(!mac ? [{ value: "system", label: "System terminal" }] : []),
 ];
 const items = {
