@@ -1,44 +1,63 @@
 import { useEffect, useState } from "react";
 import { Gauge, RefreshCw } from "lucide-react";
-import { Page, PageEmpty } from "./page.tsx";
+import { Page } from "./page.tsx";
+import {
+  Button,
+  EmptyState,
+  IconButton,
+  Loading,
+  Select,
+  Segmented,
+  Toggle,
+} from "./ui/components.tsx";
+import { ProviderIcon, providerName } from "./provider-icon.tsx";
 import "./usage.css";
 import type { API } from "./view-api.ts";
 import { plainError } from "./capabilities.ts";
 import {
   alertText,
-  compact,
-  dollars,
-  heights,
+  formatCost,
+  formatShare,
+  formatTokens,
   offsetNow,
   paceText,
-  tokenCount,
   windowName,
   type UsageView,
+  type RangeReport,
+  type ProviderName,
 } from "./usage-model.ts";
-
-const POLL_MS = 60_000;
-
+const COLORS: Record<ProviderName, string> = {
+  claude: "#D97757",
+  codex: "#F0F2F6",
+};
+const get = (key: string, fallback: string) =>
+  localStorage.getItem(`usage-${key}`) ?? fallback;
 export function Usage({ api }: { api: API }) {
   return (
-    <Page title="Usage" icon={<Gauge />} narrow>
+    <Page title="Usage" icon={<Gauge />}>
       <UsageBody api={api} />
     </Page>
   );
 }
-
 function UsageBody({ api }: { api: API }) {
-  const [view, set] = useState<UsageView>();
-  const [problem, warn] = useState("");
-  const [busy, pending] = useState(false);
-
+  const [view, setView] = useState<UsageView>(),
+    [problem, warn] = useState(""),
+    [busy, pending] = useState(false);
+  const [range, setRange] = useState(get("range", "7d")),
+    [metric, setMetric] = useState(get("metric", "cost")),
+    [provider, setProvider] = useState(get("provider", "all")),
+    [table, setTable] = useState("model"),
+    [settings, setSettings] = useState(false),
+    [hover, setHover] = useState(0);
   const load = async (refresh = false) => {
     pending(true);
     try {
-      set(
+      setView(
         await api<UsageView>({
           op: "usage",
           offset: offsetNow(),
-          days: 14,
+          range,
+          ...(provider !== "all" ? { provider } : {}),
           ...(refresh ? { refresh: true } : {}),
         }),
       );
@@ -49,6 +68,12 @@ function UsageBody({ api }: { api: API }) {
       pending(false);
     }
   };
+  useEffect(() => {
+    localStorage.setItem("usage-range", range);
+    localStorage.setItem("usage-metric", metric);
+    localStorage.setItem("usage-provider", provider);
+    void load();
+  }, [range, provider]);
   const change = async (req: Record<string, boolean | number>) => {
     try {
       await api({ op: "usage_set", ...req });
@@ -57,193 +82,528 @@ function UsageBody({ api }: { api: API }) {
       warn(plainError(e));
     }
   };
-
-  useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), POLL_MS);
-    return () => clearInterval(timer);
-  }, []);
-
-  if (!view) return <PageEmpty>{problem || "Reading usage…"}</PageEmpty>;
+  if (!view) return <Loading label={problem || "Loading usage"} />;
   if (!view.enabled)
     return (
-      <PageEmpty
+      <EmptyState
+        icon={<Gauge />}
+        title="Usage is off"
         action={
-          <button className="primary" onClick={() => change({ enabled: true })}>
+          <Button variant="primary" onClick={() => change({ enabled: true })}>
             Turn on usage
-          </button>
+          </Button>
         }
       >
-        {problem && <p role="alert">{problem}</p>}
-        Turn on usage to see tokens, estimated costs, limits and teammate asks.
-        Pigeon reads local Claude Code and Codex logs.
-      </PageEmpty>
+        Turn on usage to see tokens, costs and limits.
+      </EmptyState>
     );
-
-  const days = view.days;
-  const bars = heights(days.map((d) => d.cost || tokenCount(d.tokens)));
+  const report = (view as Extract<UsageView, { enabled: true }>).range as
+    RangeReport | undefined;
+  const data = report;
+  if (!data) return <Loading label="Loading usage" />;
+  const totalTokens = data.totals.total,
+    costMode = metric === "cost",
+    amount = (tokens: number, cost: number) =>
+      costMode ? formatCost(cost) : formatTokens(tokens);
+  const shownProviders: ProviderName[] =
+    provider === "all" ? ["claude", "codex"] : [provider as ProviderName];
+  const series = shownProviders.map((name) => ({
+    name,
+    values: data.buckets.map((b) => {
+      const cell = b.providers[name];
+      return cell ? (costMode ? cell.cost : cell.total) : 0;
+    }),
+  }));
+  const values = series.flatMap((line) => line.values);
+  const ceiling = niceCeiling(Math.max(0, ...values));
+  const x = (i: number) => 8 + (i / Math.max(1, data.buckets.length - 1)) * 88;
+  const y = (v: number) => 92 - (v / ceiling) * 84;
+  const chartPaths = series.map((line) => ({
+    ...line,
+    path: monotonePath(line.values.map((v, i) => [x(i), y(v)] as const)),
+  }));
+  const bucketLabel = (start: number) =>
+    new Date(start * 1000).toLocaleDateString(
+      undefined,
+      range === "24h"
+        ? { hour: "numeric" }
+        : { month: "short", day: "numeric" },
+    );
+  const tokenTypes = [
+    ["Input", data.totals.tokens.input],
+    ["Cache read", data.totals.tokens.cache_read],
+    ["Cache write", data.totals.tokens.cache_5m + data.totals.tokens.cache_1h],
+    ["Output", data.totals.tokens.output],
+  ] as const;
+  const tokenSum = tokenTypes.reduce((n, [, v]) => n + v, 0);
   return (
-    <div className="board usage">
-      <div className="row spread">
+    <div className="usage">
+      <div className="usage-toolbar">
         <span className="hint">
           Estimated at API prices. Pro and Max plans aren't billed per token.
         </span>
-        <button
-          aria-label="Check now"
-          title="Check now"
-          disabled={busy}
-          onClick={() => load(true)}
-        >
-          <RefreshCw />
-        </button>
+        <div>
+          <Select
+            label="Provider"
+            value={provider}
+            onChange={setProvider}
+            options={[
+              { value: "all", label: "All providers" },
+              {
+                value: "claude",
+                label: "Claude Code",
+                icon: <ProviderIcon id="claude" />,
+              },
+              {
+                value: "codex",
+                label: "Codex",
+                icon: <ProviderIcon id="codex" />,
+              },
+            ]}
+          />
+          <Segmented
+            label="Range"
+            value={range}
+            onChange={setRange}
+            options={[
+              { value: "24h", label: "Past 24h" },
+              { value: "7d", label: "7 days" },
+              { value: "30d", label: "30 days" },
+              { value: "90d", label: "90 days" },
+            ]}
+          />
+          <Segmented
+            label="Metric"
+            value={metric}
+            onChange={setMetric}
+            options={[
+              { value: "cost", label: "Cost" },
+              { value: "tokens", label: "Tokens" },
+              { value: "limits", label: "Limits" },
+            ]}
+          />
+          <IconButton
+            aria-label="Refresh usage"
+            title="Refresh"
+            icon={<RefreshCw size={16} />}
+            disabled={busy}
+            onClick={() => load(true)}
+          />
+        </div>
       </div>
-      {problem && <p role="alert">{plainError(problem)}</p>}
-      {view.alerts.length > 0 || view.asks?.alert ? (
-        <ul className="usage-alerts" role="status">
+      {problem && <p role="alert">{problem}</p>}
+      {view.alerts.length > 0 && (
+        <ul className="usage-alerts">
           {view.alerts.map((a, i) => (
             <li key={i}>{alertText(a)}</li>
           ))}
-          {view.asks?.alert && (
-            <li>
-              {Math.round(view.asks.failure_percent ?? 0)}% of recent teammate
-              asks failed
-            </li>
-          )}
         </ul>
-      ) : null}
-
-      <div className="usage-tiles">
-        {(
-          [
-            ["Today", view.today],
-            ["Last 7 days", view.week],
-          ] as const
-        ).map(([label, t]) => (
-          <section key={label}>
-            <h3>{label}</h3>
-            <strong>{dollars(t.cost)}</strong>
-            <span>
-              {compact(tokenCount(t.tokens))} tokens · {t.calls} calls
-            </span>
-            {t.unpriced > 0 && (
-              <small>+{compact(t.unpriced)} tokens without a price</small>
-            )}
+      )}
+      {metric === "limits" ? (
+        <section className="usage-card">
+          <h2>Limits</h2>
+          {view.limits.map((l) => (
+            <div className="limit-row" key={l.provider + l.window_minutes}>
+              <ProviderIcon id={l.provider} />
+              <b>
+                {providerName(l.provider)} · {windowName(l.window_minutes)}
+              </b>
+              <div className="limit-bar">
+                <i style={{ width: `${Math.min(l.used_percent, 100)}%` }} />
+              </div>
+              <span>
+                {Math.round(l.used_percent)}% used · {paceText(l.pace)}
+              </span>
+              <small>
+                Resets {new Date(l.resets_at * 1000).toLocaleTimeString()}
+              </small>
+            </div>
+          ))}
+        </section>
+      ) : (
+        <>
+          <div className="usage-overview">
+            <section className="usage-card">
+              <strong className="usage-total">
+                {amount(totalTokens, data.totals.cost)}
+              </strong>
+              <span>{data.totals.sessions} sessions</span>
+              {data.providers.map((p) => (
+                <div className="provider-row" key={p.provider}>
+                  <div>
+                    <ProviderIcon id={p.provider} />
+                    <b>{providerName(p.provider)}</b>
+                    <small>{p.sessions} sessions</small>
+                    <small>
+                      {formatShare(p.share)} of {costMode ? "cost" : "tokens"} ·{" "}
+                      {costMode ? formatTokens(p.total) : formatCost(p.cost)}
+                      {p.unpriced > 0 ? " · partly unpriced" : ""}
+                    </small>
+                  </div>
+                  <b>{amount(p.total, p.cost)}</b>
+                </div>
+              ))}
+              <small>
+                Usage reads Claude Code and Codex logs on this device.
+              </small>
+            </section>
+            <section className="usage-card">
+              <h2>
+                {range === "24h" ? "Hourly" : "Daily"}{" "}
+                {costMode ? "cost" : "processed tokens"}
+              </h2>
+              <div className="chart-shell">
+                <div className="chart-axis">
+                  {[4, 3, 2, 1, 0].map((n) => (
+                    <span key={n}>
+                      {costMode
+                        ? formatCost((ceiling * n) / 4)
+                        : formatTokens((ceiling * n) / 4)}
+                    </span>
+                  ))}
+                </div>
+                <div
+                  className="chart-main"
+                  tabIndex={0}
+                  role="group"
+                  aria-label="Usage chart; use left and right arrows to inspect buckets"
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowRight") {
+                      e.preventDefault();
+                      setHover(Math.min(data.buckets.length - 1, hover + 1));
+                    }
+                    if (e.key === "ArrowLeft") {
+                      e.preventDefault();
+                      setHover(Math.max(0, hover - 1));
+                    }
+                  }}
+                  onMouseMove={(e) => {
+                    const ratio =
+                      (e.nativeEvent.offsetX / e.currentTarget.clientWidth -
+                        0.08) /
+                      0.88;
+                    setHover(
+                      Math.max(
+                        0,
+                        Math.min(
+                          data.buckets.length - 1,
+                          Math.round(
+                            ratio * Math.max(1, data.buckets.length - 1),
+                          ),
+                        ),
+                      ),
+                    );
+                  }}
+                >
+                  <svg
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    {[8, 29, 50, 71, 92].map((gy, i) => (
+                      <g key={gy}>
+                        <line
+                          x1="8"
+                          x2="96"
+                          y1={gy}
+                          y2={gy}
+                          className="chart-grid"
+                        />
+                        <text x="1" y={gy + 1} className="chart-tick">
+                          {i === 0
+                            ? formatCost(ceiling)
+                            : costMode
+                              ? formatCost((ceiling * (4 - i)) / 4)
+                              : formatTokens((ceiling * (4 - i)) / 4)}
+                        </text>
+                      </g>
+                    ))}
+                    {chartPaths.map((line) => (
+                      <g key={line.name}>
+                        <path
+                          d={`${line.path} L 96,92 L 8,92 Z`}
+                          fill={COLORS[line.name]}
+                          opacity=".12"
+                        />
+                        <path
+                          d={line.path}
+                          fill="none"
+                          stroke={COLORS[line.name]}
+                          strokeWidth="2"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      </g>
+                    ))}
+                    {data.buckets[hover] && (
+                      <line
+                        x1={x(hover)}
+                        x2={x(hover)}
+                        y1="8"
+                        y2="92"
+                        className="chart-crosshair"
+                      />
+                    )}
+                  </svg>
+                  {data.buckets.map((b, i) => (
+                    <button
+                      key={b.start}
+                      className="chart-hit"
+                      style={{ left: `${x(i)}%` }}
+                      aria-label={`${bucketLabel(b.start)}: ${series.map((line) => `${providerName(line.name)} ${costMode ? formatCost(line.values[i]) : formatTokens(line.values[i])}`).join(", ")}`}
+                      onFocus={() => setHover(i)}
+                      onMouseEnter={() => setHover(i)}
+                    />
+                  ))}
+                  <div className="chart-tip" aria-live="polite">
+                    {data.buckets[hover] && (
+                      <>
+                        <b>{bucketLabel(data.buckets[hover].start)}</b>
+                        {series.map((line) => (
+                          <span key={line.name}>
+                            <i style={{ background: COLORS[line.name] }} />
+                            {providerName(line.name)}{" "}
+                            {costMode
+                              ? formatCost(line.values[hover])
+                              : formatTokens(line.values[hover])}
+                          </span>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="chart-xlabels">
+                  {[
+                    0,
+                    Math.floor((data.buckets.length - 1) / 2),
+                    data.buckets.length - 1,
+                  ].map((i) => (
+                    <span key={i}>
+                      {data.buckets[i]
+                        ? bucketLabel(data.buckets[i].start).toUpperCase()
+                        : ""}
+                    </span>
+                  ))}
+                </div>
+                <div className="chart-legend">
+                  {series.map((line) => (
+                    <span key={line.name}>
+                      <i style={{ background: COLORS[line.name] }} />
+                      {providerName(line.name)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </section>
+          </div>
+          <section className="usage-card">
+            <h2>Tokens by type</h2>
+            <div
+              className="token-stack"
+              role="img"
+              aria-label={tokenTypes
+                .map(([label, value]) => `${label}: ${formatTokens(value)}`)
+                .join(", ")}
+            >
+              {tokenTypes.map(([label, value], i) => (
+                <span
+                  key={label}
+                  title={`${label}: ${formatTokens(value)}`}
+                  style={{
+                    width: `${tokenSum ? (value / tokenSum) * 100 : 0}%`,
+                    background: `var(--usage-step-${i + 1})`,
+                  }}
+                />
+              ))}
+            </div>
+            <div className="token-legend">
+              {tokenTypes.map(([label, value], i) => (
+                <span key={label}>
+                  <i style={{ background: `var(--usage-step-${i + 1})` }} />
+                  <small>{label}</small>
+                  <b>{formatTokens(value)}</b>
+                </span>
+              ))}
+            </div>
           </section>
-        ))}
-        {view.block?.active && (
-          <section>
-            <h3>This 5-hour block</h3>
-            <strong>{dollars(view.block.cost)}</strong>
-            <span>
-              {dollars(view.block.cost_per_hour)}/hour ·{" "}
-              {dollars(view.block.projected_cost)} at this pace
-            </span>
+          <section className="usage-card">
+            <h2>Totals</h2>
+            <div className="usage-totals">
+              {[
+                ["Processed tokens", data.totals.total],
+                [
+                  "Cached input",
+                  data.totals.tokens.cache_read +
+                    data.totals.tokens.cache_5m +
+                    data.totals.tokens.cache_1h,
+                ],
+                ["Uncached input", data.totals.tokens.input],
+                ["Output", data.totals.tokens.output],
+                ["Cache savings", data.totals.cache_savings],
+              ].map(([l, v]) => (
+                <div key={String(l)}>
+                  <small>{l}</small>
+                  <b
+                    title={v === null ? "No priced model in range" : undefined}
+                  >
+                    {v === null
+                      ? "Not available"
+                      : l === "Cache savings"
+                        ? formatCost(Number(v))
+                        : formatTokens(Number(v))}
+                  </b>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="usage-card">
+            <div className="usage-heading">
+              <h2>Breakdown</h2>
+              <Segmented
+                label="Breakdown"
+                value={table}
+                onChange={setTable}
+                options={[
+                  { value: "model", label: "Model" },
+                  { value: "day", label: "Day" },
+                ]}
+              />
+            </div>
+            <table className="ui-table">
+              <thead>
+                <tr>
+                  {(table === "model"
+                    ? ["#", "Model", "Cost", "Share", "Tokens"]
+                    : ["Date", "Sessions", "Cost", "Tokens"]
+                  ).map((x) => (
+                    <th key={x}>{x}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {table === "model"
+                  ? data.models.map((m, i) => (
+                      <tr key={m.provider + m.model}>
+                        <td>{i + 1}</td>
+                        <td>
+                          <ProviderIcon id={m.provider} /> {m.model}
+                        </td>
+                        <td>
+                          {m.cost === null ? "Unpriced" : formatCost(m.cost)}
+                        </td>
+                        <td>{formatShare(m.share)}</td>
+                        <td>{formatTokens(m.total)}</td>
+                      </tr>
+                    ))
+                  : data.buckets
+                      .slice()
+                      .reverse()
+                      .map((b) => (
+                        <tr key={b.start}>
+                          <td>{bucketLabel(b.start)}</td>
+                          <td>
+                            {Object.values(b.providers).reduce(
+                              (n, c) => n + (c?.sessions ?? 0),
+                              0,
+                            )}
+                          </td>
+                          <td>
+                            {formatCost(
+                              Object.values(b.providers).reduce(
+                                (n, c) => n + (c?.cost ?? 0),
+                                0,
+                              ),
+                            )}
+                          </td>
+                          <td>
+                            {formatTokens(
+                              Object.values(b.providers).reduce(
+                                (n, c) => n + (c?.total ?? 0),
+                                0,
+                              ),
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      )}
+      <div className="usage-settings">
+        <Button onClick={() => setSettings(!settings)}>Usage settings</Button>
+        {settings && (
+          <section className="usage-card">
+            <label>
+              Usage collection{" "}
+              <Toggle
+                label="Usage collection"
+                checked={view.settings.enabled}
+                onChange={(v) => change({ enabled: v })}
+              />
+            </label>
+            <label>
+              Claude Code logs
+              <Toggle
+                label="Claude Code logs"
+                checked={view.settings.claude}
+                onChange={(v) => change({ claude: v })}
+              />
+            </label>
+            <label>
+              Codex logs
+              <Toggle
+                label="Codex logs"
+                checked={view.settings.codex}
+                onChange={(v) => change({ codex: v })}
+              />
+            </label>
+            <label>
+              Limit alerts
+              <Toggle
+                label="Limit alerts"
+                checked={view.settings.limit_alert > 0}
+                onChange={(v) => change({ limit_alert: v ? 80 : 0 })}
+              />
+            </label>
+            <label>
+              OTLP
+              <Toggle
+                label="OTLP"
+                checked={view.settings.otel}
+                onChange={(v) => change({ otel: v })}
+              />
+            </label>
           </section>
         )}
       </div>
-
-      {view.limits.length > 0 && (
-        <section className="board-progress">
-          <h3>Limits</h3>
-          {view.limits.map((l) => (
-            <div key={l.provider + l.window_minutes} className="board-lane-row">
-              <div className="row spread">
-                <strong>
-                  {l.provider} · {windowName(l.window_minutes)}
-                </strong>
-                <span>
-                  {Math.round(l.used_percent)}% used ·{" "}
-                  {Math.round(l.elapsed_percent)}% of the window gone ·{" "}
-                  {paceText(l.pace)}
-                </span>
-              </div>
-              <div
-                className="board-bar"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(l.used_percent)}
-              >
-                <span style={{ width: `${Math.min(100, l.used_percent)}%` }} />
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
-
-      <section>
-        <h3>Last {days.length} days</h3>
-        <div className="usage-chart" role="img" aria-label="Daily usage">
-          {days.map((d, i) => (
-            <div
-              key={d.start}
-              title={`${d.label}: ${dollars(d.cost)}, ${compact(tokenCount(d.tokens))} tokens`}
-            >
-              <span style={{ height: `${bars[i]}%` }} />
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {view.models.length > 0 && (
-        <section>
-          <h3>Models</h3>
-          <ul className="board-activity">
-            {view.models.slice(0, 8).map((m) => (
-              <li key={m.provider + m.model}>
-                <span dir="auto">{m.model}</span>
-                <span>
-                  {compact(tokenCount(m.tokens))} tokens ·{" "}
-                  {m.priced ? dollars(m.cost) : "no price"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {view.asks && view.asks.asked > 0 && (
-        <section>
-          <h3>Teammate asks, 7 days</h3>
-          <p>
-            {view.asks.asked} asked · {view.asks.sent} sent (
-            {view.asks.automatic} automatic) · {view.asks.declined} declined ·{" "}
-            {view.asks.failed} failed
-            {view.asks.average_draft_secs != null &&
-              ` · drafts in about ${Math.max(1, Math.round(view.asks.average_draft_secs / 60))} min`}
-          </p>
-        </section>
-      )}
-
-      <details>
-        <summary>Settings</summary>
-        <label>
-          <input
-            type="checkbox"
-            checked={view.settings.claude}
-            onChange={(e) => change({ claude: e.target.checked })}
-          />{" "}
-          Claude Code logs
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={view.settings.codex}
-            onChange={(e) => change({ codex: e.target.checked })}
-          />{" "}
-          Codex logs
-        </label>
-        <p className="hint">
-          For Claude Code's own metrics, run <code>pigeon usage otel on</code>{" "}
-          in a terminal.
-        </p>
-        <button onClick={() => change({ enabled: false })}>
-          Turn off usage
-        </button>
-      </details>
-      {view.truncated && (
-        <small>Only the most recent log files were read.</small>
-      )}
     </div>
   );
+}
+
+function niceCeiling(value: number): number {
+  if (value <= 0) return 1;
+  const power = 10 ** Math.floor(Math.log10(value));
+  const scaled = value / power;
+  return (scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 5 ? 5 : 10) * power;
+}
+function monotonePath(points: readonly (readonly [number, number])[]): string {
+  if (!points.length) return "";
+  if (points.length === 1) return `M ${points[0][0]},${points[0][1]}`;
+  const slopes = points
+    .slice(0, -1)
+    .map((p, i) => (points[i + 1][1] - p[1]) / (points[i + 1][0] - p[0]));
+  let d = `M ${points[0][0]},${points[0][1]}`;
+  for (let i = 0; i < slopes.length; i++) {
+    const p = points[i],
+      q = points[i + 1],
+      m = slopes[i],
+      before = slopes[i - 1] ?? m,
+      after = slopes[i + 1] ?? m;
+    const tangent = (a: number, b: number) =>
+      a * b <= 0 ? 0 : (2 * a * b) / (a + b);
+    const c1 = tangent(before, m),
+      c2 = tangent(m, after);
+    d += ` C ${p[0] + (q[0] - p[0]) / 3},${p[1] + (c1 * (q[0] - p[0])) / 3} ${q[0] - (q[0] - p[0]) / 3},${q[1] - (c2 * (q[0] - p[0])) / 3} ${q[0]},${q[1]}`;
+  }
+  return d;
 }
