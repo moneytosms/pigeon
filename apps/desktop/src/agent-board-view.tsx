@@ -42,7 +42,9 @@ export function AgentBoard({ api }: { api: API }) {
       const v = await api<AgentBoardView>(req);
       set(v);
       if (v.outcome === "unchanged")
-        warn("Nothing changed since the last design. Use Redo to make a new one.");
+        warn(
+          "Nothing changed since the last design. Use Redo to make a new one.",
+        );
       return v;
     } catch (e) {
       warn(agentError(e instanceof Error ? e.message : String(e)));
@@ -66,7 +68,11 @@ export function AgentBoard({ api }: { api: API }) {
   if (!view) return <p>{problem || "Loading…"}</p>;
   const picked = provider ?? view.provider ?? "";
   const minutes = every ?? view.every;
-  const draft = { ...view, every: minutes, runs_per_day: Math.floor(1440 / minutes) };
+  const draft = {
+    ...view,
+    every: minutes,
+    runs_per_day: Math.floor(1440 / minutes),
+  };
 
   const turnOn = async () => {
     const saved = await run({
@@ -225,7 +231,9 @@ export function AgentBoard({ api }: { api: API }) {
                             ? lane.metrics.blocked.count
                             : m === "quiet"
                               ? lane.metrics.quiet.count
-                              : lane.metrics.closed.map((w) => w.count).join(", ")}
+                              : lane.metrics.closed
+                                  .map((w) => w.count)
+                                  .join(", ")}
                   </small>
                 ))}
                 {lane.groups.map((g) => (

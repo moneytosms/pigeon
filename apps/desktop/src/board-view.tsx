@@ -6,13 +6,20 @@ import {
   Circle,
   RefreshCw,
   Trash2,
+  Pencil,
 } from "lucide-react";
 import type { API } from "./view-api.ts";
 import { Page, PageEmpty } from "./page.tsx";
 import "./board.css";
 import { AgentBoard } from "./agent-board-view.tsx";
 import { TeamBoard } from "./team-board-view.tsx";
-import { Button, Select } from "./ui/components.tsx";
+import {
+  Button,
+  Select,
+  TextInput,
+  Checkbox,
+  IconButton,
+} from "./ui/components.tsx";
 import {
   addRequest,
   ago,
@@ -50,8 +57,8 @@ const POLL_MS = 30_000;
 
 function Mark({ state }: { state: BoardState }) {
   if (state === "done") return <Check aria-label="Done" />;
-  if (state === "in_progress") return <CircleDot aria-label="In progress" />;
-  return <Circle aria-label="Open" />;
+  if (state === "in_progress") return <CircleDot aria-label="Doing" />;
+  return <Circle aria-label="To do" />;
 }
 
 function Title({
@@ -280,18 +287,18 @@ function BoardBody({
     >
       <label>
         Source
-        <select
+        <Select
+          label="Source"
           value={form.source}
-          onChange={(e) =>
-            edit({ ...form, source: e.target.value as GoalForm["source"] })
-          }
-        >
-          <option value="milestone">GitHub milestone</option>
-          <option value="project">GitHub Projects board</option>
-          <option value="label">GitHub label</option>
-          <option value="repo">Whole repository</option>
-          <option value="list">A list kept in Pigeon</option>
-        </select>
+          onChange={(v) => edit({ ...form, source: v as GoalForm["source"] })}
+          options={[
+            { value: "milestone", label: "GitHub milestone" },
+            { value: "project", label: "GitHub Projects board" },
+            { value: "label", label: "GitHub label" },
+            { value: "repo", label: "Whole repository" },
+            { value: "list", label: "A list kept in Pigeon" },
+          ]}
+        />
       </label>
       {form.source !== "list" && (
         <label>
@@ -383,7 +390,8 @@ function BoardBody({
               }}
             >
               <h3>
-                {c.title} · {c.count}
+                {{ open: "To do", in_progress: "Doing", done: "Done" }[c.state]}{" "}
+                · {c.count}
               </h3>
               {c.items.map((card) => (
                 <div
@@ -473,7 +481,7 @@ function BoardBody({
                     <td>
                       {i.editable ? (
                         editing === i.goal + i.key ? (
-                          <input
+                          <TextInput
                             autoFocus
                             value={titleDraft}
                             onChange={(e) => setTitleDraft(e.target.value)}
@@ -490,25 +498,18 @@ function BoardBody({
                                 }).then((ok) => ok && setEditing(""));
                               }
                             }}
-                            onBlur={() => {
-                              if (editing === i.goal + i.key)
-                                run({
-                                  op: "board_rename",
-                                  goal: i.goal,
-                                  item: i.key,
-                                  text: titleDraft,
-                                }).then((ok) => ok && setEditing(""));
-                            }}
                           />
                         ) : (
                           <button
                             className="board-title-edit"
+                            title="Click to rename"
                             onClick={() => {
                               setEditing(i.goal + i.key);
                               setTitleDraft(i.title);
                             }}
                           >
-                            {i.title}
+                            <span>{i.title}</span>
+                            <Pencil size={14} aria-hidden="true" />
                           </button>
                         )
                       ) : (
@@ -517,20 +518,22 @@ function BoardBody({
                     </td>
                     <td>
                       {i.editable ? (
-                        <select
+                        <Select
+                          label={`Status for ${i.title}`}
                           value={i.state}
-                          onChange={(e) =>
+                          options={[
+                            { value: "open", label: "To do" },
+                            { value: "in_progress", label: "Doing" },
+                            { value: "done", label: "Done" },
+                          ]}
+                          onChange={(state) =>
                             setState(
                               i.goal,
                               { ...i, key: i.key },
-                              e.target.value as BoardState,
+                              state as BoardState,
                             )
                           }
-                        >
-                          <option value="open">To do</option>
-                          <option value="in_progress">Doing</option>
-                          <option value="done">Done</option>
-                        </select>
+                        />
                       ) : (
                         <span title="Read only">
                           {i.state
@@ -611,12 +614,12 @@ function BoardBody({
                       )}
                       <Title item={item} />
                       {own && (
-                        <button
+                        <IconButton
+                          icon={<Trash2 />}
                           aria-label={`Delete ${item.title}`}
+                          title={`Delete ${item.title}`}
                           onClick={() => setState(lane.goal, item, "delete")}
-                        >
-                          <Trash2 />
-                        </button>
+                        />
                       )}
                     </li>
                   ))}
@@ -727,8 +730,8 @@ function BoardBody({
                   <summary>Show on this lane</summary>
                   {METRICS.map((x) => (
                     <label key={x.name}>
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                        label={x.label}
                         checked={m.show.includes(x.name)}
                         disabled={busy}
                         onChange={() =>
@@ -738,8 +741,7 @@ function BoardBody({
                             metrics: toggleMetric(m.show, x.name),
                           })
                         }
-                      />{" "}
-                      {x.label}
+                      />
                     </label>
                   ))}
                 </details>
@@ -759,7 +761,7 @@ function BoardBody({
                 {a.event === "done"
                   ? "Done"
                   : a.event === "in_progress"
-                    ? "In progress"
+                    ? "Doing"
                     : "Updated"}
               </span>
               <Title item={a} />

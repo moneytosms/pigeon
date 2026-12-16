@@ -95,9 +95,8 @@ test("display helpers", () => {
 });
 
 test("lane metrics: finish text and metric toggles", async () => {
-  const { finishText, finishBasis, toggleMetric, heightsOf } = await import(
-    "../src/board-model.ts"
-  );
+  const { finishText, finishBasis, toggleMetric, heightsOf } =
+    await import("../src/board-model.ts");
   const base = {
     closed_recent: 4,
     window_days: 21,
@@ -123,16 +122,18 @@ test("lane metrics: finish text and metric toggles", async () => {
   };
   assert.match(finishText(range), /^Jan \d+ to Jan \d+$/);
   assert.match(finishBasis(range), /An estimate, not a promise\.$/);
-  assert.equal(toggleMetric(["percent", "finish"], "prs"), "percent,finish,prs");
+  assert.equal(
+    toggleMetric(["percent", "finish"], "prs"),
+    "percent,finish,prs",
+  );
   assert.equal(toggleMetric(["finish"], "percent"), "percent,finish");
   assert.equal(toggleMetric(["finish"], "finish"), "default");
   assert.deepEqual(heightsOf([1, 2, 4]), [25, 50, 100]);
 });
 
 test("agent board: quota and run wording", async () => {
-  const { quotaText, runText, scheduleText, unattendedText, agentError } = await import(
-    "../src/agent-board-model.ts"
-  );
+  const { quotaText, runText, scheduleText, unattendedText, agentError } =
+    await import("../src/agent-board-model.ts");
   const v = {
     enabled: false,
     provider: "claude",
@@ -141,7 +142,10 @@ test("agent board: quota and run wording", async () => {
     unattended: false,
     paused: null,
   };
-  assert.match(quotaText(v), /^Asks claude up to 72 times a day \(every 20 minutes/);
+  assert.match(
+    quotaText(v),
+    /^Asks claude up to 72 times a day \(every 20 minutes/,
+  );
   assert.match(scheduleText(v), /^Schedule off/);
   assert.match(
     scheduleText({ ...v, enabled: true }),
@@ -152,10 +156,18 @@ test("agent board: quota and run wording", async () => {
     /until you clear claude/,
   );
   assert.match(
-    scheduleText({ ...v, enabled: true, unattended: true, unattended_on: true }),
+    scheduleText({
+      ...v,
+      enabled: true,
+      unattended: true,
+      unattended_on: true,
+    }),
     /go without you/,
   );
-  assert.match(unattendedText(v), /up to 72 times a day without waiting for you/);
+  assert.match(
+    unattendedText(v),
+    /up to 72 times a day without waiting for you/,
+  );
   assert.equal(
     scheduleText({ ...v, paused: "failed_3_times" }),
     "Turned off after 3 failed runs in a row.",
@@ -165,16 +177,23 @@ test("agent board: quota and run wording", async () => {
     "Timed run: nothing changed (3 times)",
   );
   assert.match(
-    runText({ at: 1, trigger: "owner", outcome: "failed:invalid_spec", repeat: 0 }),
+    runText({
+      at: 1,
+      trigger: "owner",
+      outcome: "failed:invalid_spec",
+      repeat: 0,
+    }),
     /wasn.t usable/,
   );
-  assert.equal(agentError("confirm_quota"), "Check the run count, then turn it on again.");
+  assert.equal(
+    agentError("confirm_quota"),
+    "Check the run count, then turn it on again.",
+  );
 });
 
 test("team board text says exactly what is shared", async () => {
-  const { shareText, goalLine, ageText, toggleGoal, teamError } = await import(
-    "../src/team-board-model.ts"
-  );
+  const { shareText, goalLine, ageText, toggleGoal, teamError } =
+    await import("../src/team-board-model.ts");
   const base = {
     room: "r",
     level: "off",
@@ -202,5 +221,8 @@ test("team board text says exactly what is shared", async () => {
   assert.equal(ageText({ age_secs: 7300, stale: true }), "2 h ago, stale");
   assert.deepEqual(toggleGoal(["a"], "b"), ["a", "b"]);
   assert.deepEqual(toggleGoal(["a", "b"], "a"), ["b"]);
-  assert.equal(teamError("summaries_off"), "Turn summaries on for this room first.");
+  assert.equal(
+    teamError("summaries_off"),
+    "Turn summaries on for this room first.",
+  );
 });

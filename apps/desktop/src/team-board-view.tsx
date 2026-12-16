@@ -70,7 +70,9 @@ export function TeamBoard({ api }: { api: API }) {
 
   if (!rooms) return <p>{problem || "Loading…"}</p>;
   if (rooms.length === 0)
-    return <p>Join or make a shared room first. Each room has its own team board.</p>;
+    return (
+      <p>Join or make a shared room first. Each room has its own team board.</p>
+    );
 
   const update = share?.preview.update;
   return (
@@ -98,7 +100,11 @@ export function TeamBoard({ api }: { api: API }) {
                   value={share.level}
                   disabled={busy}
                   onChange={(e) =>
-                    run({ op: "team_share", room: share.room, level: e.target.value as Level })
+                    run({
+                      op: "team_share",
+                      room: share.room,
+                      level: e.target.value as Level,
+                    })
                   }
                 >
                   {LEVELS.map((l) => (
@@ -131,7 +137,9 @@ export function TeamBoard({ api }: { api: API }) {
             </div>
             <fieldset disabled={busy}>
               <legend>Goals to share</legend>
-              {share.available.length === 0 && <small>Add goals to your board first.</small>}
+              {share.available.length === 0 && (
+                <small>Add goals to your board first.</small>
+              )}
               {share.available.map((g) => (
                 <label key={g.id}>
                   <input
@@ -164,7 +172,13 @@ export function TeamBoard({ api }: { api: API }) {
                   type="button"
                   disabled={busy || line === undefined}
                   onClick={async () => {
-                    if (await run({ op: "team_summary", room: share.room, text: line ?? "" }))
+                    if (
+                      await run({
+                        op: "team_summary",
+                        room: share.room,
+                        text: line ?? "",
+                      })
+                    )
                       write(undefined);
                   }}
                 >
@@ -179,7 +193,11 @@ export function TeamBoard({ api }: { api: API }) {
                   type="button"
                   disabled={busy}
                   onClick={() =>
-                    run({ op: "team_summary_review", room: share.room, decision: "approve" })
+                    run({
+                      op: "team_summary_review",
+                      room: share.room,
+                      decision: "approve",
+                    })
                   }
                 >
                   Approve
@@ -188,7 +206,11 @@ export function TeamBoard({ api }: { api: API }) {
                   type="button"
                   disabled={busy}
                   onClick={() =>
-                    run({ op: "team_summary_review", room: share.room, decision: "decline" })
+                    run({
+                      op: "team_summary_review",
+                      room: share.room,
+                      decision: "decline",
+                    })
                   }
                 >
                   Decline
@@ -197,7 +219,9 @@ export function TeamBoard({ api }: { api: API }) {
             )}
             {update && (
               <details>
-                <summary>Exactly what the room would get ({share.preview.bytes} bytes)</summary>
+                <summary>
+                  Exactly what the room would get ({share.preview.bytes} bytes)
+                </summary>
                 {update.goals.map((g) => (
                   <div key={g.name}>
                     <strong dir="auto">{g.name}</strong>: {goalLine(g)}
@@ -224,11 +248,16 @@ export function TeamBoard({ api }: { api: API }) {
             ) : (
               <>
                 <p>
-                  Team: {goalLine({ name: "", ...team.totals })} (fresh updates only)
+                  Team: {goalLine({ name: "", ...team.totals })} (fresh updates
+                  only)
                 </p>
                 <div className="board-metrics">
                   {team.people.map((p) => (
-                    <section key={p.member} aria-label={p.name} className={p.stale ? "stale" : ""}>
+                    <section
+                      key={p.member}
+                      aria-label={p.name}
+                      className={p.stale ? "stale" : ""}
+                    >
                       <h4 dir="auto">{p.name}</h4>
                       <small>{ageText(p)}</small>
                       {p.goals.map((g) => (
