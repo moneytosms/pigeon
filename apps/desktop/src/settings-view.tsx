@@ -6,6 +6,7 @@ import { ProviderIcon, providerName } from "./provider-icon.tsx";
 import type { API, Provider } from "./view-api.ts";
 import type { NotifySettings } from "./notify.ts";
 import { initials } from "./view-api.ts";
+import "./settings.css";
 
 type Section = "Profile" | "Notifications" | "Providers";
 
