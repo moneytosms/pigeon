@@ -34,7 +34,7 @@ export function AgentsPage({
       }
     >
       {view === "Ask" ? (
-        <Agents api={api} />
+        <Agents api={api} openSettings={openSettings} />
       ) : providers.problem ? (
         <AgentWatch
           key={refreshKey}
