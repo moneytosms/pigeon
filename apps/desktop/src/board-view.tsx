@@ -4,12 +4,11 @@ import {
   LayoutDashboard,
   CircleDot,
   Circle,
-  Plus,
   RefreshCw,
   Trash2,
 } from "lucide-react";
 import type { API } from "./view-api.ts";
-import { Page } from "./page.tsx";
+import { Page, PageEmpty } from "./page.tsx";
 import "./board.css";
 import { AgentBoard } from "./agent-board-view.tsx";
 import { TeamBoard } from "./team-board-view.tsx";
@@ -30,10 +29,10 @@ import {
   type GoalForm,
 } from "./board-model.ts";
 
-type Tab = "Progress" | "Kanban" | "Lanes" | "Activity" | "Metrics" | "Agent" | "Team";
+type Tab = "Kanban" | "Table" | "Lanes" | "Activity" | "Metrics" | "Agent" | "Team";
 const TABS: Tab[] = [
-  "Progress",
   "Kanban",
+  "Table",
   "Lanes",
   "Activity",
   "Metrics",
@@ -84,16 +83,25 @@ function Bar({ percent }: { percent: number }) {
 }
 
 export function Board({ api }: { api: API }) {
+  const [tab, pick] = useState<Tab>("Kanban");
   return (
-    <Page title="Board" icon={<LayoutDashboard />}>
-      <BoardBody api={api} />
+    <Page title="Board" icon={<LayoutDashboard />} views={TABS} view={tab} pick={(v) => pick(v as Tab)} actions={<BoardActions api={api} />}>
+      <BoardBody api={api} tab={tab} />
     </Page>
   );
 }
 
-function BoardBody({ api }: { api: API }) {
+function BoardActions({ api }: { api: API }) {
+  const [busy, pending] = useState(false);
+  const refresh = async () => {
+    pending(true);
+    try { await api<BoardView>({ op: "board_refresh" }); } finally { pending(false); }
+  };
+  return <div className="row"><button onClick={refresh} disabled={busy} title="Refresh"><RefreshCw className={busy ? "board-spinning" : ""} /> Refresh</button><button onClick={() => window.dispatchEvent(new Event("board-add-goal"))}>Add goal</button></div>;
+}
+
+function BoardBody({ api, tab }: { api: API; tab: Tab }) {
   const [view, set] = useState<BoardView>();
-  const [tab, pick] = useState<Tab>("Progress");
   const [problem, warn] = useState("");
   const [busy, pending] = useState(false);
   const [adding, showAdd] = useState(false);
@@ -104,6 +112,10 @@ function BoardBody({ api }: { api: API }) {
     name: "",
   });
   const [draft, write] = useState<Record<string, string>>({});
+  const [dragging, drag] = useState<string>("");
+  const [over, setOver] = useState<BoardState | "">("");
+  const [editing, setEditing] = useState<string>("");
+  const [titleDraft, setTitleDraft] = useState("");
 
   const run = async (req: Parameters<API>[0]) => {
     pending(true);
@@ -118,6 +130,12 @@ function BoardBody({ api }: { api: API }) {
       pending(false);
     }
   };
+
+  useEffect(() => {
+    const listener = () => showAdd(true);
+    window.addEventListener("board-add-goal", listener);
+    return () => window.removeEventListener("board-add-goal", listener);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -250,49 +268,18 @@ function BoardBody({ api }: { api: API }) {
   const empty = view.goals.length === 0;
   return (
     <div className="board">
-      <div className="row spread">
-        <div role="tablist" aria-label="Board views" className="board-tabs">
-          {TABS.map((t) => (
-            <button
-              key={t}
-              role="tab"
-              aria-selected={tab === t}
-              disabled={empty}
-              onClick={() => pick(t)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-        <div className="row">
-          <button
-            aria-label="Check now"
-            title="Check now"
-            disabled={busy || view.refreshing}
-            onClick={() => run({ op: "board_refresh" })}
-          >
-            <RefreshCw />
-          </button>
-          <button
-            aria-label="Add a goal"
-            title="Add a goal"
-            onClick={() => showAdd(!adding)}
-          >
-            <Plus />
-          </button>
-        </div>
-      </div>
       {problem && <p role="alert">{problem}</p>}
       {adding && addForm}
       {empty && !adding && (
-        <p>
+        <PageEmpty action={<button onClick={() => showAdd(true)}>Add goal</button>}>
           Add a milestone, Projects board, label or your own list, and your
           progress shows here.
-        </p>
+        </PageEmpty>
       )}
 
-      {!empty && tab === "Progress" && (
+      {!empty && tab === "Lanes" && (
         <div className="board-progress">
+          <div className="board-lane-row overall"><strong>Overall · {view.progress.overall.percent}%</strong><Bar percent={view.progress.overall.percent} /></div>
           {view.progress.lanes.map((l) => (
             <div key={l.goal + l.name} className="board-lane-row">
               <div className="row spread">
@@ -322,14 +309,15 @@ function BoardBody({ api }: { api: API }) {
       {!empty && tab === "Kanban" && (
         <div className="board-kanban">
           {view.kanban.columns.map((c) => (
-            <section key={c.state} aria-label={c.title}>
+            <section key={c.state} aria-label={c.title} className={over === c.state ? "board-drop-over" : ""} onDragOver={(e) => { if (dragging) { e.preventDefault(); setOver(c.state); } }} onDragLeave={() => setOver("")} onDrop={(e) => { e.preventDefault(); const [goal, key] = dragging.split("\u0000"); if (goal && key) run({ op: "board_check", goal, item: key, state: c.state }); drag(""); setOver(""); }}>
               <h3>
                 {c.title} · {c.count}
               </h3>
               {c.items.map((card) => (
-                <div className="board-card" key={card.goal + card.key}>
+                <div className="board-card" key={card.goal + card.key} draggable={lists.has(card.goal)} onDragStart={(e) => { drag(`${card.goal}\u0000${card.key}\u0000${c.state}`); e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => { drag(""); setOver(""); }}>
                   <Title item={card} />
                   <small dir="auto">{card.lane}</small>
+                  {lists.has(card.goal) ? <select aria-label={`Move ${card.title}`} value={c.state} onChange={(e) => setState(card.goal, { ...card, state: c.state }, e.target.value as BoardState)}><option value="open">To do</option><option value="in_progress">Doing</option><option value="done">Done</option></select> : <small title={view.goals.find(g => g.id === card.goal)?.source === "file" ? "From your roadmap file; change it there" : "From GitHub; change it there"}>🔒 {card.number ? `#${card.number}` : "Read only"}</small>}
                 </div>
               ))}
               {c.count > c.items.length && (
@@ -339,6 +327,8 @@ function BoardBody({ api }: { api: API }) {
           ))}
         </div>
       )}
+
+      {!empty && tab === "Table" && <div className="board-table-wrap"><table className="board-table"><thead><tr><th>Title</th><th>Status</th><th>Goal</th><th>Updated</th></tr></thead><tbody>{view.lanes.flatMap(l => l.items.map(i => ({...i, goal:l.goal, lane:l.name, editable:lists.has(l.goal)}))).sort((a,b)=>a.goal.localeCompare(b.goal)||a.state.localeCompare(b.state)).map(i => <tr key={i.goal+i.key}><td>{i.editable ? editing===i.goal+i.key ? <input autoFocus value={titleDraft} onChange={e=>setTitleDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Escape"){setEditing("");} if(e.key==="Enter"){run({op:"board_rename",goal:i.goal,item:i.key,text:titleDraft}).then(ok=>ok&&setEditing(""));}}} onBlur={()=>{if(editing===i.goal+i.key) run({op:"board_rename",goal:i.goal,item:i.key,text:titleDraft}).then(ok=>ok&&setEditing(""));}}/> : <button className="board-title-edit" onClick={()=>{setEditing(i.goal+i.key);setTitleDraft(i.title);}}>{i.title}</button> : <Title item={i}/>}</td><td>{i.editable ? <select value={i.state} onChange={e=>setState(i.goal,{...i,key:i.key},e.target.value as BoardState)}><option value="open">To do</option><option value="in_progress">Doing</option><option value="done">Done</option></select> : <span title="Read only">{i.state.replace("in_progress","Doing").replace("open","To do")}</span>}</td><td>{i.lane}</td><td>{ago(i.updated_at)||"—"}</td></tr>)}</tbody></table></div>}
 
       {!empty && tab === "Lanes" && (
         <div className="board-lanes">
