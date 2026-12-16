@@ -296,8 +296,6 @@ fn read_file(path: &Path, codex_file: bool, scan: &mut FileScan, budget: &mut u6
     if meta.len() == scan.len && meta.mtime() == scan.mtime {
         return;
     }
-    scan.len = meta.len();
-    scan.mtime = meta.mtime();
     let mut reader = BufReader::new(file);
     if reader.seek(SeekFrom::Start(scan.offset)).is_err() {
         return;
@@ -311,8 +309,14 @@ fn read_file(path: &Path, codex_file: bool, scan: &mut FileScan, budget: &mut u6
         else {
             return;
         };
-        if n == 0 || *budget < n as u64 {
+        if n == 0 {
+            // Read to the end: skip this file until it changes again.
+            scan.len = meta.len();
+            scan.mtime = meta.mtime();
             return;
+        }
+        if *budget < n as u64 {
+            return; // resume here on the next scan
         }
         if line.last() != Some(&b'\n') {
             if n > MAX_LINE {
@@ -377,10 +381,11 @@ fn rescan(s: &Settings, scan: &mut Scan, at: u64) {
     scan.truncated = files.len() >= MAX_FILES || dbs.len() >= MAX_FILES;
     let keep: std::collections::HashSet<&PathBuf> = files.iter().map(|(p, _)| p).collect();
     scan.files.retain(|p, _| keep.contains(p));
-    let mut budget = MAX_READ_PER_SCAN;
+    // One budget per provider, so a large Claude history can't starve Codex.
+    let mut budgets = [MAX_READ_PER_SCAN; 2];
     for (path, codex_file) in &files {
         let entry = scan.files.entry(path.clone()).or_default();
-        read_file(path, *codex_file, entry, &mut budget);
+        read_file(path, *codex_file, entry, &mut budgets[*codex_file as usize]);
         entry.records.retain(|r| r.at >= cutoff);
         if let Some(last) = entry.limits.last().cloned() {
             entry
@@ -805,6 +810,24 @@ mod tests {
         assert_eq!(scan.records.len(), 1);
         f.write_all(&line[20..]).unwrap();
         f.write_all(b"\n").unwrap();
+        read_file(&path, false, &mut scan, &mut budget);
+        assert_eq!(scan.records.len(), 2);
+    }
+
+    #[test]
+    fn resumes_a_file_the_budget_cut_short() {
+        let dir = home();
+        let path = dir.path().join("a.jsonl");
+        let line = br#"{"type":"assistant","timestamp":"2026-12-15T05:00:00Z","sessionId":"s","requestId":"r1","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":5}}}"#;
+        let second = String::from_utf8_lossy(line)
+            .replace("m1", "m2")
+            .replace("r1", "r2");
+        fs::write(&path, [&line[..], b"\n", second.as_bytes(), b"\n"].concat()).unwrap();
+        let mut scan = FileScan::default();
+        let mut budget = line.len() as u64 + 1;
+        read_file(&path, false, &mut scan, &mut budget);
+        assert_eq!(scan.records.len(), 1);
+        let mut budget = u64::MAX;
         read_file(&path, false, &mut scan, &mut budget);
         assert_eq!(scan.records.len(), 2);
     }
