@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RoomPigeonProfile } from "./pigeon-room-profile.tsx";
 import { bodyOk } from "./message.ts";
+import { Checkbox } from "./ui/components.tsx";
 
 declare const __PIGEON_COMPANION__: boolean;
 export const companion =
@@ -176,26 +177,20 @@ export function PigeonRequest({
                 disabled={busy}
                 onChange={(e) => setCode(e.target.value)}
               />
-              <label className="pigeon-switch">
-                <input
-                  type="checkbox"
-                  checked={reuse}
-                  disabled={busy}
-                  onChange={(e) => allowReuse(e.target.checked)}
-                />
-                Remember activation for this room
-              </label>
+              <Checkbox
+                label="Remember activation for this room"
+                checked={reuse}
+                disabled={busy}
+                onChange={(e) => allowReuse(e.target.checked)}
+              />
             </>
           )}
-          <label className="pigeon-switch">
-            <input
-              type="checkbox"
-              disabled={busy}
-              checked={includeCounts}
-              onChange={(e) => consent(e.target.checked)}
-            />
-            Include my test counts for this question
-          </label>
+          <Checkbox
+            label="Include my test counts for this question"
+            disabled={busy}
+            checked={includeCounts}
+            onChange={(e) => consent(e.target.checked)}
+          />
           {includeCounts && (
             <div className="pigeon-counts">
               {(["passed", "failed", "skipped"] as const).map((field) => (
@@ -217,10 +212,12 @@ export function PigeonRequest({
               </small>
             </div>
           )}
-          <label className="pigeon-switch">
-            <input type="checkbox" checked={includeSessions} disabled={busy}
-              onChange={e => authorizeSessions(e.target.checked)} /> Allow this draft to read scoped session status
-          </label>
+          <Checkbox
+            label="Allow this draft to read scoped session status"
+            checked={includeSessions}
+            disabled={busy}
+            onChange={(e) => authorizeSessions(e.target.checked)}
+          />
           {notice && <p role="alert">{notice}</p>}
           <button
             className="primary"
