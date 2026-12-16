@@ -7,7 +7,13 @@ import { AgentWatch } from "./watch-view.tsx";
 import { useProviders } from "./agent-view.tsx";
 import "./agents.css";
 
-export function AgentsPage({ api, openSettings }: { api: API; openSettings: () => void }) {
+export function AgentsPage({
+  api,
+  openSettings,
+}: {
+  api: API;
+  openSettings: () => void;
+}) {
   const [view, pick] = useState("Live");
   const providers = useProviders(api);
   return (
@@ -21,7 +27,12 @@ export function AgentsPage({ api, openSettings }: { api: API; openSettings: () =
       {view === "Ask" ? (
         <Agents api={api} />
       ) : providers.problem ? (
-        <AgentWatch api={api} view={view === "List" ? "List" : view === "Timeline" ? "Timeline" : "Live"} />
+        <AgentWatch
+          api={api}
+          view={
+            view === "List" ? "List" : view === "Timeline" ? "Timeline" : "Live"
+          }
+        />
       ) : !providers.all ? (
         <p className="agents-loading">Loading agents…</p>
       ) : !providers.all.some((p) => p.installed && p.signed_in !== false) ? (
@@ -31,7 +42,12 @@ export function AgentsPage({ api, openSettings }: { api: API; openSettings: () =
           Add a provider to start viewing your agents.
         </PageEmpty>
       ) : (
-        <AgentWatch api={api} view={view === "List" ? "List" : view === "Timeline" ? "Timeline" : "Live"} />
+        <AgentWatch
+          api={api}
+          view={
+            view === "List" ? "List" : view === "Timeline" ? "Timeline" : "Live"
+          }
+        />
       )}
     </Page>
   );

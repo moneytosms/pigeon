@@ -84,10 +84,13 @@ export function runText(run: AgentRun): string {
   if (run.outcome === "updated") return `${who}: redesigned${times}`;
   if (run.outcome === "unchanged") return `${who}: nothing changed${times}`;
   if (run.outcome === "needs_owner") return `${who}: waiting for you${times}`;
-  if (run.outcome === "paused") return `${who}: paused with teammate asks${times}`;
+  if (run.outcome === "paused")
+    return `${who}: paused with teammate asks${times}`;
   if (run.outcome.startsWith("failed")) {
     const code = run.outcome.slice("failed:".length);
-    const reason = agentError(FAILED_CODES.includes(code) ? code : "provider_failed");
+    const reason = agentError(
+      FAILED_CODES.includes(code) ? code : "provider_failed",
+    );
     return `${who}: failed${times}. ${reason}`;
   }
   return `${who}: ${run.outcome}${times}`;
@@ -119,11 +122,14 @@ export function agentError(code: string): string {
     confirm_quota: "Check the run count, then turn it on again.",
     busy: "A redesign is already running.",
     cancelled: "The redesign was cancelled before your agent answered.",
-    invalid_answer: "Your agent's answer was empty or too long, so the last design stays.",
+    invalid_answer:
+      "Your agent's answer was empty or too long, so the last design stays.",
     invalid_spec: "Your agent's design wasn't usable, so the last one stays.",
-    agent_board_unavailable: "Pigeon couldn't prepare the folder your agent runs in.",
+    agent_board_unavailable:
+      "Pigeon couldn't prepare the folder your agent runs in.",
     provider_unavailable: "That provider isn't available here.",
-    provider_failed: "Your agent didn't finish the design. Check it is installed and signed in.",
+    provider_failed:
+      "Your agent didn't finish the design. Check it is installed and signed in.",
   };
   return known[code] ?? code;
 }

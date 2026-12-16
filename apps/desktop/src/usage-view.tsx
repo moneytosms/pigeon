@@ -67,9 +67,16 @@ function UsageBody({ api }: { api: API }) {
   if (!view) return <PageEmpty>{problem || "Reading usage…"}</PageEmpty>;
   if (!view.enabled)
     return (
-      <PageEmpty action={<button className="primary" onClick={() => change({ enabled: true })}>Turn on usage</button>}>
+      <PageEmpty
+        action={
+          <button className="primary" onClick={() => change({ enabled: true })}>
+            Turn on usage
+          </button>
+        }
+      >
         {problem && <p role="alert">{problem}</p>}
-        Turn on usage to see tokens, estimated costs, limits and teammate asks. Pigeon reads local Claude Code and Codex logs.
+        Turn on usage to see tokens, estimated costs, limits and teammate asks.
+        Pigeon reads local Claude Code and Codex logs.
       </PageEmpty>
     );
 
@@ -139,10 +146,7 @@ function UsageBody({ api }: { api: API }) {
         <section className="board-progress">
           <h3>Limits</h3>
           {view.limits.map((l) => (
-            <div
-              key={l.provider + l.window_minutes}
-              className="board-lane-row"
-            >
+            <div key={l.provider + l.window_minutes} className="board-lane-row">
               <div className="row spread">
                 <strong>
                   {l.provider} · {windowName(l.window_minutes)}

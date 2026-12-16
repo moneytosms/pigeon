@@ -1,12 +1,7 @@
 import { useEffect, useState } from "react";
 import { Clock3, LockKeyhole } from "lucide-react";
 import { ProviderIcon, providerName } from "./provider-icon.tsx";
-import {
-  time,
-  type API,
-  type Provider,
-  type Session,
-} from "./view-api.ts";
+import { time, type API, type Provider, type Session } from "./view-api.ts";
 
 export function useProviders(api: API) {
   const [all, set] = useState<Provider[]>();
@@ -63,7 +58,20 @@ export function Agents({ api }: { api: API }) {
       ) : !all.length ? (
         <p>No providers found.</p>
       ) : (
-        <label className="agents-provider">Provider <select value={provider?.id ?? ""} onChange={(e) => choose(e.target.value)}>{all.map((p) => <option key={p.id} value={p.id}>{providerName(p.id)} · {readiness(p)}</option>)}</select>{provider && <ProviderIcon id={provider.id} />}</label>
+        <label className="agents-provider">
+          Provider{" "}
+          <select
+            value={provider?.id ?? ""}
+            onChange={(e) => choose(e.target.value)}
+          >
+            {all.map((p) => (
+              <option key={p.id} value={p.id}>
+                {providerName(p.id)} · {readiness(p)}
+              </option>
+            ))}
+          </select>
+          {provider && <ProviderIcon id={provider.id} />}
+        </label>
       )}
       {provider && (
         <ProjectInspector key={provider.id} api={api} provider={provider} />
@@ -143,8 +151,7 @@ function ProjectInspector({ api, provider }: { api: API; provider: Provider }) {
       }
     };
   }, [request, api, session, scope, question, provider.id]);
-  if (!enabled)
-    return <p>{"This provider is not ready for questions yet."}</p>;
+  if (!enabled) return <p>{"This provider is not ready for questions yet."}</p>;
   const groups = new Map<string, Session[]>();
   for (const row of sessions ?? []) {
     if (!groups.has(row.project)) groups.set(row.project, []);
@@ -255,4 +262,3 @@ function ProjectInspector({ api, provider }: { api: API; provider: Provider }) {
     </div>
   );
 }
-

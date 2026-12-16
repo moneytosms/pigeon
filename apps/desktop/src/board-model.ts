@@ -2,12 +2,7 @@
 // panel needs. Everything here is display only: the daemon owns the data.
 export type BoardState = "open" | "in_progress" | "done";
 export type BoardSource =
-  | "milestone"
-  | "label"
-  | "repo"
-  | "project"
-  | "file"
-  | "list";
+  "milestone" | "label" | "repo" | "project" | "file" | "list";
 export type BoardGoal = {
   id: string;
   name: string;
@@ -178,12 +173,7 @@ export function addRequest(
 }
 
 export type MetricName =
-  | "percent"
-  | "closed"
-  | "finish"
-  | "prs"
-  | "blocked"
-  | "quiet";
+  "percent" | "closed" | "finish" | "prs" | "blocked" | "quiet";
 export const METRICS: { name: MetricName; label: string }[] = [
   { name: "percent", label: "% done" },
   { name: "closed", label: "Closed per week" },

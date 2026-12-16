@@ -25,7 +25,8 @@ export function Page({
   const tabs = useRef<HTMLButtonElement[]>([]);
 
   function keydown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    if (!views || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+    if (!views || (event.key !== "ArrowLeft" && event.key !== "ArrowRight"))
+      return;
     event.preventDefault();
     const direction = event.key === "ArrowRight" ? 1 : -1;
     const next = (index + direction + views.length) % views.length;
@@ -43,7 +44,11 @@ export function Page({
           {actions}
         </header>
         {views && (
-          <div className="page-views" role="tablist" aria-label={`${title} views`}>
+          <div
+            className="page-views"
+            role="tablist"
+            aria-label={`${title} views`}
+          >
             {views.map((name, index) => (
               <button
                 key={name}

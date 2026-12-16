@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { Bell, Check, ChevronRight, Copy, RefreshCw, Settings2 } from "lucide-react";
+import {
+  Bell,
+  Check,
+  ChevronRight,
+  Copy,
+  RefreshCw,
+  Settings2,
+} from "lucide-react";
 import { Page } from "./page.tsx";
 import { useProviders } from "./agent-view.tsx";
 import { ProviderIcon, providerName } from "./provider-icon.tsx";
@@ -185,9 +192,7 @@ function ProviderRow({ provider }: { provider: Provider }) {
         </span>
         <small>{readiness(provider)}</small>
       </div>
-      {!provider.installed && (
-        <small>Not installed on this computer.</small>
-      )}
+      {!provider.installed && <small>Not installed on this computer.</small>}
       {needsSignIn && (
         <div className="settings-signin">
           <code>{provider.sign_in}</code>

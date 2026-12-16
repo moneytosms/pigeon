@@ -100,7 +100,8 @@ export function doing(a: WatchAgent) {
 
 export function liveLine(a: WatchAgent, now: number) {
   if (a.needs_you) return `Waiting for you · ${a.why ?? "response"}`;
-  if (a.state === "working") return `${a.tool ?? "Working"}${a.detail ? ` · ${a.detail}` : ""} · ${ago(now, a.last_at)} ago`;
+  if (a.state === "working")
+    return `${a.tool ?? "Working"}${a.detail ? ` · ${a.detail}` : ""} · ${ago(now, a.last_at)} ago`;
   if (a.state === "idle") return `Idle ${ago(now, a.last_at)}`;
   return `${stateLabel(a)} · ${ago(now, a.last_at)} ago`;
 }
@@ -123,10 +124,12 @@ export function sections(view: WatchView, finished: boolean): Section[] {
   const roots = view.agents.filter(
     (a) => !a.parent || !view.agents.some((p) => p.key === a.parent),
   );
-  const children = (key: string) =>
-    view.agents.filter((a) => a.parent === key);
+  const children = (key: string) => view.agents.filter((a) => a.parent === key);
   const groups: [string, (a: WatchAgent) => boolean][] = [
-    ["Needs you", (a) => a.needs_you || children(a.key).some((c) => c.needs_you)],
+    [
+      "Needs you",
+      (a) => a.needs_you || children(a.key).some((c) => c.needs_you),
+    ],
     ["Working", (a) => a.state === "working"],
     ["Your turn", (a) => a.state === "idle"],
     ["Finished", () => true],
@@ -153,7 +156,10 @@ export function finishedCount(view: WatchView) {
   return roots
     .filter((a) => (a.state === "done" || a.state === "failed") && !a.needs_you)
     .reduce(
-      (count, a) => count + 1 + view.agents.filter((child) => child.parent === a.key).length,
+      (count, a) =>
+        count +
+        1 +
+        view.agents.filter((child) => child.parent === a.key).length,
       0,
     );
 }
@@ -177,8 +183,10 @@ export function labelRequest(
 ) {
   const name = form.name.trim();
   const task = form.task.trim();
-  if ([...name].length > MAX_NAME) throw Error("Use a name of 40 characters or fewer.");
-  if ([...task].length > MAX_TASK) throw Error("Use a task of 120 characters or fewer.");
+  if ([...name].length > MAX_NAME)
+    throw Error("Use a name of 40 characters or fewer.");
+  if ([...task].length > MAX_TASK)
+    throw Error("Use a task of 120 characters or fewer.");
   if (form.sprite && !(SPRITES as readonly string[]).includes(form.sprite))
     throw Error("Pick one of the sprites shown.");
   if (form.color && !(COLORS as readonly string[]).includes(form.color))
@@ -217,7 +225,8 @@ const COLUMNS = [20, 250, 500];
  * A deeper chain keeps stepping right. */
 export function layout(view: WatchView, finished: boolean): Graph {
   const shown = view.agents.filter(
-    (a) => finished || a.needs_you || (a.state !== "done" && a.state !== "failed"),
+    (a) =>
+      finished || a.needs_you || (a.state !== "done" && a.state !== "failed"),
   );
   const byKey = new Map(shown.map((a) => [a.key, a]));
   const kids = (key: string) => shown.filter((a) => a.parent === key);
@@ -234,8 +243,18 @@ export function layout(view: WatchView, finished: boolean): Graph {
     const start = row;
     const place = (a: WatchAgent, depth: number) => {
       depthMax = Math.max(depthMax, depth);
-      const x = depth < COLUMNS.length ? COLUMNS[depth] : COLUMNS[2] + (depth - 2) * 230;
-      nodes.push({ id: a.key, kind: "agent", x, y: row * ROW + ROW / 2, agent: a, label: a.name });
+      const x =
+        depth < COLUMNS.length
+          ? COLUMNS[depth]
+          : COLUMNS[2] + (depth - 2) * 230;
+      nodes.push({
+        id: a.key,
+        kind: "agent",
+        x,
+        y: row * ROW + ROW / 2,
+        agent: a,
+        label: a.name,
+      });
       row += 1;
       for (const c of kids(a.key)) {
         edges.push({ from: a.key, to: c.key, active: c.state === "working" });
@@ -243,7 +262,11 @@ export function layout(view: WatchView, finished: boolean): Graph {
       }
     };
     for (const r of roots) {
-      edges.push({ from: `folder:${folder}`, to: r.key, active: r.state === "working" });
+      edges.push({
+        from: `folder:${folder}`,
+        to: r.key,
+        active: r.state === "working",
+      });
       place(r, 1);
     }
     const f = view.folders.find((x) => x.folder === folder);
@@ -252,10 +275,14 @@ export function layout(view: WatchView, finished: boolean): Graph {
       kind: "folder",
       x: COLUMNS[0],
       y: ((start + row) / 2) * ROW,
-      label: f?.label?.name ?? (folder ? f?.place ?? folder : "Unknown folder"),
+      label:
+        f?.label?.name ?? (folder ? (f?.place ?? folder) : "Unknown folder"),
     });
   }
-  const width = (depthMax < COLUMNS.length ? COLUMNS[depthMax] : COLUMNS[2] + (depthMax - 2) * 230) + 230;
+  const width =
+    (depthMax < COLUMNS.length
+      ? COLUMNS[depthMax]
+      : COLUMNS[2] + (depthMax - 2) * 230) + 230;
   return { nodes, edges, width, height: Math.max(row, 1) * ROW };
 }
 
