@@ -40,6 +40,12 @@ Two switches must both be on before anything runs unattended: the room's level (
 
 Your board, usage and agent-built board stay in your daemon. Sharing with a room is per room and starts with nothing: you pick goals and the room gets counts. Item titles are a second opt-in, and agent-written notes wait for your approval. Team boards travel only between peers on room protocol 3 or later ([daemon API](daemon-api.md#team-board)).
 
+## Room context
+
+The owner’s daemon maps each room to named projects in a local library. A project can group several folders. The daemon checks folder identities and ranks excerpts separately in each assigned folder before passing labeled evidence to the provider. Other rooms do not inherit access. Changing access cancels pending drafts, clears room memory and resets automatic replies to Ask.
+
+Recent direct mentions and approved replies supply context only within the same room and channel. Older exchanges are compacted locally. Peer presence carries status and working state. Project paths, room prompts and memory stay out of presence messages.
+
 ## Test the boundaries
 
 Use the [verification guide](verification.md) to reproduce local checks and the [field checklist](device-field-gate.md) to distinguish them from an actual multi-device trial. See [security](security.md) before trusting any preview with data. The [diagram sources](art/README.md) are editable.

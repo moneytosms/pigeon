@@ -11,8 +11,12 @@ a teammate's question has a different trust boundary from an interactive termina
 
 ## Set up a pigeon for one room
 
+In the desktop app, open **Your pigeon > Prompt and model**. Set a room
+instruction and any supported model options, then choose **Apply room settings**.
+**Use defaults** clears the override. This does not grant automatic reply permission.
+
 In an active agent-enabled relay room on the local companion, open **Your
-pigeon in this room**. Choose a model, effort, reasoning-summary preference
+pigeon in this room**. Choose a model, effort, reasoning-summary preference,
 or reply detail, then select **Apply room settings**. They apply only to
 the drafts you approve in that room, not to other devices, other rooms, or
 background factual replies. A fresh room starts from companion defaults.
@@ -49,7 +53,8 @@ These are adapter capabilities, **not** a claim that each provider can run unatt
   separate effort switch. A valid identifier does not prove local access or
   enable automatic replies.
 
-Raw flags, config files, executable paths, environment settings, permission
+The optional custom instruction is limited to 4,000 characters and is included
+as owner guidance for provider drafts in that room. Raw flags, config files, executable paths, environment settings, permission
 changes, and options unsupported by the selected provider are rejected, not ignored.
 Model IDs are bounded to 96 characters. A typed profile never enables tools,
 opens a private session or authorizes a provider on its own.

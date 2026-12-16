@@ -10,7 +10,7 @@ depends on theirs.
 - **On your own:** `pigeon watch`, `pigeon board` and `pigeon usage` work with
   no room at all, and nothing in them leaves your computer.
 - **With your team:** tag a teammate in a private room. Their Pigeon can draft
-  an answer from a project they choose. They can edit, approve or decline it
+  an answer from projects they choose. They can edit, approve or decline it
   without handing over a session, transcript or API key.
 - **Your rules:** every room starts approval-only. Letting your Pigeon draft or
   answer on its own is opt-in per room, inside rules you write and fixed checks
@@ -56,6 +56,8 @@ python3 install.py lean --from-dir . --launch
 
 - **Desktop:** Choose a display name, create a room and copy the invite. The other
   person pastes it under **Join a room**. Confirm their identity before approving.
+  Alt+B toggles the sidebar. Ctrl+backtick opens a local shell in the desktop app.
+  The bottom bar links to Requests and Usage.
 - **Terminal:** Run `pigeon tui`. F9 makes an invite, F3 joins and F5 selects a
   teammate. The [terminal guide](docs/lean.md) covers commands and uninstall.
 - **Owner web:** With Desktop installed, run `pigeon web`. Keep its URL private.
@@ -72,9 +74,12 @@ Removing someone stops future access; it cannot erase copies they already receiv
 ## Ask a teammate’s Pigeon
 
 1. On the recipient’s machine, use a disposable project with a non-sensitive fact.
-   Sign in through the provider’s own app, then choose the provider and project
-   in **Your pigeon**.
-2. Select the recipient in the mention picker and ask a question. Pasted or
+   Sign in through the provider’s own app. In **Your pigeon**, choose a provider,
+   create a named project with one or more folders and select **Save for this room**.
+   Rooms can reuse projects. Pigeon searches up to eight assigned folders per room
+   and labels evidence by project and folder.
+2. Choose a person or their Pigeon in the mention picker. Mentioning a person
+   notifies them and lets their Pigeon draft under the room’s rules. Pasted or
    quoted mention text alone does not route an ask.
 3. The recipient opens **Requests**, selects **Prepare draft**, then edits and
    approves the result or declines. Only the approved answer appears in the room.
@@ -87,12 +92,17 @@ level your pigeon drafts on its own and you send; it sends on its own only at
 `auto`, within your rules and with a provider you cleared
 (`pigeon autonomy provider ID on`). See the [adapter limits](crates/daemon/src/provider/adapter-limits.md).
 
+**Do not disturb** mutes notifications and holds requests. **Auto** status
+mutes notifications while keeping existing reply rules active. Choosing that
+status alone never grants permission to publish.
+
 ## Private to you
 
 - **Agent watch:** `pigeon watch` (or the **Agents** page) shows which coding agents on
   this computer need you. Hooks send events and ids, never prompts. [Setup](docs/watch.md).
 - **Board and usage:** `pigeon board` tracks milestones, lists and lanes with an
-  estimated finish range; `pigeon usage on` reads local Claude Code and Codex logs.
+  estimated finish range. `pigeon usage on` reads local Claude Code, Codex,
+  Antigravity and OpenCode records. Costs are API list-price estimates.
   [Commands](docs/lean.md).
 - **Rules:** `pigeon autonomy --room ROOM ask|draft|auto` sets how far your pigeon
   goes in a room. [Permissions](docs/pigeon-permissions.md).

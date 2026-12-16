@@ -146,6 +146,8 @@ pigeon --json relay
 ```sh
 pigeon --json providers
 pigeon bind --room "$ROOM" --provider codex --project "$PWD"
+# Or select existing projects created in Your pigeon
+pigeon bind --room "$ROOM" --provider codex --projects "API,Web UI"
 pigeon --json settings --room "$ROOM"
 pigeon send --room "$ROOM" --target "$MEMBER" "Where are the tests?"
 pigeon send --room "$ROOM" --reply-to "$MESSAGE" "In crates/rooms"  # reply in person
@@ -183,7 +185,7 @@ pigeon board team ROOM approve
 pigeon --json board
 ```
 
-Your usage, from the Claude Code and Codex logs on this machine (off until you turn it on; costs are estimates at API prices):
+Usage is off by default. Enable it to read local Claude Code, Codex, Antigravity and OpenCode records. Costs are estimates at API list prices.
 
 ```sh
 pigeon usage on
