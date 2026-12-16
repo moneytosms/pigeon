@@ -30,7 +30,8 @@ import {
 import { defaultRoomName, inviteIn, looksLikeInvite } from "./invite-text.ts";
 import { Carrier } from "./carrier.tsx";
 import { ChatHistory, WriteMessage } from "./room-view.tsx";
-import { Agents, MyPigeon, RequestReview } from "./agent-view.tsx";
+import { Agents } from "./agent-view.tsx";
+import { MyPigeon, RequestReview } from "./request-view.tsx";
 import { badge, title } from "./unread.ts";
 import {
   latestMention,
