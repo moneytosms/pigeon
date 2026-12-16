@@ -63,10 +63,23 @@
 .board-lanes h3 {
   margin: 0 0 8px;
 }
+.board-kanban h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.board-kanban h3 small {
+  font-size: 12px;
+  font-weight: 400;
+}
 .board-card {
   display: grid;
-  gap: 2px;
-  padding: 8px;
+  gap: 8px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--sidebar);
@@ -75,6 +88,18 @@
     background-color 120ms ease,
     box-shadow 120ms ease;
   overflow-wrap: anywhere;
+}
+.board-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.board-card-meta > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .board-card:hover {
   background: var(--raised);
@@ -102,8 +127,16 @@
 .board-table th,
 .board-table td {
   text-align: left;
-  padding: 8px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--border);
+  height: 40px;
+}
+.board-table th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--subtle, var(--muted));
+  text-transform: none;
+  letter-spacing: normal;
 }
 .board-table tbody tr:hover {
   background: var(--raised);
@@ -155,6 +188,18 @@
   color: inherit;
   cursor: text;
   border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+}
+.board-title-edit svg {
+  opacity: 0;
+  color: var(--muted);
+}
+.board-table tr:hover .board-title-edit svg,
+.board-table tr:focus-within .board-title-edit svg {
+  opacity: 1;
 }
 .board-title-edit:hover {
   background: var(--raised);
@@ -291,4 +336,50 @@
 }
 .team-board .stale {
   opacity: 0.6;
+}
+.board-lanes h3 {
+  font-size: 15px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.board-lanes section .board-bar {
+  margin-bottom: 12px;
+}
+.board-lanes .board-mark {
+  width: 24px;
+  height: 24px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  background: transparent;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.board-lanes form.row {
+  display: flex;
+  align-items: center;
+}
+.board-lanes form.row input {
+  min-width: 0;
+  height: 32px;
+}
+.board-lanes form.row button {
+  height: 32px;
+}
+.team-board fieldset {
+  border: 0;
+  padding: 0;
+}
+.team-room {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: 100%;
+}
+.team-goals {
+  display: grid;
+  gap: 8px;
 }
