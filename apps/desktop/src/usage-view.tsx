@@ -31,8 +31,8 @@ import {
 const COLORS: Record<ProviderName, string> = {
   claude: "#D97757",
   codex: "#F0F2F6",
-  antigravity: "#5B9BF0",
-  opencode: "#7BC48A",
+  antigravity: "#8B80E8",
+  opencode: "#6FA3C7",
 };
 const get = (key: string, fallback: string) =>
   localStorage.getItem(`usage-${key}`) ?? fallback;
@@ -217,6 +217,7 @@ function UsageBody({
         ? { hour: "numeric" }
         : { month: "short", day: "numeric" },
     );
+  const topShare = Math.max(0, ...data.models.map((m) => m.share));
   const totalCost = data.providers.reduce((sum, row) => sum + row.cost, 0);
   const tokenTypes = [
     ["Input", data.totals.tokens.input],
@@ -229,8 +230,9 @@ function UsageBody({
     <div className="usage">
       {metric !== "limits" && (
         <p className="usage-note">
-          Estimated at API list prices. Subscription plans aren't billed per
-          token.
+          Read from Claude Code, Codex, Antigravity and OpenCode logs on this
+          device. Costs are estimates at API list prices; subscription plans
+          aren't billed per token.
         </p>
       )}
       {problem && <p role="alert">{problem}</p>}
@@ -281,25 +283,27 @@ function UsageBody({
               <span>{plural(data.totals.sessions, "session")}</span>
               {data.providers.map((p) => (
                 <div className="provider-row" key={p.provider}>
-                  <div>
-                    <ProviderIcon id={p.provider} />
-                    <b>{providerName(p.provider)}</b>
+                  <i
+                    className="provider-dot"
+                    style={{ background: COLORS[p.provider] }}
+                  />
+                  <ProviderIcon id={p.provider} />
+                  <span>
+                    <b>{providerName(p.provider)}</b>{" "}
                     <small>{plural(p.sessions, "session")}</small>
-                    <small>{providerDetail(p, costMode, totalCost)}</small>
-                  </div>
-                  <b>
+                  </span>
+                  <b className="provider-amount">
                     {p.total > 0 && p.unpriced >= p.total
                       ? costMode
                         ? "Unpriced"
                         : formatTokens(p.total)
                       : amount(p.total, p.cost)}
                   </b>
+                  <small className="provider-detail">
+                    {providerDetail(p, costMode, totalCost)}
+                  </small>
                 </div>
               ))}
-              <small>
-                Usage reads token counts from Claude Code, Codex, Antigravity
-                and OpenCode on this device.
-              </small>
             </section>
             <section className="usage-card">
               <h2>
@@ -459,36 +463,6 @@ function UsageBody({
             </section>
           </div>
           <section className="usage-card">
-            <h2>Tokens by type</h2>
-            <div
-              className="token-stack"
-              role="img"
-              aria-label={tokenTypes
-                .map(([label, value]) => `${label}: ${formatTokens(value)}`)
-                .join(", ")}
-            >
-              {tokenTypes.map(([label, value], i) => (
-                <span
-                  key={label}
-                  title={`${label}: ${formatTokens(value)}`}
-                  style={{
-                    width: `${tokenSum ? (value / tokenSum) * 100 : 0}%`,
-                    background: `var(--usage-step-${i + 1})`,
-                  }}
-                />
-              ))}
-            </div>
-            <div className="token-legend">
-              {tokenTypes.map(([label, value], i) => (
-                <span key={label}>
-                  <i style={{ background: `var(--usage-step-${i + 1})` }} />
-                  <small>{label}</small>
-                  <b>{formatTokens(value)}</b>
-                </span>
-              ))}
-            </div>
-          </section>
-          <section className="usage-card">
             <h2>Totals</h2>
             <div className="usage-totals">
               {[
@@ -519,6 +493,36 @@ function UsageBody({
             </div>
           </section>
           <section className="usage-card">
+            <h2>Tokens by type</h2>
+            <div
+              className="token-stack"
+              role="img"
+              aria-label={tokenTypes
+                .map(([label, value]) => `${label}: ${formatTokens(value)}`)
+                .join(", ")}
+            >
+              {tokenTypes.map(([label, value], i) => (
+                <span
+                  key={label}
+                  title={`${label}: ${formatTokens(value)}`}
+                  style={{
+                    width: `${tokenSum ? (value / tokenSum) * 100 : 0}%`,
+                    background: `var(--usage-step-${i + 1})`,
+                  }}
+                />
+              ))}
+            </div>
+            <div className="token-legend">
+              {tokenTypes.map(([label, value], i) => (
+                <span key={label}>
+                  <i style={{ background: `var(--usage-step-${i + 1})` }} />
+                  <small>{label}</small>
+                  <b>{formatTokens(value)}</b>
+                </span>
+              ))}
+            </div>
+          </section>
+          <section className="usage-card">
             <div className="usage-heading">
               <h2>Breakdown</h2>
               <Segmented
@@ -531,7 +535,7 @@ function UsageBody({
                 ]}
               />
             </div>
-            <table className="ui-table">
+            <table className="ui-table usage-table">
               <thead>
                 <tr>
                   {(table === "model"
@@ -547,8 +551,17 @@ function UsageBody({
                   ? data.models.map((m, i) => (
                       <tr key={m.provider + m.model}>
                         <td>{i + 1}</td>
-                        <td>
-                          <ProviderIcon id={m.provider} /> {m.model}
+                        <td className="model-cell">
+                          <span className="model-name">
+                            <ProviderIcon id={m.provider} /> {m.model}
+                          </span>
+                          <i
+                            className="model-bar"
+                            style={{
+                              width: `${topShare ? (m.share / topShare) * 50 : 0}%`,
+                              background: COLORS[m.provider],
+                            }}
+                          />
                         </td>
                         <td>
                           {m.cost === null ? "Unpriced" : formatCost(m.cost)}

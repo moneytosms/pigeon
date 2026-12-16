@@ -121,7 +121,10 @@
 }
 .limit-row {
   display: grid;
-  grid-template-columns: 20px minmax(140px, 1fr) minmax(120px, 2fr) max-content max-content;
+  grid-template-columns: 20px minmax(140px, 1fr) minmax(
+      120px,
+      2fr
+    ) max-content max-content;
   align-items: center;
   gap: 8px 16px;
   min-height: 44px;
@@ -406,5 +409,123 @@
 @media (max-width: 1000px) {
   .workspace .usage-controls {
     max-width: 100%;
+  }
+}
+/* Reference layout: open sections, no boxes, denser top. */
+.workspace .usage {
+  gap: 32px;
+}
+.workspace .usage > .usage-card,
+.workspace .usage-overview > .usage-card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.workspace .usage-overview {
+  grid-template-columns: minmax(260px, 0.8fr) minmax(360px, 1.6fr);
+  gap: 40px;
+  align-items: start;
+}
+.workspace .usage-overview > .usage-card:first-child {
+  gap: 4px;
+}
+.workspace .usage-total {
+  font-size: 44px;
+  line-height: 1.1;
+}
+.workspace .usage-overview > .usage-card:first-child > span {
+  color: var(--muted);
+  margin-bottom: 16px;
+}
+.workspace .usage-card h2 {
+  color: var(--text);
+  font-size: 15px;
+}
+.workspace .provider-row {
+  display: grid;
+  grid-template-columns: 8px 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  border: 0;
+  padding: 0 0 18px;
+}
+.workspace .provider-row img {
+  grid-row: auto;
+}
+.provider-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.workspace .provider-row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace .provider-row > span small {
+  font-size: 13px;
+  margin-left: 4px;
+}
+.workspace .provider-row .provider-detail {
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+.workspace .provider-amount {
+  font-size: 16px;
+  text-align: right;
+}
+.workspace .chart-shell,
+.workspace .chart-main,
+.workspace .chart-main svg {
+  height: auto;
+}
+.workspace .chart-shell {
+  grid-template-rows: 240px auto auto;
+}
+.workspace .chart-main,
+.workspace .chart-main svg {
+  height: 240px;
+}
+.workspace .token-stack {
+  height: 10px;
+  max-width: 720px;
+}
+.workspace .token-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.workspace .token-legend span {
+  display: flex;
+  gap: 6px;
+}
+.workspace .token-legend i {
+  border-radius: 2px;
+}
+.usage-table th:nth-child(n + 3),
+.usage-table td:nth-child(n + 3) {
+  text-align: right;
+}
+.usage-table .model-cell {
+  width: 60%;
+}
+.model-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.model-bar {
+  display: block;
+  height: 3px;
+  max-width: 100%;
+  margin-top: 6px;
+  border-radius: 2px;
+}
+@media (max-width: 1000px) {
+  .workspace .usage-overview {
+    grid-template-columns: 1fr;
+    gap: 24px;
   }
 }
