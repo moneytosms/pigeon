@@ -19,6 +19,7 @@
   align-items: center;
   gap: 12px;
   padding: 20px 24px 12px;
+  justify-content: space-between;
 }
 
 .page-title {
@@ -30,37 +31,13 @@
 
 .page-title h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 20px;
+  font-weight: 500;
 }
 
 .page-views {
-  display: flex;
-  gap: 8px;
-  padding: 0 24px;
+  padding: 0 24px 8px;
   border-bottom: 1px solid var(--border);
-}
-
-.page-views [role="tab"] {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  padding: 8px 2px;
-}
-
-.page-views [aria-selected="true"] {
-  border-bottom-color: var(--action);
-  color: var(--text);
-}
-
-.page-views [role="tab"]:hover {
-  color: var(--text);
-}
-
-.page-views [role="tab"]:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 .page-body {

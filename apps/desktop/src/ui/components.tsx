@@ -1,0 +1,424 @@
+// Shared owner controls: Segmented, ViewTabs, Select, Menu, Button, IconButton,
+// TextInput/TextArea, Checkbox, Toggle, EmptyState, Spinner, Skeleton, Loading, Keycap.
+// Tables use the .ui-table classes from ui.css.
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type KeyboardEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import { Check, ChevronDown } from "lucide-react";
+import "./ui.css";
+
+type Choice = { value: string; label: string; icon?: ReactNode };
+function move(
+  e: KeyboardEvent,
+  index: number,
+  length: number,
+  change: (n: number) => void,
+) {
+  let n = index;
+  if (e.key === "ArrowRight" || e.key === "ArrowDown") n = (index + 1) % length;
+  else if (e.key === "ArrowLeft" || e.key === "ArrowUp")
+    n = (index + length - 1) % length;
+  else if (e.key === "Home") n = 0;
+  else if (e.key === "End") n = length - 1;
+  else return;
+  e.preventDefault();
+  change(n);
+}
+export function Segmented({
+  label,
+  options,
+  value,
+  onChange,
+  size = "md",
+}: {
+  label: string;
+  options: Choice[];
+  value: string;
+  onChange: (v: string) => void;
+  size?: "sm" | "md";
+}) {
+  const refs = useRef<HTMLButtonElement[]>([]);
+  return (
+    <div
+      className={`ui-segmented ui-${size}`}
+      role="radiogroup"
+      aria-label={label}
+    >
+      {options.map((o, i) => (
+        <button
+          key={o.value}
+          ref={(n) => {
+            if (n) refs.current[i] = n;
+          }}
+          role="radio"
+          aria-checked={value === o.value}
+          tabIndex={value === o.value ? 0 : -1}
+          onClick={() => onChange(o.value)}
+          onKeyDown={(e) =>
+            move(e, i, options.length, (n) => {
+              onChange(options[n].value);
+              refs.current[n]?.focus();
+            })
+          }
+        >
+          {o.icon}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+export function ViewTabs({
+  label,
+  views,
+  value,
+  onChange,
+}: {
+  label: string;
+  views: (Choice | string)[];
+  value?: string;
+  onChange?: (v: string) => void;
+}) {
+  const opts = views.map((v) =>
+      typeof v === "string" ? { value: v, label: v } : v,
+    ),
+    refs = useRef<HTMLButtonElement[]>([]);
+  return (
+    <div className="ui-tabs" role="tablist" aria-label={label}>
+      {opts.map((o, i) => (
+        <button
+          key={o.value}
+          ref={(n) => {
+            if (n) refs.current[i] = n;
+          }}
+          role="tab"
+          aria-selected={value === o.value}
+          tabIndex={value === o.value ? 0 : -1}
+          onClick={() => onChange?.(o.value)}
+          onKeyDown={(e) =>
+            move(e, i, opts.length, (n) => {
+              onChange?.(opts[n].value);
+              refs.current[n]?.focus();
+            })
+          }
+        >
+          {o.icon}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+type SelectOption = {
+  value: string;
+  label: string;
+  icon?: ReactNode;
+  hint?: string;
+  disabled?: boolean;
+};
+export function Select({
+  label,
+  value,
+  options,
+  onChange,
+  placeholder,
+  size = "md",
+  width = "auto",
+}: {
+  label: string;
+  value: string;
+  options: SelectOption[];
+  onChange: (v: string) => void;
+  placeholder?: string;
+  size?: "sm" | "md";
+  width?: "auto" | "full";
+}) {
+  const [open, setOpen] = useState(false),
+    [active, setActive] = useState(0),
+    [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const trigger = useRef<HTMLButtonElement>(null),
+    list = useRef<HTMLDivElement>(null);
+  const selected = options.find((o) => o.value === value);
+  function show() {
+    if (!trigger.current) return;
+    const r = trigger.current.getBoundingClientRect();
+    setPos({ top: r.bottom + 4, left: r.left, width: r.width });
+    setActive(
+      Math.max(
+        0,
+        options.findIndex((o) => o.value === value),
+      ),
+    );
+    setOpen(true);
+  }
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => {
+      if (
+        !trigger.current?.contains(e.target as Node) &&
+        !list.current?.contains(e.target as Node)
+      )
+        setOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
+  function key(e: KeyboardEvent<HTMLButtonElement>) {
+    if (["Enter", " ", "ArrowDown"].includes(e.key)) {
+      e.preventDefault();
+      show();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      show();
+      setActive(options.length - 1);
+    }
+  }
+  return (
+    <>
+      <button
+        ref={trigger}
+        className={`ui-select ui-${size} ${width === "full" ? "ui-full" : ""}`}
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => (open ? setOpen(false) : show())}
+        onKeyDown={key}
+      >
+        {selected?.icon}
+        {selected?.label ?? placeholder ?? "Select"}
+        <ChevronDown size={14} />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={list}
+            className="ui-popover ui-options"
+            role="listbox"
+            aria-label={label}
+            style={{
+              position: "fixed",
+              top: pos.top,
+              left: pos.left,
+              minWidth: pos.width,
+            }}
+            onKeyDown={(e) => {
+              move(e as any, active, options.length, setActive);
+              if (e.key === "Escape") {
+                setOpen(false);
+                trigger.current?.focus();
+              }
+              if (e.key === "Tab") setOpen(false);
+              if (e.key === "Enter") {
+                onChange(options[active].value);
+                setOpen(false);
+                trigger.current?.focus();
+              }
+            }}
+          >
+            {options.map((o, i) => (
+              <button
+                role="option"
+                aria-selected={o.value === value}
+                disabled={o.disabled}
+                key={o.value}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => {
+                  onChange(o.value);
+                  setOpen(false);
+                  trigger.current?.focus();
+                }}
+              >
+                {o.icon}
+                {o.label}
+                {o.hint && <small>{o.hint}</small>}
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+export function Button({
+  variant = "secondary",
+  size = "md",
+  icon,
+  children,
+  ...props
+}: {
+  variant?: "primary" | "secondary" | "ghost" | "danger";
+  size?: "sm" | "md";
+  icon?: ReactNode;
+  children?: ReactNode;
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      {...props}
+      className={`ui-btn ui-btn-${variant} ui-${size} ${props.className ?? ""}`}
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}
+export function IconButton(
+  props: {
+    "aria-label": string;
+    title?: string;
+    icon: ReactNode;
+  } & React.ButtonHTMLAttributes<HTMLButtonElement>,
+) {
+  return (
+    <button
+      {...props}
+      className={`ui-btn ui-btn-ghost ui-icon-btn ${props.className ?? ""}`}
+    >
+      {props.icon}
+    </button>
+  );
+}
+export function Checkbox({
+  label,
+  ...props
+}: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <label className="ui-checkbox">
+      <input type="checkbox" {...props} />
+      <span aria-hidden="true">
+        <Check size={12} />
+      </span>
+      {label}
+    </label>
+  );
+}
+export function Toggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label={label}
+      aria-checked={checked}
+      className="ui-toggle"
+      onClick={() => onChange(!checked)}
+    >
+      <span />
+    </button>
+  );
+}
+export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={`ui-input ${props.className ?? ""}`} />;
+}
+export function TextArea(
+  props: React.TextareaHTMLAttributes<HTMLTextAreaElement>,
+) {
+  return (
+    <textarea {...props} className={`ui-input ${props.className ?? ""}`} />
+  );
+}
+export function EmptyState({
+  icon,
+  title,
+  children,
+  action,
+}: {
+  icon?: ReactNode;
+  title: string;
+  children: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="ui-empty">
+      {icon}
+      <strong>{title}</strong>
+      <span>{children}</span>
+      {action}
+    </div>
+  );
+}
+export function Spinner() {
+  return <span className="ui-spinner" aria-hidden="true" />;
+}
+export function Skeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="ui-skeleton">
+      {Array.from({ length: rows }, (_, i) => (
+        <span key={i} />
+      ))}
+    </div>
+  );
+}
+export function Loading({
+  label,
+  children,
+}: {
+  label: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div role="status" aria-live="polite" className="ui-loading">
+      <Spinner />
+      {children ?? label}
+    </div>
+  );
+}
+export function Keycap({ children }: { children: ReactNode }) {
+  return <kbd className="ui-keycap">{children}</kbd>;
+}
+export function Menu({
+  trigger,
+  items,
+}: {
+  trigger: ReactNode;
+  items: {
+    label: string;
+    icon?: ReactNode;
+    onSelect: () => void;
+    danger?: boolean;
+    disabled?: boolean;
+  }[];
+}) {
+  const [open, set] = useState(false);
+  return (
+    <div className="ui-menu">
+      <button
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => set(!open)}
+      >
+        {trigger}
+      </button>
+      {open && (
+        <div role="menu" className="ui-popover">
+          {items.map((i, n) => (
+            <button
+              role="menuitem"
+              key={n}
+              disabled={i.disabled}
+              className={i.danger ? "danger" : ""}
+              onClick={() => {
+                set(false);
+                i.onSelect();
+              }}
+            >
+              {i.icon}
+              {i.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

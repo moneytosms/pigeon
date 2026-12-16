@@ -59,22 +59,22 @@ Use an original, compact pigeon silhouette or folded-wing/envelope mark. Prefer 
 
 Color tokens are design starting points, not accessibility-certified; verify text/background combinations to WCAG AA before release. Use cool graphite and a muted periwinkle/blue-violet accent, rather than Discord's exact brand palette.
 
-| Token | Dark | Light | Role |
-|---|---|---|---|
-| `--rail` | `#17191F` | `#DFE3EB` | room rail |
-| `--sidebar` | `#20232B` | `#EAEDF3` | channel/member surfaces |
-| `--chat` | `#282C35` | `#FFFFFF` | message canvas |
-| `--raised` | `#303541` | `#F1F3F8` | composer, popover, hover |
-| `--selected` | `#383E4E` | `#DEE5F5` | selected channel |
-| `--border` | `#3B414F` | `#CDD3DF` | separators |
-| `--text` | `#F0F2F6` | `#222633` | primary text |
-| `--muted` | `#B1B8C8` | `#515C70` | secondary text |
-| `--subtle` | `#969FB1` | `#626D80` | timestamp, metadata |
-| `--accent` | `#A3ADFF` | `#424FAE` | mentions, links, focus |
-| `--action` | `#5964C5` | `#424FAE` | filled primary buttons, white label |
-| `--success` | `#79C9A0` | `#237749` | connected, ready |
-| `--warning` | `#E6BC78` | `#8A560B` | stale, pending, approval |
-| `--danger` | `#F1A0A4` | `#A72A36` | error, destructive action |
+| Token        | Dark      | Light     | Role                                |
+| ------------ | --------- | --------- | ----------------------------------- |
+| `--rail`     | `#17191F` | `#DFE3EB` | room rail                           |
+| `--sidebar`  | `#20232B` | `#EAEDF3` | channel/member surfaces             |
+| `--chat`     | `#282C35` | `#FFFFFF` | message canvas                      |
+| `--raised`   | `#303541` | `#F1F3F8` | composer, popover, hover            |
+| `--selected` | `#383E4E` | `#DEE5F5` | selected channel                    |
+| `--border`   | `#3B414F` | `#CDD3DF` | separators                          |
+| `--text`     | `#F0F2F6` | `#222633` | primary text                        |
+| `--muted`    | `#B1B8C8` | `#515C70` | secondary text                      |
+| `--subtle`   | `#969FB1` | `#626D80` | timestamp, metadata                 |
+| `--accent`   | `#A3ADFF` | `#424FAE` | mentions, links, focus              |
+| `--action`   | `#5964C5` | `#424FAE` | filled primary buttons, white label |
+| `--success`  | `#79C9A0` | `#237749` | connected, ready                    |
+| `--warning`  | `#E6BC78` | `#8A560B` | stale, pending, approval            |
+| `--danger`   | `#F1A0A4` | `#A72A36` | error, destructive action           |
 
 Use status colors with text/icon equivalents. No meaning conveyed by color alone. Neutral pigeon replies; no special gradient or accent card. Mention emphasis uses a subtle tinted background and small left marker for unread mentions, not full message saturation. No glassmorphism on primary chat surfaces; use 1 px dividers and restrained shadows for floating menus only.
 
@@ -86,21 +86,25 @@ Geist or Inter (bundle under valid license; use system fallbacks), Geist Mono fo
 
 Use React + TypeScript + Tailwind with shadcn/ui and Radix primitives; implement custom chat components where generic cards or list components are inappropriate. Use Lucide icons, TanStack Virtual or equivalent for chat list, a safe Markdown parser/renderer and syntax highlighting on demand. Use native Tauri window integration where beneficial, keeping platform-specific behavior consistent. No external CDN fonts, remote avatars, tracking or unapproved network assets. Use CSS custom properties for tokens, shared semantic component variants and accessible ARIA patterns. Avoid a giant dependency tree for trivial widgets. Test components with fixture data only.
 
-| Component | Behavior |
-|---|---|
-| RoomIcon | Initials/image, selected strip, unread and mention indicators, contextual accessible label |
-| ChannelTree | Keyboard navigable categories/channels, reorder by owner, unread counters, context menu |
-| MessageRow | Avatar, display name, timestamp, origin, content, reply context, hover/focus actions |
-| MentionToken | Immutable member ID behind display label, safe suggestion list, handles rename |
-| Composer | Multiline input, draft per channel, autocomplete, reply banner, send button |
-| MemberRow | Human identity + device and pigeon state (separate), optional owner-enabled details |
-| PigeonState | Ready, checking, paused, unavailable, not configured; textual tooltip/accessible label |
-| RequestDetail | Local evidence source labels, timestamps, inference type, policy denials, cancel own request |
-| InviteDialog | Expiry, fingerprint, copy, pending approvals, revoke |
-| ProviderPicker | Detected executable/version, support/auth status, model and safe advanced config |
-| ScopeEditor | Owner-selected roots, channel bindings, disclosure and consultation settings |
-| Toast / banner | Brief network/config results, persistent actionable errors where needed |
-| EmptyState | Small original icon, one useful action; no AI marketing language |
+### Components
+
+Owner pages share the small `src/ui` set: Segmented, ViewTabs, Select, Menu, Button/IconButton, input styles, Checkbox, Toggle, EmptyState, Loading/Spinner/Skeleton, Keycap and `.ui-table` classes. Use quiet graphite surfaces, crisp hairlines, raised selected states and the existing periwinkle accent sparingly. Controls are 32 px with 8 px radii; menus and cards use 12 px radii. Motion is a short fade/rise with reduced-motion support, and every control has visible keyboard focus.
+
+| Component      | Behavior                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| RoomIcon       | Initials/image, selected strip, unread and mention indicators, contextual accessible label   |
+| ChannelTree    | Keyboard navigable categories/channels, reorder by owner, unread counters, context menu      |
+| MessageRow     | Avatar, display name, timestamp, origin, content, reply context, hover/focus actions         |
+| MentionToken   | Immutable member ID behind display label, safe suggestion list, handles rename               |
+| Composer       | Multiline input, draft per channel, autocomplete, reply banner, send button                  |
+| MemberRow      | Human identity + device and pigeon state (separate), optional owner-enabled details          |
+| PigeonState    | Ready, checking, paused, unavailable, not configured; textual tooltip/accessible label       |
+| RequestDetail  | Local evidence source labels, timestamps, inference type, policy denials, cancel own request |
+| InviteDialog   | Expiry, fingerprint, copy, pending approvals, revoke                                         |
+| ProviderPicker | Detected executable/version, support/auth status, model and safe advanced config             |
+| ScopeEditor    | Owner-selected roots, channel bindings, disclosure and consultation settings                 |
+| Toast / banner | Brief network/config results, persistent actionable errors where needed                      |
+| EmptyState     | Small original icon, one useful action; no AI marketing language                             |
 
 ## 5. Chat interaction model
 
@@ -131,14 +135,14 @@ No typing theatrics. While a request is running, the sender may see a lightweigh
 
 Enter sends, Shift+Enter inserts newline (configurable); Escape dismisses suggestions/reply; arrow keys navigate mention list, Enter selects highlighted suggestion without sending; support IME composition. Drafts persist locally per channel. Disable send only for empty draft or unauthorized/expired room; when offline, allow a clearly queued send where policy permits. Acknowledgment tooltip distinguishes queued, sent, delivered to peers, failed; not equivalent to read. Use a single Send affordance and context-specific reply cancel. No attachment affordance until implemented.
 
-| Shortcut | Action |
-|---|---|
-| Cmd/Ctrl+K | Quick switch room/channel |
-| Cmd/Ctrl+F | Search current channel/room |
-| Cmd/Ctrl+, | Settings |
-| Esc | Close overlay / dismiss suggestions |
-| Alt+Up/Down | Previous/next channel (configurable) |
-| Shift+Esc | Mark current room read, confirm for bulk behavior if necessary |
+| Shortcut    | Action                                                         |
+| ----------- | -------------------------------------------------------------- |
+| Cmd/Ctrl+K  | Quick switch room/channel                                      |
+| Cmd/Ctrl+F  | Search current channel/room                                    |
+| Cmd/Ctrl+,  | Settings                                                       |
+| Esc         | Close overlay / dismiss suggestions                            |
+| Alt+Up/Down | Previous/next channel (configurable)                           |
+| Shift+Esc   | Mark current room read, confirm for bulk behavior if necessary |
 
 Respect platform and accessibility shortcuts; do not install global shortcuts by default. Quick switcher searches names, topics and recent channels, not private worker logs.
 
@@ -178,18 +182,18 @@ When a remote request cannot be answered safely or asks for a worker action, sho
 
 ## 7. State, motion and feedback
 
-| State | UI behavior |
-|---|---|
-| Connected direct | Neutral connected icon in room header; details show direct |
-| Connected via relay | Same usable chat; details show encrypted relay, no alarming warning |
-| Connecting / reconnecting | Small header banner; drafts and queued messages preserved |
-| Offline peer | Gray member presence; queued/delivery state explained |
+| State                      | UI behavior                                                             |
+| -------------------------- | ----------------------------------------------------------------------- |
+| Connected direct           | Neutral connected icon in room header; details show direct              |
+| Connected via relay        | Same usable chat; details show encrypted relay, no alarming warning     |
+| Connecting / reconnecting  | Small header banner; drafts and queued messages preserved               |
+| Offline peer               | Gray member presence; queued/delivery state explained                   |
 | Membership stale / revoked | Stop sending; actionable notice to renew or rejoin, no automatic bypass |
-| Pigeon not configured | Own profile says `Set up pigeon`; no forced modal |
-| Pigeon ready / busy | Small status and text; no animated robot avatar |
-| Provider unavailable | Owner sees auth/retry guidance; peers see unavailable only |
-| Evidence stale | Reply labels last check; never imply current status |
-| Room expired | Stop all new sends and model work; retention/export state explained |
+| Pigeon not configured      | Own profile says `Set up pigeon`; no forced modal                       |
+| Pigeon ready / busy        | Small status and text; no animated robot avatar                         |
+| Provider unavailable       | Owner sees auth/retry guidance; peers see unavailable only              |
+| Evidence stale             | Reply labels last check; never imply current status                     |
+| Room expired               | Stop all new sends and model work; retention/export state explained     |
 
 Motion: 100–180 ms hover/selection and drawer transitions, gentle menus, no staggered message animation, no typing effect on delivered replies, no background looping illustrations. Respect prefers-reduced-motion; disable nonessential transitions. Optimistic local chat insertion with stable ID, delivery reconciled in place. Loading skeleton only for initial local data where warranted; do not clear cached chat while reconnecting.
 
