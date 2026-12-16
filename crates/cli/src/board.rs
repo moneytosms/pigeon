@@ -1,5 +1,5 @@
 //! `pigeon board`: the owner's roadmap board in the terminal.
-use super::commands::{clean, ensure};
+use super::commands::{Fail, clean, ensure, resolve_room};
 use pigeon_daemon::ipc;
 use serde_json::{Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -24,7 +24,9 @@ pigeon board agent on PROVIDER [--every MINUTES] [--yes]
                                          or 480 minutes. Shows the run count first
 pigeon board agent off                   Stop the schedule
 pigeon board agent describe TEXT         What you want the board to show
-pigeon board agent run [--force]         Redesign now; --force even if nothing changed
+pigeon board agent run [PROVIDER] [--force]
+                                         Redesign now; --force even if nothing changed.
+                                         PROVIDER is saved first; the schedule stays
 pigeon board agent unattended on|off [--yes]
                                          Let timed runs go without you. Also needs
                                          pigeon autonomy provider PROVIDER on
@@ -148,6 +150,7 @@ pub enum Agent {
     Off,
     Describe(String),
     Run {
+        provider: Option<String>,
         force: bool,
     },
     Unattended {
@@ -191,7 +194,14 @@ fn parse_agent(args: &[String]) -> Result<Board, &'static str> {
         },
         ["off"] => Agent::Off,
         ["describe", text] => Agent::Describe(text.to_string()),
-        ["run"] => Agent::Run { force },
+        ["run"] => Agent::Run {
+            provider: None,
+            force,
+        },
+        ["run", provider] => Agent::Run {
+            provider: Some(provider.to_string()),
+            force,
+        },
         ["unattended", "on"] => Agent::Unattended { on: true, yes },
         ["unattended", "off"] => Agent::Unattended { on: false, yes },
         _ => return Err("invalid board agent command; see pigeon board --help"),
@@ -627,7 +637,12 @@ fn run_agent(agent: Agent) -> Result<Value, String> {
         Agent::Show => ipc::request(&json!({"op":"agent_board"})),
         Agent::Off => ipc::request(&json!({"op":"agent_board_set","enabled":false})),
         Agent::Describe(text) => ipc::request(&json!({"op":"agent_board_set","instruction":text})),
-        Agent::Run { force } => ipc::request(&json!({"op":"agent_board_run","force":force})),
+        Agent::Run { provider, force } => {
+            if let Some(provider) = provider {
+                ipc::request(&json!({"op":"agent_board_set","provider":provider}))?;
+            }
+            ipc::request(&json!({"op":"agent_board_run","force":force}))
+        }
         Agent::Unattended { on: false, .. } => {
             ipc::request(&json!({"op":"agent_board_set","unattended":false}))
         }
@@ -934,7 +949,7 @@ fn render_team(view: &Value) -> String {
     out
 }
 
-pub fn run(action: Board) -> Result<Value, String> {
+pub fn run(action: Board) -> Result<Value, Fail> {
     if action == Board::Help {
         return Ok(json!({"help":HELP}));
     }
@@ -984,7 +999,7 @@ pub fn run(action: Board) -> Result<Value, String> {
             ipc::request(&json!({"op":"board_guess","goal":goal,"text":text}))?
         }
         Board::Agent(agent) => run_agent(agent)?,
-        Board::Team { room, action } => run_team(&room, action)?,
+        Board::Team { room, action } => run_team(&resolve_room(&room)?, action)?,
     };
     Ok(view)
 }
@@ -1049,8 +1064,32 @@ mod tests {
             }))
         );
         assert_eq!(
+            p(&["agent", "run"]),
+            Ok(Board::Agent(Agent::Run {
+                provider: None,
+                force: false
+            }))
+        );
+        assert_eq!(
+            p(&["agent", "run", "codex"]),
+            Ok(Board::Agent(Agent::Run {
+                provider: Some("codex".into()),
+                force: false
+            }))
+        );
+        assert_eq!(
+            p(&["agent", "run", "codex", "--force"]),
+            Ok(Board::Agent(Agent::Run {
+                provider: Some("codex".into()),
+                force: true
+            }))
+        );
+        assert_eq!(
             p(&["agent", "run", "--force"]),
-            Ok(Board::Agent(Agent::Run { force: true }))
+            Ok(Board::Agent(Agent::Run {
+                provider: None,
+                force: true
+            }))
         );
         assert!(p(&["agent", "on", "claude", "--every", "5"]).is_err());
         assert!(p(&["agent", "off", "--yes"]).is_err());
