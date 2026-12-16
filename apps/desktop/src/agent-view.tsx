@@ -29,7 +29,7 @@ export function readiness(p: Provider) {
   if (!p.installed) return "Not installed";
   if (p.signed_in === false) return "Sign in required";
   if (p.signed_in == null) return "Sign-in not verified";
-  return p.approval_only ? "Review required" : "Ready";
+  return p.approval_only ? "You review answers" : "Ready";
 }
 
 export function Agents({ api }: { api: API }) {
