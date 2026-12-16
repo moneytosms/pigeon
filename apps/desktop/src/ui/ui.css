@@ -74,6 +74,7 @@
   border-radius: 6px;
   padding: 4px 10px;
   min-height: 28px;
+  font-weight: 500;
 }
 .ui-segmented [aria-checked="true"] {
   background: var(--raised);
@@ -100,10 +101,87 @@
   min-height: 32px;
   padding: 0 10px;
   color: var(--text);
+  font-weight: 500;
+}
+.ui-select.ui-sm {
+  min-height: 28px;
+  font-size: 13px;
+}
+.ui-full {
+  justify-content: flex-start;
+}
+.ui-full > svg:last-child {
+  margin-left: auto;
 }
 .ui-full {
   width: 100%;
-  justify-content: space-between;
+}
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid rgba(240, 242, 246, 0.08);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ui-chip::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ui-chip:not([data-variant])::before,
+.ui-chip[data-variant="muted"]::before {
+  display: none;
+}
+.ui-chip[data-variant="ok"] {
+  color: var(--success, #79c9a0);
+}
+.ui-chip[data-variant="warn"] {
+  color: var(--warning);
+}
+.ui-chip[data-variant="danger"] {
+  color: var(--danger, #f1a0a4);
+}
+.ui-chip[data-variant="muted"] {
+  color: var(--subtle);
+}
+.workspace .ui-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 400;
+}
+.ui-checkbox:has(input:disabled) {
+  opacity: 0.4;
+  cursor: default;
+}
+.ui-checkbox span {
+  background: var(--rail);
+  border-color: color-mix(in srgb, var(--muted) 60%, transparent);
+  color: var(--rail);
+}
+.ui-checkbox input:checked + span {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--rail);
+}
+.ui-btn {
+  font-weight: 500;
+}
+.ui-segmented {
+  font-weight: 500;
+}
+.ui-tabs {
+  font-weight: 500;
 }
 .ui-popover {
   z-index: 10000;
