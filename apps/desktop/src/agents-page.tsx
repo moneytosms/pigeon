@@ -11,8 +11,28 @@ export function AgentsPage({ api, openSettings }: { api: API; openSettings: () =
   const [view, pick] = useState("Live");
   const providers = useProviders(api);
   return (
-    <Page title="Agents" icon={<Bird />} views={["Live", "Timeline", "Ask"]} view={view} pick={pick}>
-      {view === "Ask" ? <Agents api={api} /> : !providers.all ? <p className="agents-loading">Loading agents…</p> : !providers.all.some((p) => p.installed && p.signed_in !== false) ? <PageEmpty> Add a provider to start viewing your agents.<button onClick={openSettings}>Open Settings</button></PageEmpty> : <AgentWatch api={api} view={view === "Live" ? "Live" : "Timeline"} />}
+    <Page
+      title="Agents"
+      icon={<Bird />}
+      views={["Live", "List", "Timeline", "Ask"]}
+      view={view}
+      pick={pick}
+    >
+      {view === "Ask" ? (
+        <Agents api={api} />
+      ) : providers.problem ? (
+        <AgentWatch api={api} view={view === "List" ? "List" : view === "Timeline" ? "Timeline" : "Live"} />
+      ) : !providers.all ? (
+        <p className="agents-loading">Loading agents…</p>
+      ) : !providers.all.some((p) => p.installed && p.signed_in !== false) ? (
+        <PageEmpty
+          action={<button onClick={openSettings}>Open Settings</button>}
+        >
+          Add a provider to start viewing your agents.
+        </PageEmpty>
+      ) : (
+        <AgentWatch api={api} view={view === "List" ? "List" : view === "Timeline" ? "Timeline" : "Live"} />
+      )}
     </Page>
   );
 }
