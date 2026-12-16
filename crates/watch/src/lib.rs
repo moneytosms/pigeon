@@ -391,6 +391,9 @@ impl Watch {
             Some(agent) => (format!("{root}/{agent}"), Some(root.clone())),
             None => (root.clone(), parent_root.filter(|p| *p != root)),
         };
+        if r.event == Some(Event::SubStop) && self.agents.iter().all(|a| a.key != key) {
+            return;
+        }
         if let Some(p) = &parent {
             // A subagent may report before its parent has.
             let parent_report = Report {

@@ -4,6 +4,7 @@ import {
   ago,
   doing,
   errorText,
+  finishedCount,
   hiddenFinished,
   labelRequest,
   layout,
@@ -122,4 +123,17 @@ test("graph puts folders, agents and subagents in columns with active edges", ()
   assert.ok(g.width > x["a/1/x"]);
   assert.equal(layout(v, true).nodes.length, 5);
   assert.equal(layout(view([]), false).nodes.length, 0);
+});
+
+test("finished header, toggle and list use the same row count", () => {
+  const v = view([
+    agent("done", { state: "done" }),
+    agent("done/child", { state: "done", parent: "done" }),
+    agent("failed", { state: "failed" }),
+    agent("active", { state: "working" }),
+  ]);
+  const count = finishedCount(v);
+  const finishedRows = sections(v, true).find((section) => section.title === "Finished").agents;
+  assert.equal(count, 3);
+  assert.equal(count, finishedRows.length);
 });

@@ -139,10 +139,20 @@ export function sections(view: WatchView, finished: boolean): Section[] {
   return out;
 }
 
+export function finishedCount(view: WatchView) {
+  const roots = view.agents.filter(
+    (a) => !a.parent || !view.agents.some((p) => p.key === a.parent),
+  );
+  return roots
+    .filter((a) => (a.state === "done" || a.state === "failed") && !a.needs_you)
+    .reduce(
+      (count, a) => count + 1 + view.agents.filter((child) => child.parent === a.key).length,
+      0,
+    );
+}
+
 export function hiddenFinished(view: WatchView) {
-  return view.agents.filter(
-    (a) => !a.parent && (a.state === "done" || a.state === "failed") && !a.needs_you,
-  ).length;
+  return finishedCount(view);
 }
 
 export type LabelForm = {
