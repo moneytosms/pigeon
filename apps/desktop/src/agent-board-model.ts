@@ -67,6 +67,17 @@ export function quotaText(v: AgentBoardView, provider = v.provider): string {
   return `Asks ${who} up to ${v.runs_per_day} times a day (every ${v.every} minutes while Pigeon runs), skipped when the board hasn't changed. Each run uses your ${who} quota.`;
 }
 
+/** Reasons a failed run can store. Anything else is shown as a generic failure. */
+const FAILED_CODES = [
+  "busy",
+  "cancelled",
+  "invalid_answer",
+  "invalid_spec",
+  "agent_board_unavailable",
+  "provider_unavailable",
+  "provider_failed",
+];
+
 export function runText(run: AgentRun): string {
   const who = run.trigger === "owner" ? "You ran it" : "Timed run";
   const times = run.repeat > 0 ? ` (${run.repeat + 1} times)` : "";
@@ -76,7 +87,8 @@ export function runText(run: AgentRun): string {
   if (run.outcome === "paused") return `${who}: paused with teammate asks${times}`;
   if (run.outcome.startsWith("failed")) {
     const code = run.outcome.slice("failed:".length);
-    return `${who}: failed${code === "invalid_spec" ? " (the agent's design was not usable)" : ""}${times}`;
+    const reason = agentError(FAILED_CODES.includes(code) ? code : "provider_failed");
+    return `${who}: failed${times}. ${reason}`;
   }
   return `${who}: ${run.outcome}${times}`;
 }
@@ -106,8 +118,12 @@ export function agentError(code: string): string {
     no_provider: "Pick a provider first.",
     confirm_quota: "Check the run count, then turn it on again.",
     busy: "A redesign is already running.",
+    cancelled: "The redesign was cancelled before your agent answered.",
+    invalid_answer: "Your agent's answer was empty or too long, so the last design stays.",
     invalid_spec: "Your agent's design wasn't usable, so the last one stays.",
+    agent_board_unavailable: "Pigeon couldn't prepare the folder your agent runs in.",
     provider_unavailable: "That provider isn't available here.",
+    provider_failed: "Your agent didn't finish the design. Check it is installed and signed in.",
   };
   return known[code] ?? code;
 }
