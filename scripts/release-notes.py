@@ -5,15 +5,23 @@ import json
 from pathlib import Path
 import re
 import sys
-import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 TAG = re.compile(r"v([0-9]+\.[0-9]+\.[0-9]+)")
 
 
+def cargo_version(text):
+    """Read `version` from the [package] table; tomllib is 3.11+ and this runs on 3.9."""
+    section = re.search(r"^\[package\][ \t]*\n(.*?)(?=^\[|\Z)", text, re.M | re.S)
+    match = section and re.search(r'^version[ \t]*=[ \t]*"([^"]+)"', section.group(1), re.M)
+    if not match:
+        raise KeyError("version")
+    return match.group(1)
+
+
 def versions(root):
     """Every place a shipped version is declared. They must all agree."""
-    cargo = lambda path: tomllib.loads((root / path).read_text())["package"]["version"]
+    cargo = lambda path: cargo_version((root / path).read_text())
     return {
         "crates/cli/Cargo.toml": cargo("crates/cli/Cargo.toml"),
         "apps/desktop/src-tauri/Cargo.toml": cargo("apps/desktop/src-tauri/Cargo.toml"),
