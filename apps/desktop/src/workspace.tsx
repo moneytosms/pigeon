@@ -45,7 +45,7 @@ import {
 } from "./notify.ts";
 import { SearchPanel } from "./search-panel.tsx";
 import { isFindShortcut } from "./search.ts";
-import { errorCode } from "./capabilities.ts";
+import { errorCode, plainError } from "./capabilities.ts";
 import { useCapabilities } from "./use-capabilities.ts";
 import { currentChannel, type ChannelList as Channels } from "./channels.ts";
 import { ChannelHeader, ChannelList } from "./channel-list.tsx";
@@ -180,7 +180,7 @@ export function Workspace({ api }: { api: API }) {
   const [busy, pending] = useState(false);
   const [error, warn] = useState("");
   const [page, setPage] = useState<PageName>("room");
-  const [settingsSection, setSettingsSection] = useState("Profile");
+  const [settingsSection, setSettingsSection] = useState<"Profile" | "Providers">("Profile");
   const watching = useWatchCount(api);
   const [revision, tick] = useState(0);
   const refresh = () => tick((x) => x + 1);
@@ -831,7 +831,7 @@ export function Workspace({ api }: { api: API }) {
             <button onClick={refresh}>Retry now</button>
           </div>
         )}
-        {error && !panel && <p role="alert">{error}</p>}
+        {error && !panel && <p role="alert">{plainError(error)}</p>}
         {page === "agents" ? (
           <AgentsPage api={api} openSettings={() => { setSettingsSection("Providers"); pageTo("settings"); }} />
         ) : page === "board" ? <Board api={api} />
@@ -1132,7 +1132,7 @@ export function Workspace({ api }: { api: API }) {
               </div>
             </>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{plainError(error)}</p>}
         </Sheet>
       )}
     </div>
