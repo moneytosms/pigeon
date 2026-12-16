@@ -85,6 +85,15 @@
   background: var(--raised);
   white-space: nowrap;
 }
+.workspace .watch-chip::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
 .workspace .watch-card.needs .watch-chip {
   background: var(--warning);
   color: #1b1d24;
@@ -95,6 +104,20 @@
 .workspace .watch-doing,
 .workspace .watch-task {
   margin: 4px 0 0 46px;
+}
+.workspace .watch-doing {
+  color: var(--subtle);
+  font:
+    400 12px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.workspace .watch-card.state-working:not(.needs) .watch-chip::before {
+  animation: watch-pulse 1.6s ease-in-out infinite;
+}
+.workspace .watch-card {
+  border-radius: 12px;
 }
 .workspace .watch-avatar {
   display: inline-flex;

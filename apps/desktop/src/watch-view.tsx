@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { GitBranch, Pencil, Trash2, X } from "lucide-react";
 import type { API } from "./view-api.ts";
 import { Sprite } from "./watch-sprite.tsx";
-import { ProviderIcon } from "./provider-icon.tsx";
+import { ProviderIcon, providerName } from "./provider-icon.tsx";
+import { Button, Checkbox, EmptyState } from "./ui/components.tsx";
 import {
   COLORS,
   ROW,
@@ -229,7 +230,7 @@ function AgentCard({
         <button className="watch-name" onClick={toggle} aria-expanded={open}>
           <strong dir="auto">{agent.name}</strong>
           <small>
-            <ProviderIcon id={agent.provider} /> {agent.provider}
+            <ProviderIcon id={agent.provider} /> {providerName(agent.provider)}
             {agent.place && ` · ${agent.place}`}
           </small>
         </button>
@@ -258,7 +259,9 @@ function AgentCard({
               {agent.tools} tool call{agent.tools === 1 ? "" : "s"}
             </span>
             {agent.failures > 0 && <span>{agent.failures} failed</span>}
-            <span title={agent.folder}>{agent.folder}</span>
+            <span title={agent.folder}>
+              {agent.folder.split("/").filter(Boolean).slice(-2).join("/")}
+            </span>
           </div>
           {editing ? (
             <Editor
@@ -425,18 +428,19 @@ export function AgentWatch({
       {!view ? (
         <p>Reading your agents…</p>
       ) : !view.agents.length ? (
-        <div className="watch-empty">
-          <p>No agents running right now.</p>
-          <p>
-            In a terminal, run <code>pigeon watch setup claude</code> (or{" "}
-            <code>codex</code>, <code>generic</code>) and paste what it prints
-            into that agent’s settings.
-          </p>
-          <p>
-            Hooks report the step and tool name only, never prompts, commands or
-            code.
-          </p>
-        </div>
+        <EmptyState
+          title={
+            tab === "Live"
+              ? "No agents running"
+              : tab === "List"
+                ? "No agents to list"
+                : "No recent activity"
+          }
+        >
+          {tab === "Live"
+            ? "In a terminal, run pigeon watch setup claude (or codex, generic) and paste what it prints into that agent’s settings. Hooks report step and tool names only, never prompts, commands or code."
+            : "Agents and their activity will appear here when available."}
+        </EmptyState>
       ) : (
         <>
           <p className="watch-counts" role="status">
@@ -448,18 +452,15 @@ export function AgentWatch({
             <div className="row spread">
               <span>Live agents</span>
               <div className="row">
-                <label className="row">
-                  <input
-                    type="checkbox"
-                    checked={finished}
-                    onChange={(e) => showFinished(e.target.checked)}
-                  />
-                  Show finished{hidden > 0 && !finished ? ` (${hidden})` : ""}
-                </label>
+                <Checkbox
+                  label={`Show finished${hidden > 0 && !finished ? ` (${hidden})` : ""}`}
+                  checked={finished}
+                  onChange={(e) => showFinished(e.target.checked)}
+                />
                 {hidden > 0 && (
-                  <button onClick={() => void clear()}>
+                  <Button variant="ghost" onClick={() => void clear()}>
                     <Trash2 /> Clear finished
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -476,7 +477,11 @@ export function AgentWatch({
                 {open && names.get(open) && (
                   <aside className="watch-detail">
                     <header className="watch-detail-header">
-                      <strong>{names.get(open)!.name}</strong>
+                      <strong>
+                        <ProviderIcon id={names.get(open)!.provider} />{" "}
+                        {providerName(names.get(open)!.provider)} ·{" "}
+                        {names.get(open)!.name}
+                      </strong>
                       <button
                         className="watch-detail-close"
                         aria-label="Close details"
