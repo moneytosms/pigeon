@@ -166,11 +166,6 @@ impl Protocol<'_> {
                         let rows = sessions_from(&r["data"], self.project)?;
                         return Ok(Step::Done(serde_json::to_string(&rows).map_err(|_| ERR)?));
                     }
-                    if self.prompt.is_none() {
-                        return Ok(Step::Send(vec![
-                            json!({"id":3,"method":"thread/list","params":{"cwd":self.project,"limit":50,"useStateDbOnly":true,"currentAccountOnly":true,"sortKey":"updated_at"}}),
-                        ]));
-                    }
                     let c = &r["config"];
                     checked(
                         c["web_search"] == "disabled"
@@ -223,12 +218,10 @@ impl Protocol<'_> {
                 }
                 3 => {
                     checked(empty(&r["data"]) && r["nextCursor"].is_null())?;
-                    {
-                        json!({"id":4,"method":"thread/start","params":{
-                            "cwd":self.cwd,"ephemeral":true,"environments":[],"dynamicTools":[],
-                            "approvalPolicy":"never","sandbox":"read-only","modelProvider":"openai",
-                            "baseInstructions":guard::RULES}})
-                    }
+                    json!({"id":4,"method":"thread/start","params":{
+                        "cwd":self.cwd,"ephemeral":true,"environments":[],"dynamicTools":[],
+                        "approvalPolicy":"never","sandbox":"read-only","modelProvider":"openai",
+                        "baseInstructions":guard::RULES}})
                 }
                 4 => {
                     let Some(prompt) = self.prompt else {
