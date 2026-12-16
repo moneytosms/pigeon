@@ -20,14 +20,12 @@ const items = {
   agents: "Running agents",
   requests: "Requests",
   presence: "Availability",
-  tokens: "Today’s token total",
   emoji: "Emoji accents",
 };
 const defaults = {
   agents: true,
   requests: true,
   presence: true,
-  tokens: true,
   emoji: true,
   claude: true,
   codex: true,
@@ -162,7 +160,7 @@ export function WorkspacePreferences({
       <section>
         <h2>Providers in the status bar</h2>
         <small>
-          Show limits when available and today’s tokens otherwise. Hiding a
+          A dash means the provider has no current usage percentage. Hiding a
           provider here keeps it in Usage.
         </small>
         {PROVIDERS.map((id) => (

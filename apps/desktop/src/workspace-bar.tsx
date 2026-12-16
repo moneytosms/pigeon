@@ -10,8 +10,6 @@ import {
 } from "lucide-react";
 import {
   PROVIDERS,
-  compact,
-  tokenCount,
   offsetNow,
   windowName,
   type UsageView,
@@ -100,8 +98,7 @@ export function WorkspaceBar({
       )
       .sort((a, b) => a.window_minutes - b.window_minutes);
     const short = limits.find((l) => l.window_minutes <= 1440);
-    const tokens = today?.[id]?.total;
-    if (!short && !tokens && !limits.length) return [];
+    if (!today?.[id]?.total && !limits.length) return [];
     const detail = [
       providerName(id),
       ...limits.map(
@@ -114,11 +111,11 @@ export function WorkspaceBar({
             ? " · resets " + new Date(l.resets_at * 1000).toLocaleString()
             : ""),
       ),
-      tokens ? compact(tokens) + " tokens today" : "",
+      short ? "" : "Short-window usage unavailable",
     ]
       .filter(Boolean)
       .join("\n");
-    return [{ id, detail, percent: short?.used_percent, tokens }];
+    return [{ id, detail, percent: short?.used_percent }];
   });
   const app = terminals.find((t) => t.value === prefs.terminal);
   const mode =
@@ -194,7 +191,7 @@ export function WorkspaceBar({
         </button>
       )}
       <button className="bar-usage" onClick={openUsage} aria-label="Open Usage">
-        {!usage || (!rows.length && !prefs.tokens) ? (
+        {!usage || !rows.length ? (
           <>
             <Gauge />
             Usage
@@ -204,7 +201,7 @@ export function WorkspaceBar({
             {rows.some((r) => r.percent !== undefined) && (
               <span className="bar-word">Used</span>
             )}
-            {rows.map(({ id, detail, percent, tokens }) => (
+            {rows.map(({ id, detail, percent }) => (
               <span
                 className="bar-provider"
                 data-quota={percent !== undefined}
@@ -212,24 +209,9 @@ export function WorkspaceBar({
                 aria-label={detail}
               >
                 <ProviderIcon id={id} size={17} />
-                {percent !== undefined ? (
-                  <b>{Math.round(percent)}%</b>
-                ) : tokens ? (
-                  <b>{compact(tokens)} tok</b>
-                ) : (
-                  ""
-                )}
+                <b>{percent === undefined ? "–" : Math.round(percent) + "%"}</b>
               </span>
             ))}
-            {prefs.tokens && (
-              <span
-                className="bar-total"
-                title="All providers, including cached tokens"
-              >
-                <b>{compact(tokenCount(usage.today?.tokens))}</b> tok
-                <span className="bar-word"> today</span>
-              </span>
-            )}
           </>
         )}
       </button>

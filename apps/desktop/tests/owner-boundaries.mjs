@@ -144,10 +144,10 @@ try {
   const bar=page.locator(".workspace-bar");
   await bar.getByText("37%").waitFor();
   const quota=bar.locator('.bar-provider[data-quota="true"]');
-  await bar.getByText("250 tok",{exact:true}).waitFor();
+  assert.equal(await bar.locator('.bar-provider[data-quota="false"]').innerText(), "–");
   await quota.hover();
   assert.match(await quota.evaluate(el=>getComputedStyle(el,"::after").content), /Weekly · 84% used · resets/);
-  assert.match(await bar.locator(".bar-total").innerText(),/1.3K tok/);
+  assert.doesNotMatch(await bar.innerText(), /tok|250|1\.3K/i);
   await bar.getByLabel("3 running agents").waitFor();
   await bar.getByLabel("Refresh usage").click();
   await page.waitForFunction(()=>window.refreshes===1);
