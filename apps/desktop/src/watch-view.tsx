@@ -9,7 +9,7 @@ import {
   ago,
   doing,
   errorText,
-  hiddenFinished,
+  finishedCount,
   labelRequest,
   layout,
   sections,
@@ -382,7 +382,7 @@ export function AgentWatch({ api }: { api: API }) {
     }
   };
   const names = new Map(view?.agents.map((a) => [a.key, a]) ?? []);
-  const hidden = view ? hiddenFinished(view) : 0;
+  const hidden = view ? finishedCount(view) : 0;
   return (
     <section className="watch" aria-labelledby="watch-title">
       <div className="row spread">
@@ -412,7 +412,7 @@ export function AgentWatch({ api }: { api: API }) {
         <>
           <p className="watch-counts" role="status">
             <b>{view.needs_you}</b> need you · <b>{view.counts.working ?? 0}</b> working ·{" "}
-            <b>{view.counts.idle ?? 0}</b> your turn · <b>{(view.counts.done ?? 0) + (view.counts.failed ?? 0)}</b>{" "}
+            <b>{view.counts.idle ?? 0}</b> your turn · <b>{finishedCount(view)}</b>{" "}
             finished
           </p>
           <div className="row spread">
