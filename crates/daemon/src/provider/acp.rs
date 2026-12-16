@@ -477,6 +477,7 @@ impl Provider for Agent {
         question: &str,
         session_id: Option<&str>,
         cancel: &AtomicBool,
+        board: bool,
     ) -> Result<String, String> {
         if cancel.load(Ordering::Acquire) {
             return Err("cancelled".into());
@@ -490,6 +491,7 @@ impl Provider for Agent {
             Some(id) => {
                 guard::session_prompt(self.list(project, dir.path(), cancel)?, id, question)?
             }
+            None if board => guard::board_prompt(project, question)?,
             None => guard::prompt(project, question)?,
         };
         let mut dialogue = Dialogue::new(self);
@@ -730,7 +732,11 @@ mod tests {
         let gemini = agent("gemini");
         let info = gemini.detect();
         assert!(info.installed && info.version.is_none() && info.approval_only);
-        assert!(gemini.ask(&project, "which name?", None, &cancel).is_err());
+        assert!(
+            gemini
+                .ask(&project, "which name?", None, &cancel, false)
+                .is_err()
+        );
         assert!(!home.join("gemini-ran").exists());
 
         let goose = agent("goose");
@@ -741,23 +747,25 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(
             goose
-                .ask(&project, "which state?", Some(&rows[0].id), &cancel)
+                .ask(&project, "which state?", Some(&rows[0].id), &cancel, false)
                 .unwrap(),
             "recent"
         );
         assert_eq!(
-            goose.ask(&project, "which name?", None, &cancel).unwrap(),
+            goose
+                .ask(&project, "which name?", None, &cancel, false)
+                .unwrap(),
             "kingfisher"
         );
         // The fixture reports a tool call for this question; the turn is dropped.
         assert!(
             goose
-                .ask(&project, "use a tool for the name", None, &cancel)
+                .ask(&project, "use a tool for the name", None, &cancel, false)
                 .is_err()
         );
         assert!(
             goose
-                .ask(&project, "q", None, &AtomicBool::new(true))
+                .ask(&project, "q", None, &AtomicBool::new(true), false)
                 .is_err()
         );
         assert_eq!(

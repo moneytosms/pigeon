@@ -212,7 +212,7 @@ fn run_once(home: &Path, trigger: &str, force: bool) -> Out<Value> {
     let question = agent::prompt(&saved.instruction, &agent::summary(&board.goals, &lanes));
     let answer = workdir(home).and_then(|dir| {
         crate::provider::request(&json!({
-            "op": "ask",
+            "op": "board",
             "provider": provider,
             "project": dir,
             "question": question,
@@ -236,11 +236,7 @@ fn run_once(home: &Path, trigger: &str, force: bool) -> Out<Value> {
             })
         }
         Err(error) => {
-            let code: String = error
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .take(40)
-                .collect();
+            let code = failure_code(&error);
             edit(home, |s| {
                 s.failures = s.failures.saturating_add(1);
                 if s.enabled && s.failures >= MAX_FAILURES {
@@ -254,12 +250,22 @@ fn run_once(home: &Path, trigger: &str, force: bool) -> Out<Value> {
                 );
                 Ok(())
             })?;
-            Err(if code.is_empty() {
-                "agent_board_failed".into()
-            } else {
-                code
-            })
+            Err(code.into())
         }
+    }
+}
+
+/// The reason kept for a failed run. Only these codes are stored; a provider's
+/// own error text never is.
+fn failure_code(error: &str) -> &'static str {
+    match error {
+        "busy" => "busy",
+        "cancelled" => "cancelled",
+        "invalid_answer" => "invalid_answer",
+        "invalid_spec" => "invalid_spec",
+        "agent_board_unavailable" => "agent_board_unavailable",
+        "provider_unavailable" => "provider_unavailable",
+        _ => "provider_failed",
     }
 }
 
@@ -546,6 +552,49 @@ mod tests {
         assert_eq!(v["unattended_on"], false);
         let v = set(h.path(), &json!({"unattended":false})).unwrap();
         assert_eq!(v["unattended_on"], false);
+    }
+
+    #[test]
+    fn board_run_with_fake_provider_in_empty_folder_succeeds() {
+        // The fake provider is listed only when PIGEON_TEST_PROVIDER=1; set it
+        // in a child process so parallel tests never see it.
+        if std::env::var_os("PIGEON_FIXTURE_SUBPROCESS").is_none() {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "agent_board::tests::board_run_with_fake_provider_in_empty_folder_succeeds",
+                ])
+                .env("PIGEON_FIXTURE_SUBPROCESS", "1")
+                .env("PIGEON_TEST_PROVIDER", "1")
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{} {}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+            return;
+        }
+        let h = home();
+        set(h.path(), &json!({"provider":"fake"})).unwrap();
+        let r = run_once(h.path(), "owner", true).unwrap();
+        assert_eq!(r["outcome"], "updated");
+        let v = view(h.path()).unwrap();
+        assert_eq!(v["runs"][0]["outcome"], "updated");
+    }
+
+    #[test]
+    fn stored_failure_codes_are_fixed() {
+        assert_eq!(failure_code("invalid_spec"), "invalid_spec");
+        assert_eq!(failure_code("busy"), "busy");
+        // Provider text, including the old evidence error, is never kept.
+        assert_eq!(
+            failure_code("no project evidence available"),
+            "provider_failed"
+        );
+        assert_eq!(failure_code("provider timed out"), "provider_failed");
     }
 
     #[test]

@@ -353,6 +353,7 @@ impl Provider for Adapter {
         question: &str,
         session_id: Option<&str>,
         cancel: &AtomicBool,
+        board: bool,
     ) -> Result<String, String> {
         if cancel.load(Ordering::Acquire) {
             return Err("cancelled".into());
@@ -376,6 +377,8 @@ impl Provider for Adapter {
         }
         let prompt = if let Some(id) = session_id {
             guard::session_prompt(list(&binary, project, dir.path(), cancel)?, id, question)?
+        } else if board {
+            guard::board_prompt(project, question)?
         } else {
             guard::prompt(project, question)?
         };

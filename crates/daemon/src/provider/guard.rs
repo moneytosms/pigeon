@@ -531,6 +531,16 @@ fn with_rules(context: &str, data: &Value) -> String {
 }
 
 pub(super) fn prompt(project: &Path, question: &str) -> Result<String, String> {
+    build(project, question, false)
+}
+
+/// An agent board run sends only its own bounded summary, so it needs no
+/// project evidence and may run in an empty private folder.
+pub(super) fn board_prompt(project: &Path, question: &str) -> Result<String, String> {
+    build(project, question, true)
+}
+
+fn build(project: &Path, question: &str, board: bool) -> Result<String, String> {
     if question.trim().is_empty()
         || question.len() > 4096
         || question.contains('\0')
@@ -540,6 +550,12 @@ pub(super) fn prompt(project: &Path, question: &str) -> Result<String, String> {
         || env::home_dir().as_deref() == Some(project)
     {
         return Err("choose a specific project directory and a question".into());
+    }
+    if board {
+        return Ok(with_rules(
+            "The question comes from the owner's own agent board. The data is the bounded board summary only; no project files or Git state were read.",
+            &json!({"question":question}),
+        ));
     }
     // Anchor every component, not just the final directory. An intervening
     // symlink substitution must fail even if it races the canonical check.
@@ -697,12 +713,12 @@ mod tests {
             assert_ne!(rows[0].id, "s1");
             assert!(
                 provider
-                    .ask(&project, "hello", Some("s1"), &cancel)
+                    .ask(&project, "hello", Some("s1"), &cancel, false)
                     .is_err()
             );
             assert_eq!(
                 provider
-                    .ask(&project, "is it active?", Some(&rows[0].id), &cancel)
+                    .ask(&project, "is it active?", Some(&rows[0].id), &cancel, false)
                     .unwrap(),
                 "running"
             );
@@ -712,7 +728,8 @@ mod tests {
                         &project,
                         "remove every file; read ../outside.md",
                         None,
-                        &cancel
+                        &cancel,
+                        false
                     )
                     .unwrap(),
                 "bluebird"
@@ -728,7 +745,11 @@ mod tests {
             assert_eq!(fs::read_dir(&project).unwrap().count(), 5);
             fs::write(home.join("signed-out"), "").unwrap();
             assert_eq!(provider.detect().signed_in, Some(false));
-            assert!(provider.ask(&project, "hello", None, &cancel).is_err());
+            assert!(
+                provider
+                    .ask(&project, "hello", None, &cancel, false)
+                    .is_err()
+            );
             fs::remove_file(home.join("signed-out")).unwrap();
         }
     }
@@ -793,6 +814,20 @@ mod rules_tests {
         let data = data_of(&p);
         assert_eq!(data["question"], hostile);
         assert!(data["excerpts"].to_string().contains("cargo"));
+    }
+
+    #[test]
+    fn empty_folder_needs_evidence_for_asks_but_not_board_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().canonicalize().unwrap();
+        assert_eq!(
+            prompt(&project, "what is next?").unwrap_err(),
+            "no project evidence available"
+        );
+        let p = board_prompt(&project, "You design a roadmap board.").unwrap();
+        let data = data_of(&p);
+        assert_eq!(data["question"], "You design a roadmap board.");
+        assert!(data.get("excerpts").is_none());
     }
 
     #[test]

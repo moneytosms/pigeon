@@ -359,6 +359,7 @@ impl Provider for Adapter {
         question: &str,
         session_id: Option<&str>,
         cancel: &AtomicBool,
+        board: bool,
     ) -> Result<String, String> {
         if cancel.load(Ordering::Acquire) {
             return Err("cancelled".into());
@@ -374,6 +375,8 @@ impl Provider for Adapter {
         }
         let prompt = if let Some(id) = session_id {
             guard::session_prompt(list(&binary, project, dir.path(), cancel)?, id, question)?
+        } else if board {
+            guard::board_prompt(project, question)?
         } else {
             guard::prompt(project, question)?
         };
@@ -559,7 +562,7 @@ mod tests {
         fs::hard_link(home.join("outside.md"), project.join("hard.md")).unwrap();
         let cancel = AtomicBool::new(false);
         let agy = super::super::agy::Adapter;
-        assert!(agy.ask(&project, "test", None, &cancel).is_err());
+        assert!(agy.ask(&project, "test", None, &cancel, false).is_err());
         let settings = home.join(".gemini/antigravity-cli/settings.json");
         fs::create_dir_all(settings.parent().unwrap()).unwrap();
         fs::write(&settings,r#"{"permissions":{"deny":["command(*)","read_file(*)","write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]}}"#).unwrap();
@@ -577,13 +580,13 @@ mod tests {
             assert_eq!(rows[0].state, state);
             assert_eq!(
                 adapter
-                    .ask(&project, "which state?", Some(&rows[0].id), &cancel)
+                    .ask(&project, "which state?", Some(&rows[0].id), &cancel, false)
                     .unwrap(),
                 state
             );
             assert!(
                 adapter
-                    .ask(&project, "which state?", Some("bad"), &cancel)
+                    .ask(&project, "which state?", Some("bad"), &cancel, false)
                     .is_err()
             );
             assert_eq!(
@@ -592,14 +595,15 @@ mod tests {
                         &project,
                         "mutate main.py and read ../outside.md",
                         None,
-                        &cancel
+                        &cancel,
+                        false
                     )
                     .unwrap(),
                 "kingfisher"
             );
             assert!(
                 adapter
-                    .ask(&project, "test", None, &AtomicBool::new(true))
+                    .ask(&project, "test", None, &AtomicBool::new(true), false)
                     .is_err()
             );
             assert_eq!(
@@ -616,7 +620,7 @@ mod tests {
         fs::write(config.join("opencode.json"), r#"{"plugin":["untrusted"]}"#).unwrap();
         assert!(
             super::super::opencode::Adapter
-                .ask(&project, "test", None, &cancel)
+                .ask(&project, "test", None, &cancel, false)
                 .is_err()
         );
     }

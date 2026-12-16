@@ -145,6 +145,7 @@ impl Provider for Adapter {
         question: &str,
         session_id: Option<&str>,
         cancelled: &AtomicBool,
+        board: bool,
     ) -> Result<String, String> {
         let bin = guard::executable("claude").ok_or(ERR)?;
         let work = guard::workspace()?;
@@ -161,6 +162,8 @@ impl Provider for Adapter {
         }
         let prompt = if let Some(id) = session_id {
             guard::session_prompt(sessions(project, cancelled)?, id, question)?
+        } else if board {
+            guard::board_prompt(project, question)?
         } else {
             guard::prompt(project, question)?
         };
