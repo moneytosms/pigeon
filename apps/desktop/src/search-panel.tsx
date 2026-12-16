@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 import { Hash } from "lucide-react";
-import { excerpt, highlight, queryTerms, MAX_QUERY, type Hit } from "./search.ts";
+import {
+  excerpt,
+  highlight,
+  queryTerms,
+  MAX_QUERY,
+  type Hit,
+} from "./search.ts";
 import type { API } from "./view-api.ts";
+import { Checkbox } from "./ui/components.tsx";
 
 /** Search your notes and room history on this device. Opening a result
  * switches to its room. */
@@ -42,7 +49,8 @@ export function SearchPanel({
           setError("");
         }
       } catch {
-        if (live) setError("Search isn’t available right now. Try again in a moment.");
+        if (live)
+          setError("Search isn’t available right now. Try again in a moment.");
       }
     }, 250);
     return () => {
@@ -65,14 +73,13 @@ export function SearchPanel({
         />
       </label>
       {room && (
-        <label className="row scope">
-          <input
-            type="checkbox"
+        <div className="row scope">
+          <Checkbox
+            label={`Only in #${roomName ?? room}`}
             checked={here}
             onChange={(e) => setHere(e.target.checked)}
           />
-          Only in <span dir="auto">#{roomName ?? room}</span>
-        </label>
+        </div>
       )}
       <p className="hint">
         Matches every word, newest first. Search stays on this device.

@@ -9,7 +9,7 @@ import {
   Plus,
 } from "lucide-react";
 import { Carrier } from "./carrier.tsx";
-import { Select } from "./ui/components.tsx";
+import { Select, Checkbox } from "./ui/components.tsx";
 import { usePigeonMentions } from "./pigeon-mentions.tsx";
 import { useEmoji } from "./emoji.tsx";
 import { bodyOk } from "./message.ts";
@@ -879,14 +879,11 @@ export function Live({
                       </small>
                     )}
                     {!joining && (
-                      <label className="pigeon-switch">
-                        <input
-                          type="checkbox"
-                          checked={humans}
-                          onChange={(e) => setHumans(e.target.checked)}
-                        />
-                        Human-only room
-                      </label>
+                      <Checkbox
+                        label="Human-only room"
+                        checked={humans}
+                        onChange={(e) => setHumans(e.target.checked)}
+                      />
                     )}
                     <p>
                       {humanSetup
@@ -894,14 +891,11 @@ export function Live({
                         : "Chat without AI or select a teammate to ask their pigeon. Only the owner can approve a reply."}
                     </p>
                     {!humanSetup && companion && (
-                      <label className="pigeon-switch">
-                        <input
-                          type="checkbox"
-                          checked={paused}
-                          onChange={(e) => pause(e.target.checked)}
-                        />{" "}
-                        Human chat only on this device
-                      </label>
+                      <Checkbox
+                        label="Human chat only on this device"
+                        checked={paused}
+                        onChange={(e) => pause(e.target.checked)}
+                      />
                     )}
                     <div className="relay-route">
                       <ShieldCheck aria-hidden />

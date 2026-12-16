@@ -561,9 +561,6 @@ body {
   align-items: center;
   gap: 8px;
 }
-.workspace input[type="checkbox"] {
-  width: auto;
-}
 .workspace .browse {
   display: flex;
   gap: 10px;
@@ -846,9 +843,6 @@ body {
 }
 .workspace :is(input, select, textarea):focus-visible {
   border-color: var(--accent);
-}
-.workspace input[type="checkbox"] {
-  accent-color: var(--action);
 }
 .workspace label.tick {
   display: flex;
