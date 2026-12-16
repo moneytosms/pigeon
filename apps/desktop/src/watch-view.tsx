@@ -382,7 +382,7 @@ function GraphView({
                     <ProviderIcon id={n.agent!.provider} />
                     <strong>{n.label}</strong>
                     <Chip
-                      tone={
+                      variant={
                         n.agent!.needs_you
                           ? "warn"
                           : n.agent!.state === "working"
@@ -454,10 +454,10 @@ export function AgentWatch({
       ) : (
         <>
           <div className="watch-counts" role="status">
-            <Chip tone="warn">
+            <Chip variant="warn">
               <b>{view.needs_you}</b> needs you
             </Chip>
-            <Chip tone="ok">
+            <Chip variant="ok">
               <b>{view.counts.working ?? 0}</b> working
             </Chip>
             <Chip>

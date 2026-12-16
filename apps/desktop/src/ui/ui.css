@@ -391,28 +391,3 @@
     transition: none;
   }
 }
-.ui-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-radius: 999px;
-  padding: 2px 8px;
-  color: var(--subtle);
-  background: var(--raised);
-  font-size: 12px;
-  line-height: 18px;
-  white-space: nowrap;
-}
-.ui-chip::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.ui-chip-ok {
-  color: var(--success, #72b99a);
-}
-.ui-chip-warn {
-  color: var(--warning);
-}

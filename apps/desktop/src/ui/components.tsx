@@ -428,15 +428,6 @@ export function EmptyState({
   );
 }
 
-export function Chip({
-  children,
-  tone = "muted",
-}: {
-  children: ReactNode;
-  tone?: "ok" | "warn" | "muted";
-}) {
-  return <span className={`ui-chip ui-chip-${tone}`}>{children}</span>;
-}
 export function Spinner() {
   return <span className="ui-spinner" aria-hidden="true" />;
 }
