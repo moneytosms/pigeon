@@ -397,8 +397,10 @@ fn report(home: &Path, req: &Value) -> Out<Value> {
     };
     let mut out = serde_json::to_value(built).map_err(|_| "usage_unavailable")?;
     if let Some(name) = range {
-        out["range"] = json!({"name":name,"start":0,"end":at,"buckets":[],"providers":[],"totals":{},"models":[]});
-        let _ = provider;
+        out["range"] = serde_json::to_value(pigeon_usage::build_range(
+            &records, at, offset, name, provider,
+        ))
+        .map_err(|_| "usage_unavailable")?;
     }
     out["enabled"] = json!(true);
     out["settings"] = public(&s);

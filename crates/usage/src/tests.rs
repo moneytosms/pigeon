@@ -143,6 +143,43 @@ fn report_days_blocks_dedupe_alerts() {
 }
 
 #[test]
+fn range_aggregation_has_buckets_sessions_shares_and_filter() {
+    let base = claude::parse_line(CLAUDE.as_bytes()).unwrap();
+    let now = base.at + 3600;
+    let mut duplicate = base.clone();
+    duplicate.at += 60;
+    let mut codex = base.clone();
+    codex.provider = Provider::Codex;
+    codex.model = "gpt-5-codex".into();
+    codex.session = "cx".into();
+    codex.at += 120;
+    let rows = vec![base.clone(), duplicate, codex.clone()];
+    let day = build_range(&rows, now, 0, "7d", None);
+    assert_eq!(day.buckets.len(), 7);
+    assert_eq!(day.buckets[0].providers.len(), 0);
+    assert_eq!(day.totals.sessions, 2);
+    assert_eq!(day.providers.iter().map(|p| p.share).sum::<f64>(), 1.0);
+    assert_eq!(
+        day.buckets.last().unwrap().providers[&Provider::Claude].sessions,
+        1
+    );
+    let hours = build_range(&rows, now, 0, "24h", Some(Provider::Claude));
+    assert_eq!(hours.buckets.len(), 24);
+    assert_eq!(hours.providers.len(), 1);
+    assert!(hours.totals.cache_savings.is_some());
+    assert_eq!(
+        hours
+            .buckets
+            .iter()
+            .filter(|b| b.providers.contains_key(&Provider::Claude))
+            .count(),
+        1
+    );
+    let codex_only = build_range(&[codex], now, 0, "7d", None);
+    assert_eq!(codex_only.totals.cache_savings, None);
+}
+
+#[test]
 fn otel_keeps_only_safe_attributes_and_deltas() {
     let body = |v: u64| {
         format!(

@@ -132,18 +132,17 @@ export function heights(values: number[]): number[] {
   return values.map((v) => (top > 0 ? Math.round((v / top) * 100) : 0));
 }
 
-export type RangeReport = { name: "24h" | "7d" | "30d" | "90d"; start: number; end: number; buckets: Bucket[]; providers: ProviderRow[]; totals: RangeTotals; models: RangeModelRow[] };
+export type RangeReport = { name: "24h" | "7d" | "30d" | "90d"; start: number; end: number; buckets: RangeBucket[]; providers: ProviderRow[]; totals: RangeTotals; models: RangeModelRow[] };
 export type RangeCell = { tokens: Tokens; total: number; cost: number; unpriced: number; sessions: number };
 export type RangeBucket = { start: number; providers: { claude?: RangeCell; codex?: RangeCell } };
 export type ProviderRow = { provider: ProviderName; sessions: number; tokens: Tokens; total: number; cost: number; unpriced: number; share: number };
 export type RangeModelRow = { provider: ProviderName; model: string; priced: boolean; tokens: Tokens; total: number; cost: number | null; sessions: number; share: number };
 export type RangeTotals = { tokens: Tokens; total: number; sessions: number; cost: number; unpriced: number; cache_savings: number | null };
 export type ProviderName = "claude" | "codex";
-export type Bucket = RangeBucket;
 
 export function formatTokens(n: number): string {
   for (const [size, suffix] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]] as const) {
-    if (Math.abs(n) >= size) return `${Number((n / size).toPrecision(3))}${suffix}`;
+    if (Math.abs(n) >= size) return `${(n / size).toPrecision(3)}${suffix}`;
   }
   return String(n);
 }
