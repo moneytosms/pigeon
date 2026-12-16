@@ -466,21 +466,143 @@ export function Menu({
     disabled?: boolean;
   }[];
 }) {
-  const [open, set] = useState(false);
+  const [open, set] = useState(false),
+    [active, setActive] = useState(0),
+    [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const triggerRef = useRef<HTMLButtonElement>(null),
+    menuRef = useRef<HTMLDivElement>(null),
+    id = useId();
+  function show() {
+    const r = triggerRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const p = placePopover(
+      {
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        width: r.width,
+      },
+      { width: innerWidth, height: innerHeight },
+      { width: 200, height: items.length * 36 + 8 },
+    );
+    setPos({ top: p.top, left: p.left, width: p.width });
+    setActive(
+      Math.max(
+        0,
+        items.findIndex((x) => !x.disabled),
+      ),
+    );
+    set(true);
+  }
+  useEffect(() => {
+    if (!open) return;
+    menuRef.current?.focus();
+    const reposition = () => {
+      const r = triggerRef.current?.getBoundingClientRect();
+      if (r) {
+        const p = placePopover(
+          {
+            left: r.left,
+            right: r.right,
+            top: r.top,
+            bottom: r.bottom,
+            width: r.width,
+          },
+          { width: innerWidth, height: innerHeight },
+          { width: 200, height: items.length * 36 + 8 },
+        );
+        setPos({ top: p.top, left: p.left, width: p.width });
+      }
+    };
+    const outside = (e: PointerEvent) => {
+      if (
+        !menuRef.current?.contains(e.target as Node) &&
+        !triggerRef.current?.contains(e.target as Node)
+      )
+        set(false);
+    };
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
+      document.removeEventListener("pointerdown", outside);
+    };
+  }, [open, items.length]);
+  function key(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      set(false);
+      triggerRef.current?.focus();
+      return;
+    }
+    if (e.key === "Tab") {
+      set(false);
+      return;
+    }
+    if (e.key.length === 1 && /\S/.test(e.key)) {
+      e.preventDefault();
+      setActive(typeaheadIndex(items, e.key, active));
+      return;
+    }
+    if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+      e.preventDefault();
+      let n = active;
+      for (let c = 0; c < items.length; c++) {
+        n =
+          e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? items.length - 1
+              : (n + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
+                items.length;
+        if (!items[n]?.disabled) break;
+      }
+      setActive(n);
+      return;
+    }
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      const item = items[active];
+      if (item && !item.disabled) {
+        set(false);
+        item.onSelect();
+      }
+    }
+  }
   return (
     <div className="ui-menu">
       <button
+        ref={triggerRef}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => set(!open)}
+        onClick={() => (open ? set(false) : show())}
       >
         {trigger}
       </button>
       {open && (
-        <div role="menu" className="ui-popover">
+        <div
+          ref={menuRef}
+          tabIndex={-1}
+          onKeyDown={key}
+          role="menu"
+          className="ui-popover"
+          style={{
+            position: "fixed",
+            top: pos.top,
+            left: pos.left,
+            minWidth: pos.width,
+          }}
+        >
           {items.map((i, n) => (
             <button
               role="menuitem"
+              id={`${id}-${n}`}
+              aria-activedescendant={active === n ? `${id}-${n}` : undefined}
+              data-active={active === n}
+              onMouseEnter={() => setActive(n)}
               key={n}
               disabled={i.disabled}
               className={i.danger ? "danger" : ""}

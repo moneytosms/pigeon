@@ -1,5 +1,6 @@
 import "./workspace.css";
 import "./rooms.css";
+import { Select } from "./ui/components.tsx";
 import {
   useCallback,
   useEffect,
@@ -1125,18 +1126,18 @@ export function Workspace({ api }: { api: API }) {
               {panel === "New room" && caps.lifetime && (
                 <label>
                   Room ends
-                  <select
+                  <Select
+                    label="Room ends"
                     value={ends}
-                    onChange={(e) => setEnds(endPreset(e.target.value))}
-                  >
-                    {END_PRESETS.map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {p.value === "none"
+                    options={END_PRESETS.map((p) => ({
+                      value: p.value,
+                      label:
+                        p.value === "none"
                           ? "No end (you end it)"
-                          : "After " + p.label}
-                      </option>
-                    ))}
-                  </select>
+                          : "After " + p.label,
+                    }))}
+                    onChange={(v) => setEnds(endPreset(v))}
+                  />
                 </label>
               )}
               <p>
