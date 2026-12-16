@@ -71,7 +71,7 @@ Removing someone stops future access; it cannot erase copies they already receiv
    quoted mention text alone does not route an ask.
 3. The recipient opens **Requests**, selects **Prepare draft**, then edits and
    approves the result or declines. Only the approved answer appears in the room.
-4. **Your agents** is for private project and session questions. Pigeon does not
+4. **Agents > Ask** is for private project and session questions. Pigeon does not
    take over a running coding session or publish its transcript.
 
 Claude Code, Codex, OpenCode and Antigravity work, plus more agents over
@@ -82,7 +82,7 @@ level your pigeon drafts on its own and you send; it sends on its own only at
 
 ## Private to you
 
-- **Agent watch:** `pigeon watch` (or **Your agents**) shows which coding agents on
+- **Agent watch:** `pigeon watch` (or the **Agents** page) shows which coding agents on
   this computer need you. Hooks send events and ids, never prompts. [Setup](docs/watch.md).
 - **Board and usage:** `pigeon board` tracks milestones, lists and lanes with an
   estimated finish range; `pigeon usage on` reads local Claude Code and Codex logs.

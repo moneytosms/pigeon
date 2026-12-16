@@ -29,8 +29,8 @@ const topics: { title: string; text: string }[] = [
     text: "When a teammate asks your pigeon, it shows in Requests. Prepare a private draft, edit it, then approve to send it or decline. Nothing leaves until you approve.",
   },
   {
-    title: "Your agents",
-    text: "Ask your own providers private questions. Sign in through each provider’s own app. Never paste an API key into Pigeon.",
+    title: "Agents",
+    text: "See what your agents on this computer are doing, and ask your own providers private questions. Sign in from Settings > Providers with each provider’s own login command. Never paste an API key into Pigeon.",
   },
 ];
 

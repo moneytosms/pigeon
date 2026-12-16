@@ -172,7 +172,7 @@ pigeon board metrics                                 # per-lane metrics with an 
 pigeon board metrics Today percent,finish,blocked    # pick what a lane shows
 pigeon board guess Today "before the March demo"     # your own guess, shown apart from the estimate
 pigeon board agent describe "what to do next and what is stuck"
-pigeon board agent run                               # your agent designs the board once
+pigeon board agent run codex                         # your agent designs the board once
 pigeon board agent on claude --every 60              # shows the run count; add --yes to turn on
 pigeon board agent unattended on --yes               # timed runs go without you (needs pigeon autonomy provider claude on)
 pigeon board agent off
