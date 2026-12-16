@@ -30,6 +30,10 @@ const originalHome = process.env.HOME;
 let ownerHome;
 const b = (p, name) => p.getByRole("button", { name, exact: true });
 const field = (p, name) => p.getByLabel(name, { exact: true });
+const choose = async (page, label, option) => {
+  await field(page, label).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+};
 const draft = p => field(p, "Message #general");
 
 async function visit(name) {
@@ -68,7 +72,7 @@ async function admit(host, guest) {
 }
 
 async function ask(p, targetName, text) {
-  await field(p, "Ask a pigeon").selectOption({ label: `@${targetName}` });
+  await choose(p, "Ask a pigeon", `@${targetName}`);
   await draft(p).fill(text);
   await b(p, "Send").click();
 }
@@ -172,11 +176,11 @@ try {
   await admit(host, maya);
   await arjun.getByText("Your pigeon in this room", { exact: true }).click();
   await field(arjun, "Codex model").fill("arjun-room-fixture");
-  await field(arjun, "Reasoning effort").selectOption("medium");
-  await field(arjun, "Reasoning summary").selectOption("none");
-  await field(arjun, "Reply detail").selectOption("high");
+  await choose(arjun, "Reasoning effort", "medium");
+  await choose(arjun, "Reasoning summary", "none");
+  await choose(arjun, "Reply detail", "high");
   await b(arjun, "Apply room settings").click();
-  await arjun.getByText("Saved for this room. Applies to the next Codex draft.").waitFor();
+  await arjun.getByText("Saved for this room.", { exact: true }).waitFor();
   await arjun.getByText("Your pigeon in this room", { exact: true }).click();
 
   // A literal @mention in ordinary text cannot cause agent activity.
@@ -191,9 +195,9 @@ try {
   assert.equal(calls.length, 0);
   await draft(host).pressSequentially("@Arj");
   const found = host.getByRole("listbox", { name: "Teammates" });
-  await found.getByRole("option", { name: /@Arjun/ }).waitFor();
+  await found.getByRole("option", { name: /@Arjun/ }).first().waitFor();
   await draft(host).press("Enter");
-  assert.equal(await field(host, "Ask a pigeon").locator("option:checked").textContent(), "@Arjun");
+  assert.equal((await field(host, "Ask a pigeon").textContent()).trim(), "@Arjun");
   await draft(host).pressSequentially(question);
   await draft(host).press("Enter");
   await b(arjun, "Prepare draft").waitFor();
