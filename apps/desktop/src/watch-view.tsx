@@ -55,25 +55,27 @@ function useWatch(api: API) {
   return { view, set, problem, warn, load };
 }
 
-/** Count of agents that need the owner, for a navigation badge. */
-export function useWatchCount(api: API) {
-  const [count, set] = useState(0);
+/** Share one poll between the attention badge and the running count. */
+export function useWatchCounts(api: API) {
+  const [count, set] = useState<{ needs: number; working: number }>();
   useEffect(() => {
     let alive = true;
     const tick = async () => {
       if (document.visibilityState !== "visible") return;
       try {
         const v = await api<WatchView>({ op: "watch" });
-        if (alive) set(v.needs_you);
+        if (alive) set({ needs: v.needs_you, working: v.counts?.working ?? 0 });
       } catch {
-        if (alive) set(0);
+        if (alive) set(undefined);
       }
     };
     void tick();
     const timer = setInterval(tick, 10_000);
+    document.addEventListener("visibilitychange", tick);
     return () => {
       alive = false;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
     };
   }, [api]);
   return count;

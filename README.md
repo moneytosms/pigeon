@@ -56,7 +56,8 @@ python3 install.py lean --from-dir . --launch
 
 - **Desktop:** Choose a display name, create a room and copy the invite. The other
   person pastes it under **Join a room**. Confirm their identity before approving.
-  Alt+B toggles the sidebar. Ctrl+backtick opens a local shell in the desktop app.
+  Alt+B toggles the sidebar. Ctrl+backtick opens your preferred terminal.
+  Choose an external app or the embedded shell in **Settings > Workspace**.
   The bottom bar links to Requests and Usage.
 - **Terminal:** Run `pigeon tui`. F9 makes an invite, F3 joins and F5 selects a
   teammate. The [terminal guide](docs/lean.md) covers commands and uninstall.

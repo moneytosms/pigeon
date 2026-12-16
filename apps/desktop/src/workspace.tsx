@@ -1,3 +1,4 @@
+import {usePreferences} from "./workspace-preferences.tsx";
 import "./workspace.css";
 import { WorkspaceBar } from "./workspace-bar.tsx";
 import { TerminalPanel } from "./terminal.tsx";
@@ -69,7 +70,7 @@ import { Usage } from "./usage-view.tsx";
 import { Page } from "./page.tsx";
 import { Button, EmptyState } from "./ui/components.tsx";
 import { Settings } from "./settings-view.tsx";
-import { useWatchCount } from "./watch-view.tsx";
+import { useWatchCounts } from "./watch-view.tsx";
 import {
   initials,
   type API,
@@ -197,7 +198,20 @@ export function Workspace({ api }: { api: API }) {
   const [error, warn] = useState("");
   const [sidebar, setSidebar] = useState(() => localStorage.getItem("sidebar-hidden") !== "1");
   const [terminal, setTerminal] = useState<"closed" | "visible" | "hidden">("closed");
-  function toggleTerminal() {
+  const preferences = usePreferences();
+  const [launchError, setLaunchError] = useState("");
+  async function toggleTerminal(app = preferences.prefs.terminal) {
+    if (import.meta.env.MODE === "browser" || !native) return;
+    setLaunchError("");
+    if (app !== "embedded") {
+      try {
+        const {invoke} = await import("@tauri-apps/api/core");
+        await invoke("terminal_external", {app});
+      } catch {
+        setLaunchError("Couldn’t open the terminal. Choose another app in Settings › Workspace.");
+      }
+      return;
+    }
     setTerminal(state => state === "visible" ? "hidden" : "visible");
   }
   const native = import.meta.env.MODE !== "browser" && "__TAURI_INTERNALS__" in window;
@@ -210,7 +224,8 @@ export function Workspace({ api }: { api: API }) {
   const [settingsSection, setSettingsSection] = useState<
     "Profile" | "Providers"
   >("Profile");
-  const watching = useWatchCount(api);
+  const counts = useWatchCounts(api);
+  const watching = counts?.needs ?? 0;
   const [revision, tick] = useState(0);
   const refresh = () => tick((x) => x + 1);
   const [notify, setNotify] = useState<NotifySettings>();
@@ -937,7 +952,7 @@ export function Workspace({ api }: { api: API }) {
             <Help />
           </Page>
         ) : page === "settings" ? (
-          <Settings
+          <Settings preferences={preferences} native={native}
             api={api}
             section={settingsSection}
             input={input}
@@ -1073,7 +1088,8 @@ export function Workspace({ api }: { api: API }) {
         {native && terminal !== "closed" && (
           <TerminalPanel hidden={terminal === "hidden"} onClose={() => setTerminal("closed")} />
         )}
-        <WorkspaceBar api={api} sidebar={sidebar} toggleSidebar={toggleSidebar}
+        {launchError && <div role="alert">{launchError} <button onClick={()=>setLaunchError("")}>Dismiss</button></div>}
+        <WorkspaceBar prefs={preferences.prefs} working={counts?.working} openAgents={() => pageTo("agents")} api={api} sidebar={sidebar} toggleSidebar={toggleSidebar}
           terminal={terminal === "visible"} toggleTerminal={native ? toggleTerminal : undefined}
           presence={presence} openProfile={() => { setSettingsSection("Profile"); pageTo("settings"); }}
           requests={asks.length} openRequests={() => pageTo("requests")}

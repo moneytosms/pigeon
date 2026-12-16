@@ -55,6 +55,8 @@ pub fn terminal_start(
             }
         });
     let mut command = CommandBuilder::new(shell);
+    #[cfg(not(windows))]
+    command.arg("-l");
     command.cwd(std::env::current_dir().map_err(|_| "working directory unavailable")?);
     command.env("TERM", "xterm-256color");
     let mut reader = pair
@@ -155,7 +157,7 @@ pub fn terminal_close(
     Ok(())
 }
 
-fn authorized(window: &WebviewWindow) -> Result<(), String> {
+pub(super) fn authorized(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "workspace" && window.url().is_ok_and(|url| super::preview_document(&url))
     {
         Ok(())

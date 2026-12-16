@@ -27,7 +27,10 @@ try {
       { name: "Mira", id: "recipient" },
       { name: "Mira", id: "guest", guest: true },
     ];
+    localStorage.setItem("workspace-preferences",JSON.stringify({terminal:"embedded"}));
     window.deliveries = [];
+    window.launched = [];
+    window.refreshes = 0;
     window.privateRequests = [];
     window.askReviews = [];
     window.projectLibrary = [];
@@ -36,7 +39,11 @@ try {
     window.finishPrivate = undefined;
     window.unexpected = [];
     window.__TAURI_INTERNALS__ = {
-      async invoke(cmd, { request: q }) {
+      transformCallback() { return 1; },
+      async invoke(cmd, { request: q, app } = {}) {
+        if(cmd==="terminal_external"){window.launched.push(app);return;}
+        if(cmd==="terminal_start")return "fixture";
+        if(["terminal_close","terminal_resize","terminal_write"].includes(cmd))return;
         if (cmd === "workspace") {
           // Like the shell's allowlist in front of a daemon without the newer
           // room features: their capability probes are refused up front.
@@ -47,10 +54,11 @@ try {
             case "usage": {
               const totals = {total: 1250, cost: 9, sessions: 2, unpriced: 0, cache_savings: 0,
                 tokens: {input: 1000, output: 250, cache_read: 0, cache_5m: 0, cache_1h: 0}};
-              return {enabled: true, limits: [{provider:"codex", window_minutes:300, used_percent:37, resets_at:sampleTime+1800}],
+              if(q.refresh)window.refreshes++;
+              return {enabled: true, today:totals, limits: [{provider:"codex",window_minutes:10080,used_percent:84,resets_at:sampleTime+36000},{provider:"codex", window_minutes:300, used_percent:37, resets_at:sampleTime+1800}],
                 alerts: [{kind:"cost_spike", today:9, baseline:2}],
                 range: {totals, providers:[{...totals,provider:"codex",share:1}],models:[],
-                  buckets:[sampleTime-86400,sampleTime].map(start=>({start,providers:{codex:totals}}))}};
+                  buckets:[sampleTime-86400,sampleTime].map(start=>({start,providers:{codex:totals,claude:{...totals,total:250}}}))}};
             }
             case "ask_settings": return {configured: true, project: "/fixture/alpha", projects: window.roomProjects, library: window.projectLibrary, provider: "codex", trusted: [], paused: false, profile: window.savedProfile};
             case "project_save": window.projectRequests.push(q); window.projectLibrary = [{name: q.name, folders: q.folders, rooms: 0}]; return {};
@@ -80,7 +88,7 @@ try {
               window.privateRequests.push(q);
               return {};
             case "watch": return {
-              agents: [], folders: [], timeline: [], counts: {}, needs_you: 0,
+              agents: [], folders: [], timeline: [], counts: {working:3}, needs_you: 0,
               sprites: [], colors: [], now: sampleTime,
             };
 
@@ -123,12 +131,26 @@ try {
   await page.locator(".workspace > .nav").waitFor();
   await page.keyboard.press("Control+Backquote");
   await page.getByRole("region", { name: "Local terminal" }).waitFor();
+  await page.locator(".terminal-host .xterm").waitFor();
+  const resize=page.getByRole("separator",{name:"Resize terminal panel"});
+  const before=Number(await resize.getAttribute("aria-valuenow"));
+  await resize.press("ArrowUp");
+  assert.equal(Number(await resize.getAttribute("aria-valuenow")),before+24);
   await page.keyboard.press("Control+Backquote");
   await page.locator(".terminal-panel").waitFor({state: "hidden"});
   await page.keyboard.press("Control+Backquote");
   await page.locator(".terminal-panel").getByRole("button", {name:"Close"}).click();
   await page.locator(".terminal-panel").waitFor({state: "detached"});
-  await page.getByText("37% used").waitFor();
+  const bar=page.locator(".workspace-bar");
+  await bar.getByText("37%").waitFor();
+  const quota=bar.locator('.bar-provider[data-quota="true"]');
+  await bar.getByText("250 tok",{exact:true}).waitFor();
+  await quota.hover();
+  assert.match(await quota.evaluate(el=>getComputedStyle(el,"::after").content), /Weekly · 84% used · resets/);
+  assert.match(await bar.locator(".bar-total").innerText(),/1.3K tok/);
+  await bar.getByLabel("3 running agents").waitFor();
+  await bar.getByLabel("Refresh usage").click();
+  await page.waitForFunction(()=>window.refreshes===1);
   await page.getByRole("button", { name: "Your pigeon", exact: true }).click();
   await page.getByRole("button", { name: "New project" }).click();
   await page.getByLabel("Project name").fill("Fixture project");
@@ -271,6 +293,29 @@ try {
   assert.match(await page.locator(".usage-limit-summary").innerText(), /37%/);
   assert.equal(await page.locator(".usage > :last-child.usage-note").count(), 1);
   if (process.env.PIGEON_UI_PROOF) await page.screenshot({path:join(process.env.PIGEON_UI_PROOF,"usage-clean.png")});
+  await page.locator(".nav .identity").click();
+  await page.getByText("Workspace",{exact:true}).click();
+  const choosePref=async (name,option)=>{
+    await page.getByLabel(name,{exact:true}).click();
+    await page.getByRole("option",{name:option,exact:true}).click();
+  };
+  await choosePref("Theme","Light");
+  await choosePref("Text size","Large");
+  await choosePref("Density","Compact");
+  await page.locator('html[data-appearance="light"][data-density="compact"][data-text-size="large"]').waitFor();
+  await page.getByLabel("Running agents",{exact:true}).click();
+  assert.equal(await bar.getByLabel("3 running agents").count(),0);
+  if(process.env.PIGEON_UI_PROOF)await page.screenshot({path:join(process.env.PIGEON_UI_PROOF,"workspace-light.png")});
+  const app=await page.evaluate(()=>navigator.platform.startsWith("Mac")?"Ghostty":"System terminal");
+  await choosePref("Terminal app",app);
+  await page.keyboard.press("Control+Backquote");
+  await page.waitForFunction(()=>window.launched.length===1);
+  assert.deepEqual(await page.evaluate(()=>window.launched),[app==="Ghostty"?"ghostty":"system"]);
+
+  await bar.locator('[aria-haspopup="menu"]').click();
+  await page.getByRole("menuitem",{name:"Embedded terminal"}).click({timeout:4000});
+  await page.locator(".terminal-host .xterm").waitFor();
+  await page.locator(".terminal-panel").getByRole("button",{name:"Close"}).click();
   assert.deepEqual(await page.evaluate(() => window.unexpected), []);
   assert.deepEqual(errors, []);
   console.log("Workspace message, attribution and room boundaries passed");

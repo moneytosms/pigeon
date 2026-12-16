@@ -47,3 +47,8 @@ optional = true
 
 [target.'cfg(any(unix, windows))'.dependencies.serde_json]
 version = "=1.0.157"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData"] }

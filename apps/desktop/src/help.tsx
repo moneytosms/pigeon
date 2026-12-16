@@ -46,7 +46,7 @@ const groups: { title: string; topics: Topic[] }[] = [
       },
       {
         title: "Workspace controls",
-        text: "Alt+B toggles the sidebar. The bottom bar opens Requests and Usage. In the desktop app, Ctrl + backtick opens the local terminal panel. Closing the terminal ends its session.",
+        text: "Alt+B toggles the sidebar. The bottom bar shows running agents, provider usage and today’s tokens. Hover over a provider for resets. Settings > Workspace controls appearance and visible items. Ctrl + backtick opens your preferred desktop terminal. Use the arrow beside the terminal button to choose another.",
       },
     ],
   },

@@ -1,6 +1,10 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(unix)]
+mod external;
+#[cfg(target_os = "macos")]
+mod icon;
 #[cfg(all(any(unix, windows), feature = "paired"))]
 mod paired;
 #[cfg(all(any(unix, windows), feature = "paired"))]
@@ -85,6 +89,7 @@ fn main() {
             .invoke_handler(tauri::generate_handler![
                 workspace::workspace,
                 terminal::terminal_start,
+                external::terminal_external,
                 terminal::terminal_write,
                 terminal::terminal_resize,
                 terminal::terminal_close
@@ -103,6 +108,8 @@ fn main() {
     };
     let app = app
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            icon::set_dock_icon();
             let label = if pair_mode { "paired" } else if use_workspace { "workspace" } else { "main" };
             #[cfg(unix)]
             if use_workspace {

@@ -1,3 +1,4 @@
+import {WorkspacePreferences, type usePreferences} from "./workspace-preferences.tsx";
 import { useEffect, useState } from "react";
 import {
   Bell,
@@ -24,11 +25,12 @@ import {
 } from "./ui/components.tsx";
 import "./settings.css";
 
-type Section = "Profile" | "Notifications" | "Providers";
+type Section = "Profile" | "Notifications" | "Providers" | "Workspace";
 
-const sections: Section[] = ["Profile", "Notifications", "Providers"];
+const sections: Section[] = ["Profile", "Notifications", "Providers", "Workspace"];
 
 export function Settings({
+  preferences, native,
   api,
   input,
   changeName,
@@ -42,6 +44,8 @@ export function Settings({
   allowSystem,
   section = "Profile",
 }: {
+  preferences: ReturnType<typeof usePreferences>;
+  native:boolean;
   api: API;
   input: string;
   changeName: (name: string) => void;
@@ -67,6 +71,7 @@ export function Settings({
       pick={(name) => pick(name as Section)}
     >
       <div className="settings-page">
+        {view==="Workspace" && <WorkspacePreferences {...preferences} native={native}/>}
         {view === "Profile" && (
           <section>
             <h2>Profile</h2>
