@@ -16,12 +16,12 @@ export type Totals = {
 };
 export type Bucket = { label: string; start: number } & Totals;
 export type ModelRow = {
-  provider: "claude" | "codex";
+  provider: ProviderName;
   model: string;
   priced: boolean;
 } & Totals;
 export type LimitView = {
-  provider: "claude" | "codex";
+  provider: ProviderName;
   window_minutes: number;
   used_percent: number;
   resets_at: number;
@@ -52,6 +52,8 @@ export type UsageSettings = {
   enabled: boolean;
   claude: boolean;
   codex: boolean;
+  antigravity: boolean;
+  opencode: boolean;
   limit_alert: number;
   otel: boolean;
   otel_port: number;
@@ -160,7 +162,7 @@ export type RangeCell = {
 };
 export type RangeBucket = {
   start: number;
-  providers: { claude?: RangeCell; codex?: RangeCell };
+  providers: Partial<Record<ProviderName, RangeCell>>;
 };
 export type ProviderRow = {
   provider: ProviderName;
@@ -189,7 +191,13 @@ export type RangeTotals = {
   unpriced: number;
   cache_savings: number | null;
 };
-export type ProviderName = "claude" | "codex";
+export type ProviderName = "claude" | "codex" | "antigravity" | "opencode";
+export const PROVIDERS: ProviderName[] = [
+  "claude",
+  "codex",
+  "antigravity",
+  "opencode",
+];
 
 export function formatTokens(n: number): string {
   for (const [size, suffix] of [
@@ -206,4 +214,21 @@ export function formatCost(n: number): string {
 }
 export function formatShare(n: number): string {
   return `${(n * 100).toFixed(1)}%`;
+}
+
+/** Secondary line under a provider in the Usage overview. */
+export function providerDetail(
+  p: { total: number; cost: number; unpriced: number; share: number },
+  costMode: boolean,
+  totalCost: number,
+): string {
+  const none = p.total > 0 && p.unpriced >= p.total;
+  if (!costMode)
+    return `${formatShare(p.share)} of tokens · ${none ? "Unpriced" : formatCost(p.cost)}`;
+  if (none) return `${formatShare(p.share)} of tokens · no published price`;
+  const share =
+    totalCost > 0
+      ? `${formatShare(p.cost / totalCost)} of cost`
+      : `${formatShare(p.share)} of tokens`;
+  return `${share} · ${formatTokens(p.total)}${p.unpriced > 0 ? " · partly unpriced" : ""}`;
 }

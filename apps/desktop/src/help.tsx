@@ -25,7 +25,7 @@ const groups: { title: string; topics: Topic[] }[] = [
       },
       {
         title: "Usage",
-        text: "Cost and tokens from Claude Code and Codex logs on this computer. Pick a provider and a range from 24 hours to 90 days, switch between Cost, Tokens and Limits, and break totals down by model or day.",
+        text: "Cost and tokens from Claude Code, Codex, Antigravity and OpenCode logs on this computer. Costs are estimates at API list prices; models with no published price show as Unpriced. Pick a provider and a range from 24 hours to 90 days, switch between Cost, Tokens and Limits, and break totals down by model or day.",
       },
     ],
   },

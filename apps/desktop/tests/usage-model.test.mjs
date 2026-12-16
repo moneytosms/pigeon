@@ -9,7 +9,12 @@ import {
   tokenCount,
   windowName,
 } from "../src/usage-model.ts";
-import { formatTokens, formatCost, formatShare } from "../src/usage-model.ts";
+import {
+  formatTokens,
+  formatCost,
+  formatShare,
+  providerDetail,
+} from "../src/usage-model.ts";
 
 test("formats usage report values", () => {
   assert.equal(formatTokens(1_400_000_000), "1.40B");
@@ -50,4 +55,17 @@ test("sums tokens and scales bars", () => {
 test("offset is seconds east of UTC", () => {
   const date = { getTimezoneOffset: () => -330 };
   assert.equal(offsetNow(date), 19800);
+});
+
+test("provider line says Unpriced once and never shows $0.00 for it", () => {
+  const none = { total: 1000, cost: 0, unpriced: 1000, share: 0.25 };
+  assert.equal(providerDetail(none, true, 5), "25.0% of tokens · no published price");
+  assert.equal(providerDetail(none, false, 5), "25.0% of tokens · Unpriced");
+  const part = { total: 2000, cost: 2.5, unpriced: 500, share: 0.75 };
+  assert.equal(providerDetail(part, true, 5), "50.0% of cost · 2.00K · partly unpriced");
+  const full = { total: 2000, cost: 2.5, unpriced: 0, share: 0.75 };
+  assert.equal(providerDetail(full, true, 5), "50.0% of cost · 2.00K");
+  const free = { total: 2000, cost: 0, unpriced: 0, share: 0.1 };
+  assert.equal(providerDetail(free, false, 5), "10.0% of tokens · $0.00");
+  assert.equal(providerDetail(free, true, 0), "10.0% of tokens · 2.00K");
 });

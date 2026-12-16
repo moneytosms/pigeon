@@ -18,6 +18,7 @@ import qwen from "./assets/providers/qwen.svg?no-inline";
 const marks: Record<string, string> = {
   acp,
   agy,
+  antigravity: agy,
   auggie,
   claude,
   cline,
@@ -36,6 +37,7 @@ const marks: Record<string, string> = {
 const names: Record<string, string> = {
   acp: "ACP agent",
   agy: "Antigravity",
+  antigravity: "Antigravity",
   claude: "Claude Code",
   codex: "Codex",
   opencode: "OpenCode",

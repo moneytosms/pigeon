@@ -21,14 +21,18 @@ import {
   formatTokens,
   offsetNow,
   paceText,
+  providerDetail,
   windowName,
   type UsageView,
   type RangeReport,
+  PROVIDERS,
   type ProviderName,
 } from "./usage-model.ts";
 const COLORS: Record<ProviderName, string> = {
   claude: "#D97757",
   codex: "#F0F2F6",
+  antigravity: "#5B9BF0",
+  opencode: "#7BC48A",
 };
 const get = (key: string, fallback: string) =>
   localStorage.getItem(`usage-${key}`) ?? fallback;
@@ -50,16 +54,11 @@ export function Usage({ api }: { api: API }) {
             onChange={setProvider}
             options={[
               { value: "all", label: "All providers" },
-              {
-                value: "claude",
-                label: "Claude Code",
-                icon: <ProviderIcon id="claude" />,
-              },
-              {
-                value: "codex",
-                label: "Codex",
-                icon: <ProviderIcon id="codex" />,
-              },
+              ...PROVIDERS.map((id) => ({
+                value: id,
+                label: providerName(id),
+                icon: <ProviderIcon id={id} />,
+              })),
             ]}
           />
           <Segmented
@@ -184,8 +183,19 @@ function UsageBody({
     amount = (tokens: number, cost: number) =>
       costMode ? formatCost(cost) : formatTokens(tokens);
   const shownProviders: ProviderName[] =
-    provider === "all" ? ["claude", "codex"] : [provider as ProviderName];
-  const series = shownProviders.map((name) => ({
+    provider === "all"
+      ? data.providers.map((p) => p.provider)
+      : [provider as ProviderName];
+  // In cost mode a provider with no priced calls has no cost line to draw.
+  const series = shownProviders
+    .filter(
+      (name) =>
+        !costMode ||
+        !data.providers.some(
+          (p) => p.provider === name && p.total > 0 && p.unpriced >= p.total,
+        ),
+    )
+    .map((name) => ({
     name,
     values: data.buckets.map((b) => {
       const cell = b.providers[name];
@@ -207,6 +217,7 @@ function UsageBody({
         ? { hour: "numeric" }
         : { month: "short", day: "numeric" },
     );
+  const totalCost = data.providers.reduce((sum, row) => sum + row.cost, 0);
   const tokenTypes = [
     ["Input", data.totals.tokens.input],
     ["Cache read", data.totals.tokens.cache_read],
@@ -216,9 +227,12 @@ function UsageBody({
   const tokenSum = tokenTypes.reduce((n, [, v]) => n + v, 0);
   return (
     <div className="usage">
-      <p className="usage-note">
-        Estimated at API prices. Pro and Max plans aren't billed per token.
-      </p>
+      {metric !== "limits" && (
+        <p className="usage-note">
+          Estimated at API list prices. Subscription plans aren't billed per
+          token.
+        </p>
+      )}
       {problem && <p role="alert">{problem}</p>}
       {view.alerts.length > 0 && (
         <ul className="usage-alerts">
@@ -260,46 +274,27 @@ function UsageBody({
               <strong className="usage-total">
                 {amount(totalTokens, data.totals.cost)}
               </strong>
-              <span>{data.totals.sessions} sessions</span>
+              <span>{plural(data.totals.sessions, "session")}</span>
               {data.providers.map((p) => (
                 <div className="provider-row" key={p.provider}>
                   <div>
                     <ProviderIcon id={p.provider} />
                     <b>{providerName(p.provider)}</b>
-                    <small>{p.sessions} sessions</small>
-                    <small>
-                      {formatShare(
-                        costMode && p.cost > 0
-                          ? p.cost /
-                              data.providers.reduce(
-                                (sum, row) => sum + row.cost,
-                                0,
-                              )
-                          : p.share,
-                      )}{" "}
-                      of {costMode && p.unpriced < p.total ? "cost" : "tokens"}{" "}
-                      ·{" "}
-                      {costMode
-                        ? p.total > 0 && p.unpriced >= p.total
-                          ? "Unpriced"
-                          : formatTokens(p.total)
-                        : formatCost(p.cost)}
-                      {p.total > 0 && p.unpriced >= p.total
-                        ? " · partly unpriced"
-                        : p.unpriced > 0
-                          ? " · partly unpriced"
-                          : ""}
-                    </small>
+                    <small>{plural(p.sessions, "session")}</small>
+                    <small>{providerDetail(p, costMode, totalCost)}</small>
                   </div>
                   <b>
-                    {costMode && p.total > 0 && p.unpriced >= p.total
-                      ? "Unpriced"
+                    {p.total > 0 && p.unpriced >= p.total
+                      ? costMode
+                        ? "Unpriced"
+                        : formatTokens(p.total)
                       : amount(p.total, p.cost)}
                   </b>
                 </div>
               ))}
               <small>
-                Usage reads Claude Code and Codex logs on this device.
+                Usage reads token counts from Claude Code, Codex, Antigravity
+                and OpenCode on this device.
               </small>
             </section>
             <section className="usage-card">
@@ -374,9 +369,7 @@ function UsageBody({
                           className="chart-grid"
                         />
                         <text x="1" y={gy + 1} className="chart-tick">
-                          {i === 0
-                            ? formatCost(ceiling)
-                            : costMode
+                          {costMode
                               ? formatCost((ceiling * (4 - i)) / 4)
                               : formatTokens((ceiling * (4 - i)) / 4)}
                         </text>
@@ -398,7 +391,7 @@ function UsageBody({
                         />
                       </g>
                     ))}
-                    {data.buckets[hover] && (
+                    {chartActive && data.buckets[hover] && (
                       <line
                         x1={x(hover)}
                         x2={x(hover)}
@@ -624,6 +617,22 @@ function UsageBody({
               />
             </label>
             <label>
+              Antigravity logs
+              <Toggle
+                label="Antigravity logs"
+                checked={view.settings.antigravity}
+                onChange={(v) => change({ antigravity: v })}
+              />
+            </label>
+            <label>
+              OpenCode logs
+              <Toggle
+                label="OpenCode logs"
+                checked={view.settings.opencode}
+                onChange={(v) => change({ opencode: v })}
+              />
+            </label>
+            <label>
               Limit alerts
               <Toggle
                 label="Limit alerts"
@@ -644,6 +653,10 @@ function UsageBody({
       </div>
     </div>
   );
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
 function niceCeiling(value: number): number {
