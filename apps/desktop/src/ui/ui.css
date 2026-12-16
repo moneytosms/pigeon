@@ -133,6 +133,7 @@
   white-space: nowrap;
 }
 .ui-options button:hover,
+.ui-options button[data-active="true"],
 .ui-popover[role="menu"] button:hover {
   background: var(--selected);
 }

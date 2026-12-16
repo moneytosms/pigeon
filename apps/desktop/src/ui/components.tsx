@@ -5,12 +5,14 @@ import {
   useEffect,
   useRef,
   useState,
+  useId,
   type ReactNode,
   type KeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 import "./ui.css";
+import { placePopover, typeaheadIndex } from "./behavior.ts";
 
 type Choice = { value: string; label: string; icon?: ReactNode };
 function move(
@@ -141,13 +143,28 @@ export function Select({
   const [open, setOpen] = useState(false),
     [active, setActive] = useState(0),
     [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const id = useId();
   const trigger = useRef<HTMLButtonElement>(null),
     list = useRef<HTMLDivElement>(null);
   const selected = options.find((o) => o.value === value);
   function show() {
     if (!trigger.current) return;
     const r = trigger.current.getBoundingClientRect();
-    setPos({ top: r.bottom + 4, left: r.left, width: r.width });
+    const p = placePopover(
+      {
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        width: r.width,
+      },
+      { width: innerWidth, height: innerHeight },
+      {
+        width: Math.max(r.width, 240),
+        height: Math.min(options.length * 36, 320),
+      },
+    );
+    setPos({ top: p.top, left: p.left, width: p.width });
     setActive(
       Math.max(
         0,
@@ -158,6 +175,7 @@ export function Select({
   }
   useEffect(() => {
     if (!open) return;
+    list.current?.focus();
     const close = (e: PointerEvent) => {
       if (
         !trigger.current?.contains(e.target as Node) &&
@@ -166,8 +184,34 @@ export function Select({
         setOpen(false);
     };
     document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
-  }, [open]);
+    const reposition = () => {
+      if (trigger.current) {
+        const r = trigger.current.getBoundingClientRect();
+        const p = placePopover(
+          {
+            left: r.left,
+            right: r.right,
+            top: r.top,
+            bottom: r.bottom,
+            width: r.width,
+          },
+          { width: innerWidth, height: innerHeight },
+          {
+            width: Math.max(r.width, 240),
+            height: Math.min(options.length * 36, 320),
+          },
+        );
+        setPos({ top: p.top, left: p.left, width: p.width });
+      }
+    };
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
+    };
+  }, [open, options.length]);
   function key(e: KeyboardEvent<HTMLButtonElement>) {
     if (["Enter", " ", "ArrowDown"].includes(e.key)) {
       e.preventDefault();
@@ -200,6 +244,8 @@ export function Select({
             className="ui-popover ui-options"
             role="listbox"
             aria-label={label}
+            tabIndex={-1}
+            aria-activedescendant={`${id}-${active}`}
             style={{
               position: "fixed",
               top: pos.top,
@@ -207,7 +253,34 @@ export function Select({
               minWidth: pos.width,
             }}
             onKeyDown={(e) => {
-              move(e as any, active, options.length, setActive);
+              if (e.key.length === 1 && /\S/.test(e.key)) {
+                e.preventDefault();
+                setActive(typeaheadIndex(options, e.key, active));
+                return;
+              }
+              if (
+                e.key === "ArrowDown" ||
+                e.key === "ArrowUp" ||
+                e.key === "Home" ||
+                e.key === "End"
+              ) {
+                e.preventDefault();
+                let n = active;
+                for (let i = 0; i < options.length; i++) {
+                  n =
+                    e.key === "Home"
+                      ? 0
+                      : e.key === "End"
+                        ? options.length - 1
+                        : (n +
+                            (e.key === "ArrowDown" ? 1 : -1) +
+                            options.length) %
+                          options.length;
+                  if (!options[n]?.disabled) break;
+                }
+                setActive(n);
+                return;
+              }
               if (e.key === "Escape") {
                 setOpen(false);
                 trigger.current?.focus();
@@ -223,7 +296,9 @@ export function Select({
             {options.map((o, i) => (
               <button
                 role="option"
+                id={`${id}-${i}`}
                 aria-selected={o.value === value}
+                data-active={active === i}
                 disabled={o.disabled}
                 key={o.value}
                 onMouseEnter={() => setActive(i)}
@@ -236,6 +311,7 @@ export function Select({
                 {o.icon}
                 {o.label}
                 {o.hint && <small>{o.hint}</small>}
+                {o.value === value && <Check size={14} aria-hidden="true" />}
               </button>
             ))}
           </div>,
