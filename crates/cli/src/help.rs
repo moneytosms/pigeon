@@ -459,6 +459,13 @@ pub fn unknown(word: &str) -> String {
 pub fn explain(code: &str) -> Option<&'static str> {
     Some(match code {
         "invalid_frame" => "Pigeon's reply was cut off. Update Pigeon and try again.",
+        "unknown_agent" => {
+            "No agent or folder with that key. Run pigeon --json watch to see the keys."
+        }
+        "too_many_labels" => "Too many agents and folders are named already.",
+        "invalid_event" | "invalid_id" | "invalid_folder" => {
+            "Pigeon couldn't use that agent report. Check the setup with pigeon watch setup."
+        }
         "no_provider" => {
             "No provider chosen yet. Run: pigeon board agent run codex (or another installed provider)."
         }

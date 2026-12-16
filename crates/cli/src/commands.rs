@@ -1464,7 +1464,7 @@ pub fn main(mut args: Vec<String>) -> ExitCode {
                     eprintln!("{}{}", if i == 0 { "pigeon: " } else { "  " }, clean(line));
                 }
             } else if let Some(text) = help::explain(&fail.text) {
-                eprintln!("pigeon: {text} ({})", clean(&fail.text));
+                eprintln!("pigeon: {text}");
             } else {
                 eprintln!("pigeon: {}", clean(&fail.text));
             }
