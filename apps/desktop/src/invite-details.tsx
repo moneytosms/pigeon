@@ -2,8 +2,14 @@
 // lasts, and the host's fingerprint for the joiner to compare.
 import { useState } from "react";
 import { fingerprint } from "./fingerprint.ts";
-import { INVITE_DEFAULT, INVITE_PRESETS, invitePreset, timeLeft } from "./lifetime.ts";
+import {
+  INVITE_DEFAULT,
+  INVITE_PRESETS,
+  invitePreset,
+  timeLeft,
+} from "./lifetime.ts";
 import { time, type API } from "./view-api.ts";
+import { Select } from "./ui/components.tsx";
 
 export type Invite = { link: string; room: string; expires?: number };
 type Created = { link: string; expires_at?: number };
@@ -39,7 +45,11 @@ export function InviteDetails({
     setBusy(true);
     setError(false);
     try {
-      const created = await api<Created>({ op: "invite", room: invite.room, expires: seconds });
+      const created = await api<Created>({
+        op: "invite",
+        room: invite.room,
+        expires: seconds,
+      });
       replaced(inviteFrom(invite.room, created));
     } catch {
       setLasts(previous);
@@ -52,30 +62,37 @@ export function InviteDetails({
     <div className="invite-details">
       {invite.expires && (
         <p>
-          Works once, until {time(invite.expires, true)} ({timeLeft(invite.expires, Date.now() / 1000)}).
+          Works once, until {time(invite.expires, true)} (
+          {timeLeft(invite.expires, Date.now() / 1000)}).
         </p>
       )}
       {choose && (
         <label>
           Link lasts
-          <select
-            value={invitePreset(lasts)}
-            disabled={busy}
-            onChange={(e) => void change(Number(e.target.value))}
-          >
-            {INVITE_PRESETS.map((p) => (
-              <option key={p.seconds} value={p.seconds}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-          <small>Changing this makes a new link. The old one stops working.</small>
+          <Select
+            label="Link lasts"
+            value={String(invitePreset(lasts))}
+            options={INVITE_PRESETS.map((p) => ({
+              value: String(p.seconds),
+              label: p.label,
+              disabled: busy,
+            }))}
+            onChange={(v) => void change(Number(v))}
+          />
+          <small>
+            Changing this makes a new link. The old one stops working.
+          </small>
         </label>
       )}
-      {error && <p role="alert">Couldn’t make a new link. The current one still works.</p>}
+      {error && (
+        <p role="alert">
+          Couldn’t make a new link. The current one still works.
+        </p>
+      )}
       {print && (
         <p>
-          Your fingerprint: <code>{print}</code>. The person joining sees it too.
+          Your fingerprint: <code>{print}</code>. The person joining sees it
+          too.
         </p>
       )}
     </div>
