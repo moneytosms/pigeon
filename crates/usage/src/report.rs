@@ -235,11 +235,7 @@ pub fn build_range(
         .iter()
         .filter(|r| r.at >= start && r.at < end && filter.is_none_or(|p| p == r.provider))
     {
-        let idx = if hourly {
-            (r.at / step).saturating_sub(first) as usize
-        } else {
-            bucket_start(r.at).saturating_sub(first).div_euclid(step) as usize
-        };
+        let idx = (bucket_start(r.at).saturating_sub(first) / step) as usize;
         let c = price::cost(&r.model, &r.tokens, r.fast);
         let cell = buckets[idx]
             .providers

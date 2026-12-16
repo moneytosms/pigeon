@@ -175,6 +175,13 @@ fn range_aggregation_has_buckets_sessions_shares_and_filter() {
             .count(),
         1
     );
+    // The call lands in its own hour, not the first bucket.
+    let hit = hours
+        .buckets
+        .iter()
+        .find(|b| b.providers.contains_key(&Provider::Claude))
+        .unwrap();
+    assert!(hit.start <= base.at && base.at < hit.start + 3600);
     let codex_only = build_range(&[codex], now, 0, "7d", None);
     assert_eq!(codex_only.totals.cache_savings, None);
 }
