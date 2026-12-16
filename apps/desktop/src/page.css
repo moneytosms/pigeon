@@ -17,6 +17,7 @@
 .page-header {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 20px 32px 12px;
   justify-content: space-between;
@@ -24,9 +25,9 @@
 
 .page-title {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
-  min-width: 0;
 }
 
 .page-title h1 {

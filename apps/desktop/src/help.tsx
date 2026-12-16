@@ -71,7 +71,7 @@ const groups: { title: string; topics: Topic[] }[] = [
       },
       {
         title: "Ask a teammate’s pigeon",
-        text: "In a shared room, type @ and pick a teammate or their Pigeon. Picking a teammate also lets their Pigeon draft an answer under the room’s approval rules. Pasting a name alone won’t route the question.",
+        text: "In a shared room, type @ (or press the @ button by the message box) and pick a teammate or their Pigeon. Picking a teammate also lets their Pigeon draft an answer under the room’s approval rules. Pasting a name alone won’t route the question.",
       },
     ],
   },
