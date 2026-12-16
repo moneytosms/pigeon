@@ -195,14 +195,30 @@
   width: 30px;
   height: 30px;
 }
-.workspace .swatch-coral { background: #ff8a7a !important; }
-.workspace .swatch-amber { background: #f2c14e !important; }
-.workspace .swatch-lime { background: #a3d977 !important; }
-.workspace .swatch-teal { background: #4fd1c5 !important; }
-.workspace .swatch-sky { background: #7cc4ff !important; }
-.workspace .swatch-violet { background: #b39dff !important; }
-.workspace .swatch-rose { background: #ff8fc2 !important; }
-.workspace .swatch-slate { background: #9aa7bd !important; }
+.workspace .swatch-coral {
+  background: #ff8a7a !important;
+}
+.workspace .swatch-amber {
+  background: #f2c14e !important;
+}
+.workspace .swatch-lime {
+  background: #a3d977 !important;
+}
+.workspace .swatch-teal {
+  background: #4fd1c5 !important;
+}
+.workspace .swatch-sky {
+  background: #7cc4ff !important;
+}
+.workspace .swatch-violet {
+  background: #b39dff !important;
+}
+.workspace .swatch-rose {
+  background: #ff8fc2 !important;
+}
+.workspace .swatch-slate {
+  background: #9aa7bd !important;
+}
 .workspace .watch-graph {
   overflow: auto;
   margin-top: 14px;
@@ -254,5 +270,40 @@
 @keyframes watch-flow {
   to {
     stroke-dashoffset: -10;
+  }
+}
+.workspace .watch-live-layout {
+  display: grid;
+}
+.workspace .watch-live-layout:has(.watch-detail) {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  gap: 12px;
+}
+.workspace .watch-graph {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: auto;
+}
+.workspace .watch-detail {
+  min-width: 0;
+  overflow: auto;
+  border: 0;
+  background: transparent;
+}
+.workspace .watch-detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.workspace .watch-node-card {
+  height: 68px;
+  overflow: hidden;
+}
+.workspace .watch-node-card strong {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1099px) {
+  .workspace .watch-live-layout:has(.watch-detail) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
