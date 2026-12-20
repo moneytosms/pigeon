@@ -1,19 +1,21 @@
 # Milestone 1 acceptance ledger
 
 This is an acceptance checklist, not a release declaration. [PR #21](https://github.com/moneytosms/pigeon/pull/21)
-merged the milestone code into `main` on 2026-12-13 and closed no issue. Baseline
-`10297a8` (main) passed the [Checks run](https://github.com/moneytosms/pigeon/actions/runs/49106604380)
-with Ubuntu and macOS CLI/workspace checks, Ubuntu second-user socket denial,
-same-machine loopback and Chromium fixtures. The [candidate package run](https://github.com/moneytosms/pigeon/actions/runs/49159753382)
-on the same revision covered install, launch, upgrade and removal on Ubuntu and
-Apple silicon macOS, and checked Windows preview packaging only. Its artifact
-archives have these SHA-256 digests:
+merged the milestone code into `main` on 2026-12-13; later PRs (#43 to #122) added
+the agent watch, board, usage, autonomy and desktop pages. Revision `24fc093`
+(main, 2026-12-16) passed the [Checks run](https://github.com/moneytosms/pigeon/actions/runs/49893696154)
+with Ubuntu and macOS CLI, keychain, loopback and workspace checks and Chromium
+fixtures. The same tree (PR #122 head `55e053a`) passed a [Release dry run](https://github.com/moneytosms/pigeon/actions/runs/49888409859)
+that built, installed, launched, upgraded and removed lean and desktop packages
+on Linux x64 and arm64 and macOS Apple silicon and Intel, unsigned (no Apple
+secrets were set). The [candidate package run](https://github.com/moneytosms/pigeon/actions/runs/49888409935)
+on that tree produced these artifact archive digests:
 
-- `pigeon-v0.9.0-candidate-ubuntu-24.04`: `9b833aae87cc3f07f63c37ed4fc7e139b94019b21dea7e9b6fd65d825d176536`
-- `pigeon-v0.9.0-candidate-macos-15`: `42745f7fe98b696652860086a8533c8bb2b7eac1603d55997407180c98ca4c52`
-- `pigeon-v0.9.0-candidate-windows-2025`: `cae9eb563eae79121311d48d62c8c6d604ff8e8de42ae363069e12fab75f389e`
+- `pigeon-v0.9.0-candidate-ubuntu-24.04`: `44ce079edbab589745e1a5965fedcfa573350cafa9bc5516c914a80326083266`
+- `pigeon-v0.9.0-candidate-macos-15`: `fb5798efcffe1a7f559bc715cf0100ad6cf98723f2e8b71bd71f46ab3205b910`
+- `pigeon-v0.9.0-candidate-windows-2025`: `0d72af724eb31214d01cdedbaf41999249e9ac14c19ad4a7847c2c6285749291`
 
-These results apply to that baseline, not every later revision. Record the
+These results apply to that revision, not every later one. Record the
 exact new run and archive hashes before relying on them. No CI fixture
 substitutes for the two-network trial.
 
@@ -28,10 +30,10 @@ substitutes for the two-network trial.
 | #8 Named Iroh rooms | Shared wire format, identity and approval; same-machine transport checks | Native room invitations across two independent networks |
 | #9 Chat UI | Shared timeline and keyboard picker; narrow/wide evidence capture in the workspace test | Review exact-head captures and validate the full named-room flow |
 | #10 Onboarding | Name, create/share, paste-to-join and approval without room-type selection | Clean installs on two machines; browser links open the browser guest, not a native handoff |
-| #11 Private dashboard | Provider cards, sessions, private queries and cancellation | Run across all signed-in providers and compare advertised capabilities |
+| #11 Private dashboard | Provider cards, sessions, private queries and cancellation; Agents, Board and Usage pages with local agent watch | Run across all signed-in providers and compare advertised capabilities |
 | #12 Group rooms | Three-peer transport and ten-member catch-up fixtures | Three-device field exercise with the host going offline |
 | #13 Teammate asks | Private review queue, decline receipt and approved answer routing | Edited real project answer, decline and failure across separate networks with private draft verification |
-| #14 Trusted auto-reply | Scope, pause, quota, logging and synthetic secret tests | Enable only after a real adapter proves enforceable isolation; all four remain approval-only |
+| #14 Trusted auto-reply | Scope, pause, quota, logging and synthetic secret tests; per-room `ask`, `draft` and `auto` levels with owner rules, fixed checks and per-provider clearance | Clear a provider for `auto` only after a live run proves enforceable isolation; until then every provider stays approval-only |
 | #15 Lean CLI and TUI | JSON interfaces and real pseudo-terminal smoke test | Exact-commit restart check and teammate flow on the lean field device |
 | #16 Owner web | Same UI over an opt-in loopback lease; authorization and revoke checks | Launch via the installed browser opener on the field devices |
 | #17 Browser guest | Shared protocol, stripped invite fragment, host approval and guest-only controls | Real browser-to-native join on a separate network with the static guest site available |

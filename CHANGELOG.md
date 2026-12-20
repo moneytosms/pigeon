@@ -9,29 +9,82 @@ one `## [x.y.z]` heading per release and write it for people installing Pigeon.
 First tagged build. It is a preview for small teams trying Pigeon together, not
 a finished release: see [what still needs field evidence](https://github.com/moneytosms/pigeon/blob/main/docs/release-0.9.md).
 
-### What you get
+### On your own
+
+- **Agent watch:** the **Agents** page (live graph, list and timeline) and
+  `pigeon watch` show which coding agents on this computer are working, need
+  you, are waiting for your next message or have finished. Agents report
+  through hook settings that you merge yourself; hooks send events and ids,
+  never prompts. Name agents, pick a sprite and see stuck or looping agents.
+  Codex reports finished turns only.
+- **Board:** `pigeon board` and the **Board** page keep milestones, lists and
+  lanes, with progress, Kanban, table and activity views and an estimated
+  finish range. An optional agent-built board can refresh on a timer you
+  turn on.
+- **Usage:** `pigeon usage on` reads local Claude Code, Codex, Antigravity and
+  OpenCode records for today's and the last 7 days' tokens and estimated cost
+  (API list prices). The status bar checks signed-in providers' limits on
+  demand.
+- **Private dashboard and asks:** query your own sessions across providers,
+  privately, with cancellation.
+- **Desktop pages:** Agents, Board, Usage, Requests, Settings and Help, with an
+  embedded terminal (your login shell) as the default for Ctrl+backtick, or
+  your own terminal app.
+
+Nothing in these views leaves your computer.
+
+### With your team
+
+- **Named rooms over Iroh** with signed admission: create a room, share one
+  invite, approve who joins, and chat with display names and delivery receipts.
+  Invites expire after 24 hours by default; rooms can have an end time.
+- **Channels, replies, topics and pins**, unread counts, local search over
+  notes and room history, and opt-in alerts for mentions and requests.
+- **Host offline:** if the host's machine sleeps or quits, native members keep
+  talking directly for up to an hour. Browser guests wait for the host.
+- **Self-hosted relays:** point rooms at your own Iroh relays, or make a room
+  relay-only.
+- **Ask a teammate's Pigeon:** mention a teammate, their Pigeon drafts an answer
+  from a project they chose (with read-only Git evidence), and they edit,
+  approve or decline it. Questions that look like they ask for secrets go to
+  the owner instead of a model.
+- **Team board:** share counts for the goals you pick with a room; titles are a
+  second opt-in. Needs room protocol 3 on both sides; mismatched builds say so
+  instead of going quiet.
+- **Browser guest page** for invitees who don't install anything, and an
+  **owner web view** of your own daemon on loopback, revoked when you stop it.
+
+### Your rules
+
+- Every room starts at `ask`: nothing goes out without your approval.
+  `pigeon autonomy --room ROOM draft` lets your Pigeon prepare drafts on its
+  own; `auto` also sends, only within rules you write, past fixed checks it
+  can't skip, and only with a provider you cleared
+  (`pigeon autonomy provider ID on`).
+- Pause or clear your Pigeon per room, or mute it per channel.
+- Claude Code, Codex, OpenCode and Antigravity, plus 17 more agents over ACP
+  (off until you turn each on). Every provider is approval-only by default.
+
+### Install and update
 
 - **Desktop app and lean CLI/TUI** for Linux (x64, arm64) and macOS (Apple
   silicon, Intel), installed per user with `install.py` and verified by SHA-256.
   `pigeon update` (or `install.py upgrade`) fetches the newest release and does
   nothing if you are already on it. Each client shows a quiet hint when a new
   release is out; `PIGEON_UPDATE_CHECK=0` turns the once-a-day check off.
-- **Named rooms over Iroh** with signed admission: create a room, share one
-  invite, approve who joins, and chat with display names and delivery receipts.
-- **Ask a teammate's Pigeon:** mention a teammate, their Pigeon drafts an answer
-  from a project they chose, and they edit, approve or decline it.
-- **Private dashboard** for your own Claude Code, Codex, OpenCode and Antigravity
-  sessions, with private questions and cancellation. Every provider is
-  approval-only.
-- **Owner web view** of your own daemon on loopback, revoked when you stop it,
-  and a browser guest page for invitees who don't install anything.
+- Opt-in start of the daemon at login, and opt-in OS keychain storage for the
+  room signing key (`PIGEON_KEYCHAIN=1`; read docs/identity.md first).
+- Every release asset has a GitHub build provenance attestation, and CI audits
+  dependencies.
 
 ### Known limits
 
 - Independent-network field trials and signed-in provider runs are still open
-  (milestone 1 issues #3 to #20).
+  (milestone 1 issues #3 to #20). The ACP agents and `auto` are untested with
+  signed-in accounts.
 - No Windows package. The Windows desktop preview stays a CI artifact.
-- Rooms deliver only while the host's daemon is running.
-- Every release asset has a GitHub build provenance attestation. macOS
-  executables are signed and notarized only if the Apple signing secrets were
-  set for this build; Linux packages are verified by SHA-256 and attestation.
+- Browser guests, invites, approvals and removals need the host's daemon
+  running. Direct delivery without the host lasts up to an hour.
+- macOS executables are signed and notarized only if the Apple signing secrets
+  were set for this build; otherwise macOS asks you to allow the app in System
+  Settings. Linux packages are verified by SHA-256 and attestation.
