@@ -299,3 +299,54 @@ fn subagent_stop_only_finishes_an_existing_subagent() {
     assert_eq!(agent(&w.view(4), "claude:s1/real")["state"], "done");
     assert_eq!(w.agents.len(), 2);
 }
+
+#[test]
+fn pins_and_tags_are_bounded_and_inherited() {
+    let mut w = Watch::default();
+    w.ingest(&claude("SessionStart", json!({})), 1);
+    w.ingest(
+        &claude(
+            "SubagentStart",
+            json!({"agent_id":"a1","agent_type":"Explore"}),
+        ),
+        2,
+    );
+    let v = w.view(3);
+    assert_eq!(agent(&v, "claude:s1")["pinned"], false);
+    assert_eq!(agent(&v, "claude:s1")["tags"], json!([]));
+    w.label(
+        "agent:claude:s1",
+        &json!({"pinned":true,"tags":["#release"," docs ","Release",""]}),
+    )
+    .unwrap();
+    w.label("folder:/work/sva", &json!({"tags":["sva"]}))
+        .unwrap();
+    let v = w.view(4);
+    let a = agent(&v, "claude:s1");
+    assert_eq!(a["pinned"], true);
+    assert_eq!(a["own_pinned"], true);
+    // A leading # is dropped and repeats are kept once, ignoring case.
+    assert_eq!(a["own_tags"], json!(["release", "docs"]));
+    assert_eq!(a["tags"], json!(["sva", "release", "docs"]));
+    // The helper follows its parent's pin and tags without its own label.
+    let helper = agent(&v, "claude:s1/a1");
+    assert_eq!(helper["pinned"], true);
+    assert_eq!(helper["own_pinned"], false);
+    assert_eq!(helper["tags"], json!(["sva", "release", "docs"]));
+    for bad in [
+        json!({"pinned":"yes"}),
+        json!({"tags":"release"}),
+        json!({"tags":[7]}),
+        json!({"tags":["x".repeat(MAX_TAG + 1)]}),
+        json!({"tags":["a","b","c","d","e","f","g"]}),
+    ] {
+        assert!(w.label("agent:claude:s1", &bad).is_err(), "{bad}");
+    }
+    // Unpinning and clearing the tags removes an otherwise empty label.
+    w.label("agent:claude:s1", &json!({"pinned":false,"tags":[]}))
+        .unwrap();
+    assert!(!w.labels.contains_key("agent:claude:s1"));
+    // A saved registry from before pins loads without them.
+    let old: Watch = serde_json::from_value(json!({"labels":{"agent:x":{"name":"Old"}}})).unwrap();
+    assert!(!old.labels["agent:x"].pinned);
+}

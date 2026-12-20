@@ -55,7 +55,9 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         // Agent watch: read, rename and forget. Hook reports (`watch_event`)
         // stay on the owner socket so a page can never invent an agent.
         Some("watch") => &[],
-        Some("watch_label") => &["key", "scope", "name", "sprite", "color", "task"],
+        Some("watch_label") => &[
+            "key", "scope", "name", "sprite", "color", "task", "pinned", "tags",
+        ],
         Some("watch_forget") => &["key"],
         Some("board" | "board_refresh") => &[],
         // File goals read local paths, so they stay CLI-only.
@@ -121,7 +123,14 @@ pub fn allowed(req: &serde_json::Value) -> bool {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
                     "enabled" | "paused" | "claude" | "codex" | "antigravity" | "opencode"
                     | "refresh" | "quotas" | "force" | "preview" | "muted" | "archived"
-                    | "unattended" | "agents" | "sound" => v.is_boolean(),
+                    | "unattended" | "agents" | "sound" | "pinned" => v.is_boolean(),
+                    "tags" => v.as_array().is_some_and(|a| {
+                        a.len() <= 6
+                            && a.iter().all(|t| {
+                                t.as_str()
+                                    .is_some_and(|t| t.chars().count() <= 24 && !t.contains('\0'))
+                            })
+                    }),
                     "every" => v.as_u64().is_some_and(|n| (20..=480).contains(&n)),
                     // The autonomy clearance confirms with a boolean; the agent
                     // board confirms with the shown runs per day.
@@ -206,6 +215,18 @@ mod tests {
             &json!({"op":"watch_label","key":"claude:s","name":"Docs bot","sprite":"owl"})
         ));
         assert!(allowed(&json!({"op":"watch_forget","key":"finished"})));
+        assert!(allowed(
+            &json!({"op":"watch_label","key":"claude:s","pinned":true,"tags":["release"]})
+        ));
+        assert!(!allowed(
+            &json!({"op":"watch_label","key":"claude:s","pinned":"yes"})
+        ));
+        assert!(!allowed(
+            &json!({"op":"watch_label","key":"claude:s","tags":"release"})
+        ));
+        assert!(!allowed(
+            &json!({"op":"watch_label","key":"claude:s","tags":["a","b","c","d","e","f","g"]})
+        ));
         assert!(allowed(&json!({"op":"read","room":"r","through":"m"})));
         assert!(!allowed(&json!({"op":"read","room":"r","seq":0})));
         assert!(allowed(

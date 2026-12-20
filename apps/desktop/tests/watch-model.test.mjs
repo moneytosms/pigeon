@@ -284,3 +284,44 @@ test("spend shows estimated cost and tokens, or tokens alone without a price", a
     1.25,
   );
 });
+
+test("pinned agents come first, and the list groups by folder or tag", async () => {
+  const { grouped, matches, parseTags } = await import("../src/watch-model.ts");
+  const v = view([
+    agent("a", { state: "working", tags: ["release", "docs"] }),
+    agent("a/1", { state: "working", parent: "a", tags: ["release", "docs"] }),
+    agent("b", { state: "done", pinned: true, own_pinned: true }),
+    agent("c", { state: "idle", folder: "/w/web", place: "w/web" }),
+    agent("d", { state: "done" }),
+  ]);
+  const titles = (s) => s.map((x) => [x.title, x.agents.map((a) => a.key)]);
+  // A pinned agent shows even when finished agents are hidden.
+  assert.deepEqual(titles(grouped(v, false, "state"))[0], ["Pinned", ["b"]]);
+  assert.deepEqual(titles(grouped(v, false, "tag")), [
+    ["Pinned", ["b"]],
+    ["#docs", ["a", "a/1"]],
+    ["#release", ["a", "a/1"]],
+    ["No tag", ["c"]],
+  ]);
+  assert.deepEqual(titles(grouped(v, true, "folder")), [
+    ["Pinned", ["b"]],
+    ["w/web", ["c"]],
+    ["w/sva", ["a", "a/1", "d"]],
+  ].sort((x, y) => (x[0] === "Pinned" ? -1 : y[0] === "Pinned" ? 1 : x[0].localeCompare(y[0]))));
+  assert.ok(matches(v.agents[0], "#release"));
+  assert.ok(!matches(v.agents[0], "#rel"));
+  assert.ok(matches(v.agents[0], "docs"));
+  assert.ok(!matches(v.agents[3], "#release"));
+  assert.deepEqual(parseTags(" #release, docs  Release "), ["release", "docs"]);
+  assert.deepEqual(parseTags(""), []);
+  assert.throws(() => parseTags("a b c d e f g"));
+  assert.throws(() => parseTags("x".repeat(25)));
+});
+
+test("label requests send tags only when the form has them", async () => {
+  const { labelRequest } = await import("../src/watch-model.ts");
+  const form = { name: "", task: "", sprite: "", color: "" };
+  assert.equal("tags" in labelRequest("k", form), false);
+  assert.deepEqual(labelRequest("k", { ...form, tags: "a, #b" }).tags, ["a", "b"]);
+  assert.deepEqual(labelRequest("k", { ...form, tags: "" }).tags, []);
+});
