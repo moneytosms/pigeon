@@ -519,6 +519,43 @@ fn report(home: &Path, req: &Value) -> Out<Value> {
     Ok(out)
 }
 
+type SessionMap = HashMap<(pigeon_usage::Provider, String), pigeon_usage::Totals>;
+static SESSIONS: Mutex<Option<(Instant, std::sync::Arc<SessionMap>)>> = Mutex::new(None);
+
+/// Usage totals per provider session, for cost per agent in the watch. `None`
+/// while usage is off. Reads the same cached scan as the Usage page and
+/// rescans only when it is older than a minute.
+pub(crate) fn session_totals(home: &Path) -> Option<std::sync::Arc<SessionMap>> {
+    let s = settings(home);
+    if !s.enabled {
+        return None;
+    }
+    let mut guard = SCAN.lock().ok()?;
+    let scan = guard.get_or_insert_with(Scan::default);
+    if scan.at.is_none_or(|t| t.elapsed() >= RESCAN) {
+        rescan(&s, scan, now());
+    }
+    let at = scan.at?;
+    if let Some((seen, map)) = SESSIONS.lock().ok()?.as_ref()
+        && *seen == at
+    {
+        return Some(map.clone());
+    }
+    let mut records: Vec<Record> = scan
+        .files
+        .values()
+        .flat_map(|f| f.records.iter().cloned())
+        .chain(scan.dbs.values().flat_map(|d| d.records.iter().cloned()))
+        .collect();
+    drop(guard);
+    pigeon_usage::dedupe(&mut records);
+    let map = std::sync::Arc::new(pigeon_usage::by_session(&records));
+    if let Ok(mut cache) = SESSIONS.lock() {
+        *cache = Some((at, map.clone()));
+    }
+    Some(map)
+}
+
 /// Settings as views see them. The OTLP token appears only on the owner socket,
 /// through `usage_otel`, so a browser view never holds it.
 fn public(s: &Settings) -> Value {

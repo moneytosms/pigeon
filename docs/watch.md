@@ -37,6 +37,10 @@ pigeon notify sound on|off
 
 The app keeps checking every few seconds while its window is open, and about every 15 seconds while it is hidden.
 
+## Cost per agent
+
+With usage turned on (**Usage** page, or `pigeon usage on`), each top-level agent shows its estimated cost and tokens, read from the same local transcripts as the Usage page and matched by provider and session id. A session's helpers write to that session, so the total includes them; subagents show none of their own. A `+` after the cost means some tokens came from a model without a known price. Scripts and agents without a local transcript show nothing. The Agents page also shows the estimated total across agents. `pigeon watch` prints the cost at the end of each line, and `pigeon --json watch` has `usage` on each agent and `usage_on` on the view.
+
 ## Names and sprites
 
 Every agent gets a stable bird name (`Hazel Egret`) and a pixel sprite and color from its id. Subagents take their parent's look and are named `Parent · Explore`.

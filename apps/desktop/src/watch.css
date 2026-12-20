@@ -73,6 +73,7 @@
 }
 .workspace .watch-name small,
 .workspace .watch-age,
+.workspace .watch-cost,
 .workspace .watch-task,
 .workspace .watch-facts {
   color: var(--subtle);

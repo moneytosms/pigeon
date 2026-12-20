@@ -245,8 +245,13 @@ pub fn render(v: &Value) -> String {
             }
         };
         let branch = s("branch");
+        let cost = a["usage"]["cost"]
+            .as_f64()
+            .filter(|c| *c > 0.0)
+            .map(|c| format!("  ${c:.2}"))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "{indent}{:<24} {:<8} {:<34} {:>4}  {}{}\n",
+            "{indent}{:<24} {:<8} {:<34} {:>4}  {}{}{cost}\n",
             s("name"),
             s("provider"),
             what.chars().take(34).collect::<String>(),
