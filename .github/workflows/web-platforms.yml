@@ -1,11 +1,9 @@
-name: Browser room platforms
+name: Owner web platforms
 on:
   pull_request:
     paths:
       - '.github/workflows/web-platforms.yml'
       - 'apps/desktop/**'
-      - 'scripts/live-*.mjs'
-      - 'scripts/relay-*.mjs'
       - 'package.json'
       - 'pnpm-*.yaml'
 
@@ -13,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  browser-server-room:
+  owner-web:
     strategy:
       fail-fast: false
       matrix:
@@ -28,7 +26,7 @@ jobs:
         with:
           node-version: 24.24.0
           package-manager-cache: false
-      - name: Build and check macOS browser rooms on loopback
+      - name: Build and check the owner web UI on macOS
         if: runner.os == 'macOS'
         shell: bash
         run: |
@@ -38,12 +36,7 @@ jobs:
           pnpm exec playwright-core install chromium --only-shell
           pnpm build:web
           node apps/desktop/tests/web.mjs
-          pnpm build:live
-          node apps/desktop/tests/live-e2e.mjs --server-only
-          node --test scripts/relay-server.test.mjs apps/desktop/tests/relay-client.mjs
-          node apps/desktop/tests/relay-ui.mjs
-          node apps/desktop/tests/relay-e2e.mjs
-      - name: Build and check Windows browser rooms on loopback
+      - name: Build and check the owner web UI on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -54,8 +47,3 @@ jobs:
           pnpm.cmd exec playwright-core install chromium --only-shell
           pnpm.cmd build:web
           node apps/desktop/tests/web.mjs
-          pnpm.cmd build:live
-          node apps/desktop/tests/live-e2e.mjs --server-only
-          node --test scripts/relay-server.test.mjs apps/desktop/tests/relay-client.mjs
-          node apps/desktop/tests/relay-ui.mjs
-          node apps/desktop/tests/relay-e2e.mjs

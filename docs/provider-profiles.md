@@ -15,19 +15,9 @@ In the desktop app, open **Your pigeon > Prompt and model**. Set a room
 instruction and any supported model options, then choose **Apply room settings**.
 **Use defaults** clears the override. This does not grant automatic reply permission.
 
-In an active agent-enabled relay room on the local companion, open **Your
-pigeon in this room**. Choose a model, effort, reasoning-summary preference,
-or reply detail, then select **Apply room settings**. They apply only to
-the drafts you approve in that room, not to other devices, other rooms, or
-background factual replies. A fresh room starts from companion defaults.
-**Use defaults** clears the room override. Settings aren't stored in chat or
-browser storage, don't modify existing provider sessions, and don't change
-a draft already in progress.
-
-The local companion can set defaults with `--model`, `--effort`,
-`--summary`, and `--verbosity`. A different room model does not inherit an
-effort configured for another model. An explicit effort needs a selected
-model, either here or in the companion defaults.
+Settings apply only to the drafts in that room, not to other devices or
+other rooms. They aren't stored in chat, don't modify existing provider
+sessions, and don't change a draft already in progress.
 
 ## Accepted settings
 
@@ -59,5 +49,5 @@ changes, and options unsupported by the selected provider are rejected, not igno
 Model IDs are bounded to 96 characters. A typed profile never enables tools,
 opens a private session or authorizes a provider on its own.
 
-Run `node --test scripts/pigeon-profiles.test.mjs` to check profile handling
+Run `cargo test --locked -p pigeon-daemon room_profile` to check profile handling
 without credentials, network requests or billed provider calls.

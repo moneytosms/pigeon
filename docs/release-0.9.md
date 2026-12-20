@@ -20,9 +20,7 @@ upgrade and removal in disposable state, checks Windows packaging separately,
 and writes artifact SHA-256 sums. Do not count Windows preview packaging as daemon or room parity. It does not tag, sign or publish a GitHub Release. Download and
 inspect the workflow results for the exact proposed revision; do not mistake
 a branch build for validated distribution. No OS security control should be
-disabled to install a candidate. Native archives do not include the Node
-companion, browser relay, or provider hooks. Verify the [source setup for
-agent chat](local-companion.md) independently.
+disabled to install a candidate.
 
 Do not upload real room codes, credentials, workspaces, transcripts, device
 identifiers or provider responses to CI. Keep a sanitized evidence record

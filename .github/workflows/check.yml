@@ -126,16 +126,6 @@ jobs:
               version: 1, channel: "general", expires: Math.floor(Date.now()/1000) + 120,
               messages: ["A 🕊", "<img src=https://example.invalid/>", "z".repeat(3000)]
             }))' | node apps/desktop/tests/snapshot-smoke.cjs
-          # Legacy guest protocol pending the independent-network migration gate.
-          node --test scripts/live-server.test.mjs apps/desktop/tests/hosted-live.mjs
-          pnpm build:live
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/live-ui.mjs
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/live-e2e.mjs
-          node --test scripts/relay-server.test.mjs apps/desktop/tests/relay-client.mjs scripts/tests/pigeon-bridge.test.mjs scripts/tests/pigeon-provider-run.test.mjs scripts/tests/project-evidence.test.mjs
-          node --test scripts/pigeon-{claude,profiles,read-tools}.test.mjs scripts/tests/{pigeon-session-catalog,pigeon-background,pigeon-agy-hook,codex-hook}.test.mjs
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/relay-ui.mjs
-          CHROMIUM="$CHROMIUM" node apps/desktop/tests/relay-e2e.mjs
-          PIGEON_TEST_TLS=1 CHROMIUM="$CHROMIUM" node apps/desktop/tests/teammate-agent-e2e.mjs
           # Newer room controls against a fixture daemon that offers every operation.
           node apps/desktop/tests/room-features.mjs
 

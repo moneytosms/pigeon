@@ -131,9 +131,7 @@ apps/desktop/src-tauri/target/debug/pigeon-desktop-preview --paired --relay http
 No relay is selected automatically. The route is fixed before the window
 opens. The renderer only sees a mode flag and cannot choose a URL. Do not put
 credentials in the origin. Neither participant needs a personal domain,
-public server, or inbound port forwarding. This protocol is **not**
-the [browser relay](../../../docs/browser-relay.md); invites do not cross
-between them.
+public server, or inbound port forwarding.
 
 Choose **Create a room** on the host, then **Reveal invite**. Send the
 one-use native code privately and exchange full pins through an independent
