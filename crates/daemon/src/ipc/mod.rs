@@ -242,6 +242,7 @@ impl Server {
                 };
                 let (enabled, preview, muted) =
                     (flag("enabled")?, flag("preview")?, flag("muted")?);
+                let (agents, sound) = (flag("agents")?, flag("sound")?);
                 let mut db = self.store()?;
                 match (req.get("room"), muted) {
                     (None, None) => (),
@@ -251,8 +252,12 @@ impl Server {
                     _ => return Err("invalid".into()),
                 }
                 db.set_notify(enabled, preview).map_err(storage)?;
+                db.set_agent_alerts(agents, sound).map_err(storage)?;
                 let saved = db.notify_settings().map_err(storage)?;
-                Ok(json!({"enabled":saved.enabled,"preview":saved.preview,"muted":saved.muted}))
+                Ok(
+                    json!({"enabled":saved.enabled,"preview":saved.preview,"muted":saved.muted,
+                    "agents":saved.agents,"sound":saved.sound}),
+                )
             }
             "read" if room(req)? == "local" => {
                 Ok(json!({"room":"local","unread":0,"mentions":0,"first_unread":null}))

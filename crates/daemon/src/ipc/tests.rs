@@ -137,16 +137,27 @@ fn scratch_room_persists_but_cannot_impersonate_a_reply() {
         assert!(s.dispatch(&json!({"op":"tail","limit":limit})).is_err());
     }
     let quiet = s.dispatch(&json!({"op":"notify_settings"})).unwrap();
-    assert_eq!(quiet, json!({"enabled":true,"preview":false,"muted":[]}));
+    assert_eq!(
+        quiet,
+        json!({"enabled":true,"preview":false,"muted":[],"agents":true,"sound":false})
+    );
     let muted = s
         .dispatch(&json!({"op":"notify_settings","room":"abc","muted":true,"preview":true}))
         .unwrap();
     assert_eq!(
         muted,
-        json!({"enabled":true,"preview":true,"muted":["abc"]})
+        json!({"enabled":true,"preview":true,"muted":["abc"],"agents":true,"sound":false})
+    );
+    let loud = s
+        .dispatch(&json!({"op":"notify_settings","sound":true,"agents":false}))
+        .unwrap();
+    assert_eq!(
+        (loud["agents"].clone(), loud["sound"].clone()),
+        (json!(false), json!(true))
     );
     for bad in [
         json!({"op":"notify_settings","enabled":"no"}),
+        json!({"op":"notify_settings","sound":"/tmp/chime.wav"}),
         json!({"op":"notify_settings","room":"abc"}),
         json!({"op":"notify_settings","muted":true}),
         json!({"op":"notify_settings","room":"a/b","muted":true}),

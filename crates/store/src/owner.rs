@@ -11,6 +11,10 @@ pub struct NotifySettings {
     pub enabled: bool,
     pub preview: bool,
     pub muted: Vec<String>,
+    /// Alert when a local agent starts to need the owner (agent watch).
+    pub agents: bool,
+    /// Play a short sound with agent alerts.
+    pub sound: bool,
 }
 const MAX_MUTED: usize = 512;
 fn room_id(room: &str) -> bool {
@@ -40,7 +44,12 @@ impl Store {
                 enabled INTEGER NOT NULL, preview INTEGER NOT NULL
              ) STRICT;
              INSERT OR IGNORE INTO owner_notify VALUES(1,1,0);
-             CREATE TABLE IF NOT EXISTS owner_muted(room TEXT PRIMARY KEY NOT NULL) STRICT;",
+             CREATE TABLE IF NOT EXISTS owner_muted(room TEXT PRIMARY KEY NOT NULL) STRICT;
+             CREATE TABLE IF NOT EXISTS owner_notify_agents(
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                agents INTEGER NOT NULL, sound INTEGER NOT NULL
+             ) STRICT;
+             INSERT OR IGNORE INTO owner_notify_agents VALUES(1,1,0);",
         )?;
         Ok(store)
     }
@@ -56,11 +65,26 @@ impl Store {
         let muted = q
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
+        let (agents, sound) = self.0.query_row(
+            "SELECT agents,sound FROM owner_notify_agents WHERE singleton=1",
+            [],
+            |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
+        )?;
         Ok(NotifySettings {
             enabled,
             preview,
             muted,
+            agents,
+            sound,
         })
+    }
+    /// Agent watch alerts: whether to alert, and whether to play a sound.
+    pub fn set_agent_alerts(&mut self, agents: Option<bool>, sound: Option<bool>) -> Result<()> {
+        self.0.execute(
+            "UPDATE owner_notify_agents SET agents=COALESCE(?1,agents),sound=COALESCE(?2,sound) WHERE singleton=1",
+            params![agents, sound],
+        )?;
+        Ok(())
     }
     pub fn set_notify(&mut self, enabled: Option<bool>, preview: Option<bool>) -> Result<()> {
         self.0.execute(
@@ -220,9 +244,12 @@ mod tests {
             NotifySettings {
                 enabled: true,
                 preview: false,
-                muted: vec![]
+                muted: vec![],
+                agents: true,
+                sound: false,
             }
         );
+        db.set_agent_alerts(None, Some(true)).unwrap();
         db.set_notify(None, Some(true)).unwrap();
         db.set_muted("abc123", true).unwrap();
         db.set_muted("abc123", true).unwrap();
@@ -232,7 +259,7 @@ mod tests {
         drop(db);
         let mut db = Store::owner_store(&dir).unwrap();
         let saved = db.notify_settings().unwrap();
-        assert!(saved.enabled && saved.preview);
+        assert!(saved.enabled && saved.preview && saved.agents && saved.sound);
         assert_eq!(saved.muted, vec!["abc123".to_owned()]);
         db.set_notify(Some(false), None).unwrap();
         db.set_muted("abc123", false).unwrap();

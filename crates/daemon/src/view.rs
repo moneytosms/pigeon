@@ -7,7 +7,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         Some("send") => &["text", "room", "target", "reply_to", "channel"],
         Some("tail") => &["room", "limit", "channel"],
         Some("read") => &["room", "through"],
-        Some("notify_settings") => &["enabled", "preview", "room", "muted"],
+        Some("notify_settings") => &["enabled", "preview", "room", "muted", "agents", "sound"],
         Some("presence") => &["mode", "status"],
         Some("search") => &["query", "room", "limit"],
         Some("channels") => &["room"],
@@ -121,7 +121,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
                     "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
                     "enabled" | "paused" | "claude" | "codex" | "antigravity" | "opencode"
                     | "refresh" | "quotas" | "force" | "preview" | "muted" | "archived"
-                    | "unattended" => v.is_boolean(),
+                    | "unattended" | "agents" | "sound" => v.is_boolean(),
                     "every" => v.as_u64().is_some_and(|n| (20..=480).contains(&n)),
                     // The autonomy clearance confirms with a boolean; the agent
                     // board confirms with the shown runs per day.
@@ -213,6 +213,9 @@ mod tests {
         ));
         assert!(!allowed(&json!({"op":"notify_settings","preview":"yes"})));
         assert!(!allowed(&json!({"op":"notify_settings","sound":"/tmp/x"})));
+        assert!(allowed(
+            &json!({"op":"notify_settings","agents":false,"sound":true})
+        ));
         assert!(allowed(
             &json!({"op":"search","query":"lunch","room":"r","limit":20})
         ));

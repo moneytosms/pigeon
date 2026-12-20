@@ -1,11 +1,16 @@
 // Decides which mentions and requests deserve a system notification. Pure so
 // it can be tested; delivery and permission live in the workspace.
 import type { Inbox, Message, Room } from "./view-api.ts";
+import { doing, type WatchAgent } from "./watch-model.ts";
 
 export type NotifySettings = {
   enabled: boolean;
   preview: boolean;
   muted: string[];
+  /** Alert when a local agent starts to need you. Older daemons omit it. */
+  agents?: boolean;
+  /** Play a short sound with agent alerts. */
+  sound?: boolean;
 };
 export function presenceNotifications(settings: NotifySettings, mode?: "available" | "dnd" | "auto") {
   return mode === "dnd" || mode === "auto" ? { ...settings, enabled: false } : settings;
@@ -14,6 +19,8 @@ export type Alert = {
   key: string;
   room: string;
   request?: string;
+  /** An agent watch key: the alert opens the Agents page. */
+  agent?: string;
   title: string;
   body: string;
 };
@@ -107,6 +114,50 @@ export function requestAlerts(
         ? `A draft for ${asker} is ready to review`
         : `${asker} asked your pigeon${where}`,
       body: settings.preview ? clip(q.question) : "Review it in Requests.",
+    });
+  }
+  return alerts;
+}
+
+type AgentLite = Pick<
+  WatchAgent,
+  | "key"
+  | "name"
+  | "needs_you"
+  | "state"
+  | "state_at"
+  | "why"
+  | "tool"
+  | "detail"
+  | "sub"
+  | "quiet"
+  | "looping"
+  | "place"
+>;
+
+/// Agents that started to need you since the last look: a permission prompt
+/// or question, a failure, a possible loop or a long silence. Nothing on the
+/// first load, while the Agents page is in front, or with agent alerts off.
+export function agentAlerts(
+  before: AgentLite[] | undefined,
+  after: AgentLite[],
+  settings: NotifySettings,
+  view: { visible: boolean; agents: boolean },
+): Alert[] {
+  if (!before || !settings.enabled || settings.agents === false) return [];
+  if (view.visible && view.agents) return [];
+  const alerts: Alert[] = [];
+  for (const a of after) {
+    if (!a.needs_you) continue;
+    const prior = before.find((p) => p.key === a.key);
+    if (prior?.needs_you) continue;
+    const why = doing(a as WatchAgent) || "It needs you.";
+    alerts.push({
+      key: `agent:${a.key}:${a.state}:${a.state_at}`,
+      room: "",
+      agent: a.key,
+      title: `${clip(a.name, 48)} needs you${a.place ? ` in ${clip(a.place, 48)}` : ""}`,
+      body: settings.preview ? clip(why) : "Open Agents to see why.",
     });
   }
   return alerts;

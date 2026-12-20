@@ -24,6 +24,19 @@ Prompts, shell commands, tool input and output, edits and answers are dropped in
 
 States: **needs you** (permission prompt or question, a failure, the same tool call five times in a row, or a working agent silent for ten minutes), **working**, **your turn** (finished a turn), **finished**. Freshness is *live* (under 2 minutes), *recent* (under an hour) or *stale*: a report is evidence, not proof the process still runs.
 
+## Alerts
+
+When an agent starts to need you (a permission prompt or question, a failure, a possible loop or ten silent minutes), Pigeon shows a system notification, or an in-window notice when system notifications are off. Choosing it opens **Agents**. Each wait alerts once; nothing alerts on the first look, while the Agents page is in front, in Do not disturb or Auto, or with notifications off. With **Show message text in notifications** off, the alert says only which agent needs you, not why.
+
+**Settings › Notifications** has **Alert me when an agent needs you** (on by default) and **Play a sound with agent alerts** (off by default). The sound is a short chirp made in the app; it never plays a file or address. From a terminal:
+
+```sh
+pigeon notify agents on|off
+pigeon notify sound on|off
+```
+
+The app keeps checking every few seconds while its window is open, and about every 15 seconds while it is hidden.
+
 ## Names and sprites
 
 Every agent gets a stable bird name (`Hazel Egret`) and a pixel sprite and color from its id. Subagents take their parent's look and are named `Parent · Explore`.

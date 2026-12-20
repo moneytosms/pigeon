@@ -145,6 +145,27 @@ export function Settings({
                   }}
                 />
               </div>
+              <div className="notify-toggle">
+                <span>Alert me when an agent needs you</span>
+                <Toggle
+                  label="Alert me when an agent needs you"
+                  checked={notify.agents !== false}
+                  onChange={(agents) => {
+                    if (!busy && notify.enabled) changeNotify({ agents });
+                  }}
+                />
+              </div>
+              <div className="notify-toggle">
+                <span>Play a sound with agent alerts</span>
+                <Toggle
+                  label="Play a sound with agent alerts"
+                  checked={!!notify.sound}
+                  onChange={(sound) => {
+                    if (!busy && notify.enabled && notify.agents !== false)
+                      changeNotify({ sound });
+                  }}
+                />
+              </div>
               <small>
                 {permission === "granted"
                   ? "Shown as system notifications."
