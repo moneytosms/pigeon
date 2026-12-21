@@ -17,6 +17,15 @@ a finished release: see [what still needs field evidence](https://github.com/mon
   through hook settings that you merge yourself; hooks send events and ids,
   never prompts. Name agents, pick a sprite and see stuck or looping agents.
   Codex reports finished turns only.
+  - Alerts, with an optional sound, when an agent starts to need you
+    (`pigeon notify agents|sound on|off`).
+  - Estimated cost and tokens per agent, and a total, when usage is on.
+  - Pin and tag agents and folders, and group the list by state, folder or
+    tag (`pigeon watch pin|unpin|tag`).
+  - Pause, stop, message and peek at Claude Code agents from Pigeon, with
+    opt-in control hooks (`pigeon watch setup claude --control`).
+  - Review the files an agent changed, patch by patch, and send it feedback
+    (`pigeon watch changes|diff`).
 - **Board:** `pigeon board` and the **Board** page keep milestones, lists and
   lanes, with progress, Kanban, table and activity views and an estimated
   finish range. An optional agent-built board can refresh on a timer you
@@ -77,11 +86,18 @@ Nothing in these views leaves your computer.
 - Every release asset has a GitHub build provenance attestation, and CI audits
   dependencies.
 
+### Removed
+
+- The early browser previews: tab and server rooms, the Node browser relay,
+  the Node companion bridge and session hooks, and the private review
+  preview. The owner web view and the browser guest page replace them.
+
 ### Known limits
 
 - Independent-network field trials and signed-in provider runs are still open
   (milestone 1 issues #3 to #20). The ACP agents and `auto` are untested with
-  signed-in accounts.
+  signed-in accounts. Agent control (pause, stop, message, peek) has been
+  checked against a test daemon, not yet in a real Claude Code session.
 - No Windows package. The Windows desktop preview stays a CI artifact.
 - Browser guests, invites, approvals and removals need the host's daemon
   running. Direct delivery without the host lasts up to an hour.
