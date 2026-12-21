@@ -475,3 +475,14 @@
   .workspace .watch-timeline-row { grid-template-columns: 64px 20px minmax(0, 1fr); }
   .workspace .watch-timeline-row > span { grid-column: 3; white-space: normal; }
 }
+.workspace .watch-find { gap: 12px; align-items: end; flex-wrap: wrap; }
+.workspace .watch-group { display: grid; gap: 6px; color: var(--muted); }
+.workspace .watch-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; align-items: center; }
+.workspace .watch-tag {
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--subtle);
+}
+.workspace .watch-pinned svg { width: 14px; height: 14px; color: var(--subtle); }

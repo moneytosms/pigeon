@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { GitBranch, Pencil, Radio, Trash2, X } from "lucide-react";
+import {
+  GitBranch,
+  Pencil,
+  Pin,
+  PinOff,
+  Radio,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { API } from "./view-api.ts";
 import { Sprite } from "./watch-sprite.tsx";
 import { ProviderIcon, providerName } from "./provider-icon.tsx";
@@ -14,13 +22,15 @@ import {
   errorText,
   eventLabel,
   finishedCount,
+  grouped,
   labelRequest,
+  matches,
   layout,
   liveLine,
-  sections,
   spend,
   stateLabel,
   totalSpend,
+  type GroupBy,
   type LabelForm,
   type WatchAgent,
   type WatchView,
@@ -108,6 +118,7 @@ function Editor({
     task: agent.task ?? "",
     sprite: agent.sprite,
     color: agent.color,
+    tags: (agent.own_tags ?? []).join(", "),
   });
   const [folder, everyone] = useState(false);
   const [problem, warn] = useState("");
@@ -118,7 +129,7 @@ function Editor({
     try {
       const req = labelRequest(
         folder ? agent.folder : agent.key,
-        clear ? { name: "", task: "", sprite: "", color: "" } : form,
+        clear ? { name: "", task: "", sprite: "", color: "" } : folder ? { ...form, tags: undefined } : form,
         folder ? "folder" : "agent",
       );
       done(await api<WatchView>(req));
@@ -154,6 +165,16 @@ function Editor({
           onChange={(e) => edit({ ...form, task: e.target.value })}
         />
       </label>
+      {!folder && (
+        <label>
+          Tags
+          <input
+            value={form.tags ?? ""}
+            placeholder="release, docs"
+            onChange={(e) => edit({ ...form, tags: e.target.value })}
+          />
+        </label>
+      )}
       <fieldset>
         <legend>Sprite</legend>
         <div className="watch-picks">
@@ -236,6 +257,20 @@ function AgentCard({
       warn(errorText(e));
     }
   };
+  const pin = async () => {
+    try {
+      update(
+        await api<WatchView>({
+          op: "watch_label",
+          key: agent.key,
+          pinned: !agent.own_pinned,
+        }),
+      );
+      warn("");
+    } catch (e) {
+      warn(errorText(e));
+    }
+  };
   return (
     <li
       className={`watch-card state-${agent.state}${agent.needs_you ? " needs" : ""}${agent.parent ? " child" : ""}`}
@@ -269,6 +304,20 @@ function AgentCard({
       {agent.task && (
         <p className="watch-task" dir="auto">
           {agent.task}
+        </p>
+      )}
+      {(!!agent.tags?.length || (agent.pinned && !agent.parent)) && (
+        <p className="watch-tags">
+          {agent.pinned && !agent.parent && (
+            <span className="watch-pinned" title="Pinned">
+              <Pin />
+            </span>
+          )}
+          {(agent.tags ?? []).map((t) => (
+            <span key={t} className="watch-tag" dir="auto">
+              #{t}
+            </span>
+          ))}
         </p>
       )}
       {open && (
@@ -307,6 +356,12 @@ function AgentCard({
               <button onClick={() => setEditing(true)}>
                 <Pencil /> Name and look
               </button>
+              {!agent.parent && (
+                <button onClick={() => void pin()} aria-pressed={!!agent.own_pinned}>
+                  {agent.own_pinned ? <PinOff /> : <Pin />}{" "}
+                  {agent.own_pinned ? "Unpin" : "Pin"}
+                </button>
+              )}
               {(agent.state === "done" ||
                 agent.state === "failed" ||
                 agent.fresh === "stale") && (
@@ -452,6 +507,9 @@ export function AgentWatch({
   const tab = selectedView;
   const [finished, showFinished] = useState(false);
   const [query, search] = useState("");
+  const [by, groupBy] = useState<GroupBy>(
+    () => (localStorage.getItem("watch-group") as GroupBy | null) ?? "state",
+  );
   const [actionProblem, warnAction] = useState("");
   const [open, setOpen] = useState<string>();
   const toggle = (key: string) => setOpen((k) => (k === key ? undefined : key));
@@ -472,9 +530,9 @@ export function AgentWatch({
   };
   const names = new Map(view?.agents.map((a) => [a.key, a]) ?? []);
   const hidden = view ? finishedCount(view) : 0;
-  const filtered = view ? sections(view, finished).map((section) => ({
+  const filtered = view ? grouped(view, finished, by).map((section) => ({
     ...section,
-    agents: section.agents.filter((a) => [a.name, a.task, a.place, a.folder, stateLabel(a)].some((v) => v?.toLowerCase().includes(query.trim().toLowerCase()))),
+    agents: section.agents.filter((a) => matches(a, query)),
   })).filter((section) => section.agents.length) : [];
   return (
     <section className="watch">
@@ -523,9 +581,25 @@ export function AgentWatch({
             )}
           </div>
           {tab === "List" && (
-            <label className="watch-search">Find an agent
-              <input type="search" value={query} onChange={(e) => search(e.target.value)} placeholder="Name, task, folder or state" />
-            </label>
+            <div className="row watch-find">
+              <label className="watch-search">Find an agent
+                <input type="search" value={query} onChange={(e) => search(e.target.value)} placeholder="Name, task, folder, state or #tag" />
+              </label>
+              <label className="watch-group">Group by
+                <select
+                  value={by}
+                  onChange={(e) => {
+                    const next = e.target.value as GroupBy;
+                    localStorage.setItem("watch-group", next);
+                    groupBy(next);
+                  }}
+                >
+                  <option value="state">State</option>
+                  <option value="folder">Folder</option>
+                  <option value="tag">Tag</option>
+                </select>
+              </label>
+            </div>
           )}
           {(tab === "Live" || tab === "List") && (
             <div className="row spread">

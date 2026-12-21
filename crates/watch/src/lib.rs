@@ -17,6 +17,9 @@ pub const MAX_STEPS: usize = 40;
 pub const MAX_LABELS: usize = 500;
 pub const MAX_NAME: usize = 40;
 pub const MAX_TASK: usize = 120;
+/// Tags per label, and characters per tag.
+pub const MAX_TAGS: usize = 6;
+pub const MAX_TAG: usize = 24;
 const MAX_WHY: usize = 160;
 const MAX_DETAIL: usize = 80;
 const MAX_FOLDER: usize = 1024;
@@ -174,12 +177,44 @@ pub struct Label {
     pub color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
+    /// Pinned agents and folders sort first in the list.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 impl Label {
     fn is_empty(&self) -> bool {
-        self.name.is_none() && self.sprite.is_none() && self.color.is_none() && self.task.is_none()
+        self.name.is_none()
+            && self.sprite.is_none()
+            && self.color.is_none()
+            && self.task.is_none()
+            && !self.pinned
+            && self.tags.is_empty()
     }
+}
+
+/// Clean, de-duplicate (ignoring case) and bound a list of tags.
+fn tags_of(v: &Value) -> Result<Vec<String>, String> {
+    let list = v.as_array().ok_or("invalid_tags")?;
+    if list.len() > MAX_TAGS {
+        return Err("invalid_tags".into());
+    }
+    let mut out: Vec<String> = Vec::new();
+    for t in list {
+        let t = t.as_str().ok_or("invalid_tags")?;
+        if t.chars().count() > MAX_TAG {
+            return Err("invalid_tags".into());
+        }
+        let Some(t) = clean(t.trim_start_matches('#'), MAX_TAG) else {
+            continue;
+        };
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(&t)) {
+            out.push(t);
+        }
+    }
+    Ok(out)
 }
 
 /// Labels are kept per agent (`agent:KEY`) or per folder (`folder:PATH`); a
@@ -542,6 +577,15 @@ impl Watch {
         if let Some(v) = field("color", 0, &COLORS)? {
             label.color = v;
         }
+        match req.get("pinned") {
+            None | Some(Value::Null) => {}
+            Some(Value::Bool(b)) => label.pinned = *b,
+            Some(_) => return Err("invalid_pinned".into()),
+        }
+        match req.get("tags") {
+            None | Some(Value::Null) => {}
+            Some(v) => label.tags = tags_of(v)?,
+        }
         if label.is_empty() {
             self.labels.remove(target);
         } else {
@@ -621,7 +665,25 @@ impl Watch {
             .and_then(|l| l.task.clone())
             .or_else(|| a.title.clone())
             .or_else(|| folder.and_then(|l| l.task.clone()));
-        json!({"name": name, "sprite": sprite, "color": color, "task": task, "named": own.and_then(|l| l.name.as_ref()).is_some()})
+        // Subagents follow their parent's pin; tags add up from the folder,
+        // the parent and the agent itself.
+        let parent_label = parent.and_then(|p| self.labels.get(&format!("agent:{}", p.key)));
+        let pinned = [own, parent_label, folder]
+            .iter()
+            .flatten()
+            .any(|l| l.pinned);
+        let mut tags: Vec<String> = Vec::new();
+        for l in [folder, parent_label, own].into_iter().flatten() {
+            for t in &l.tags {
+                if !tags.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+                    tags.push(t.clone());
+                }
+            }
+        }
+        json!({"name": name, "sprite": sprite, "color": color, "task": task,
+            "named": own.and_then(|l| l.name.as_ref()).is_some(),
+            "pinned": pinned, "own_pinned": own.is_some_and(|l| l.pinned),
+            "tags": tags, "own_tags": own.map(|l| l.tags.clone()).unwrap_or_default()})
     }
 
     fn name_of(&self, a: &Agent) -> String {

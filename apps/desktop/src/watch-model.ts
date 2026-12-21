@@ -36,6 +36,14 @@ export type WatchAgent = {
   color: string;
   task: string | null;
   named: boolean;
+  /** Pinned here, by its parent or by its folder. Older daemons omit it. */
+  pinned?: boolean;
+  /** Pinned by its own label. */
+  own_pinned?: boolean;
+  /** Tags from its folder, its parent and itself. */
+  tags?: string[];
+  /** Tags set on this agent only. */
+  own_tags?: string[];
   /** Local usage for this session, helpers included. Top-level agents only,
    * and only with usage turned on and a matching transcript. */
   usage?: AgentUsage;
@@ -102,6 +110,8 @@ export const COLORS = [
 ] as const;
 export const MAX_NAME = 40;
 export const MAX_TASK = 120;
+export const MAX_TAGS = 6;
+export const MAX_TAG = 24;
 
 export function ago(now: number, at: number) {
   const s = Math.max(0, now - at);
@@ -179,6 +189,7 @@ export function sections(view: WatchView, finished: boolean): Section[] {
   );
   const children = (key: string) => view.agents.filter((a) => a.parent === key);
   const groups: [string, (a: WatchAgent) => boolean][] = [
+    ["Pinned", (a) => !!a.pinned],
     [
       "Needs you",
       (a) => a.needs_you || children(a.key).some((c) => c.needs_you),
@@ -199,6 +210,76 @@ export function sections(view: WatchView, finished: boolean): Section[] {
     }
     if (list.length) out.push({ title, agents: list });
   }
+  return out;
+}
+
+export type GroupBy = "state" | "folder" | "tag";
+
+/** The list grouped by state (the default), folder or tag. Pinned agents come
+ * first in every grouping; an agent with two tags shows under both. */
+export function grouped(
+  view: WatchView,
+  finished: boolean,
+  by: GroupBy,
+): Section[] {
+  if (by === "state") return sections(view, finished);
+  const roots = view.agents.filter(
+    (a) => !a.parent || !view.agents.some((p) => p.key === a.parent),
+  );
+  const children = (key: string) => view.agents.filter((a) => a.parent === key);
+  const shown = (a: WatchAgent) =>
+    finished || a.needs_you || (a.state !== "done" && a.state !== "failed");
+  const out: Section[] = [];
+  const pinned = roots.filter((a) => a.pinned);
+  if (pinned.length)
+    out.push({
+      title: "Pinned",
+      agents: pinned.flatMap((a) => [a, ...children(a.key)]),
+    });
+  const rest = roots.filter((a) => !a.pinned && shown(a));
+  const buckets = new Map<string, WatchAgent[]>();
+  const put = (title: string, a: WatchAgent) => {
+    const list = buckets.get(title) ?? [];
+    list.push(a, ...children(a.key));
+    buckets.set(title, list);
+  };
+  for (const a of rest) {
+    if (by === "folder") {
+      const f = view.folders.find((x) => x.folder === a.folder);
+      put(f?.label?.name ?? (a.place || "Unknown folder"), a);
+    } else if (a.tags?.length) {
+      for (const t of a.tags) put(`#${t}`, a);
+    } else put("No tag", a);
+  }
+  const titles = [...buckets.keys()].sort((x, y) =>
+    x === "No tag" ? 1 : y === "No tag" ? -1 : x.localeCompare(y),
+  );
+  for (const title of titles) out.push({ title, agents: buckets.get(title)! });
+  return out;
+}
+
+/** Search by name, task, folder, state or tag. `#tag` matches that tag only. */
+export function matches(a: WatchAgent, query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  if (q.startsWith("#") && q.length > 1)
+    return (a.tags ?? []).some((t) => t.toLowerCase() === q.slice(1));
+  return [a.name, a.task, a.place, a.folder, stateLabel(a), ...(a.tags ?? [])].some(
+    (v) => v?.toLowerCase().includes(q),
+  );
+}
+
+/** Tags typed as "release, docs #ui": split, trimmed, unique, bounded. */
+export function parseTags(text: string) {
+  const out: string[] = [];
+  for (const raw of text.split(/[,\s]+/)) {
+    const t = raw.replace(/^#+/, "").trim();
+    if (!t) continue;
+    if ([...t].length > MAX_TAG)
+      throw Error(`Use tags of ${MAX_TAG} characters or fewer.`);
+    if (!out.some((o) => o.toLowerCase() === t.toLowerCase())) out.push(t);
+  }
+  if (out.length > MAX_TAGS) throw Error(`Use ${MAX_TAGS} tags or fewer.`);
   return out;
 }
 
@@ -226,6 +307,8 @@ export type LabelForm = {
   task: string;
   sprite: string;
   color: string;
+  /** Comma or space separated; left out of the request when undefined. */
+  tags?: string;
 };
 
 /** Build a `watch_label` request; only the view's allowed keys and values. */
@@ -244,7 +327,7 @@ export function labelRequest(
     throw Error("Pick one of the sprites shown.");
   if (form.color && !(COLORS as readonly string[]).includes(form.color))
     throw Error("Pick one of the colors shown.");
-  return {
+  const req: { op: "watch_label"; [field: string]: string | string[] } = {
     op: "watch_label",
     key,
     scope,
@@ -253,6 +336,8 @@ export function labelRequest(
     sprite: form.sprite,
     color: form.color,
   };
+  if (form.tags !== undefined) req.tags = parseTags(form.tags);
+  return req;
 }
 
 export type GraphNode = {
@@ -351,6 +436,8 @@ export function errorText(e: unknown) {
     invalid_sprite: "Pick one of the sprites shown.",
     invalid_color: "Pick one of the colors shown.",
     too_many_labels: "Too many saved names. Forget some finished agents first.",
+    invalid_tags: "Use up to 6 short tags.",
+    invalid_pinned: "Couldn’t change the pin. Try again.",
     unavailable: "Pigeon isn't running. Start it and try again.",
   };
   return known[code] ?? (code.length < 120 ? code : "Something went wrong.");

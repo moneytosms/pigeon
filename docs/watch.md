@@ -54,6 +54,17 @@ pigeon watch forget finished
 
 Sprites: pigeon, owl, crow, parrot, robot, ghost, slime, cat. Colors: coral, amber, lime, teal, sky, violet, rose, slate. In the app, open an agent and choose **Name and look**.
 
+## Pins, tags and groups
+
+Pin an agent to keep it at the top of the list, whatever its state (finished pinned agents stay visible). Tags are short words, up to six per agent or folder; a folder's tags apply to every agent there, and helpers take their parent's pin and tags. In the app, open an agent and choose **Pin**, or **Name and look** for tags. In **List**, group by state, folder or tag, and search by name, task, folder, state or tag (`#release` matches that tag only).
+
+```sh
+pigeon watch pin claude:SESSION
+pigeon watch unpin claude:SESSION
+pigeon watch tag claude:SESSION release docs   # no tags clears them
+pigeon watch tag --folder ~/Projects/sva sva
+```
+
 ## Views
 
 - **Live:** graph of agents and subagents, one live line each: folders on the left, agents in the middle, subagents (and their subagents) to the right. Edges to working agents move.
@@ -68,7 +79,7 @@ The **Agents** sidebar item shows how many agents need you.
 | Operation | Fields | Reply data |
 |---|---|---|
 | `watch` | none | `{agents,folders,timeline,counts,needs_you,sprites,colors,now}` |
-| `watch_label` | `key,scope?,name?,sprite?,color?,task?` | The watch view. `scope` is `agent` (default, key is the agent key) or `folder` (key is the folder). An empty field clears it. |
+| `watch_label` | `key,scope?,name?,sprite?,color?,task?,pinned?,tags?` | The watch view. `scope` is `agent` (default, key is the agent key) or `folder` (key is the folder). An empty field clears it; `pinned` is a boolean and `tags` a list of up to six (an empty list clears them). |
 | `watch_forget` | `key` | The watch view. `finished` drops every finished agent. |
 | `watch_event` | Owner socket only: `provider,session,event,agent?,sub?,tool?,detail?,fingerprint?,why?,folder?,branch?,title?,parent?` | `{ok:true}` |
 

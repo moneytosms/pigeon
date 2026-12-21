@@ -16,6 +16,9 @@ pub const HELP: &str = r#"pigeon watch [COMMAND]
   watch                              Your agents: who needs you, who is working
   watch name KEY NAME [--sprite S] [--color C] [--task TEXT]
   watch name --folder PATH NAME ...  Name every agent that starts in PATH
+  watch pin|unpin KEY                Keep an agent at the top of the list
+  watch tag KEY [TAG...]             Set an agent's tags (none clears them)
+  watch pin|tag --folder PATH ...    The same for every agent in PATH
   watch forget KEY|finished          Drop one agent, or every finished one
   watch setup claude|codex|generic   Print the hook setup to paste
   watch hook claude|codex|generic    Called by agent hooks (reads stdin)
@@ -140,6 +143,27 @@ fn parse(args: &[String]) -> Result<Value, String> {
             Some([key]) => Ok(json!({"op":"watch_forget","key":key})),
             _ => Err("watch forget KEY|finished".into()),
         },
+        Some(verb @ ("pin" | "unpin" | "tag")) => {
+            let mut req = json!({"op":"watch_label","scope":"agent"});
+            let mut words: Vec<&String> = Vec::new();
+            for a in &args[1..] {
+                if a == "--folder" {
+                    req["scope"] = json!("folder");
+                } else {
+                    words.push(a);
+                }
+            }
+            let (key, tags) = words.split_first().ok_or("watch pin|unpin|tag KEY")?;
+            req["key"] = json!(key);
+            if verb == "tag" {
+                req["tags"] = json!(tags);
+            } else if !tags.is_empty() {
+                return Err(format!("watch {verb} KEY"));
+            } else {
+                req["pinned"] = json!(verb == "pin");
+            }
+            Ok(req)
+        }
         Some("name") => {
             let mut req = json!({"op":"watch_label","scope":"agent"});
             let mut words = Vec::new();
@@ -263,8 +287,30 @@ pub fn render(v: &Value) -> String {
                 format!(" ({branch})")
             },
         ));
-        if !s("task").is_empty() {
-            out.push_str(&format!("{indent}  {}\n", s("task")));
+        let tags: Vec<String> = a["tags"]
+            .as_array()
+            .map(|t| {
+                t.iter()
+                    .filter_map(Value::as_str)
+                    .map(|t| format!("#{}", clean(t)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let pin = if a["pinned"] == true && !a["parent"].is_string() {
+            "pinned"
+        } else {
+            ""
+        };
+        let extra = [pin.to_owned(), tags.join(" ")]
+            .into_iter()
+            .filter(|x| !x.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        match (s("task").is_empty(), extra.is_empty()) {
+            (false, false) => out.push_str(&format!("{indent}  {} · {extra}\n", s("task"))),
+            (false, true) => out.push_str(&format!("{indent}  {}\n", s("task"))),
+            (true, false) => out.push_str(&format!("{indent}  {extra}\n")),
+            (true, true) => {}
         }
     }
     out
@@ -357,6 +403,24 @@ mod tests {
         assert!(parse(&args(&["name"])).is_err());
         assert!(parse(&args(&["explode"])).is_err());
         assert!(parse(&args(&["name", "k", "--sprite"])).is_err());
+        assert_eq!(
+            parse(&args(&["pin", "claude:s1"])).unwrap(),
+            json!({"op":"watch_label","scope":"agent","key":"claude:s1","pinned":true})
+        );
+        assert_eq!(
+            parse(&args(&["unpin", "--folder", "/w/sva"])).unwrap(),
+            json!({"op":"watch_label","scope":"folder","key":"/w/sva","pinned":false})
+        );
+        assert_eq!(
+            parse(&args(&["tag", "claude:s1", "release", "docs"])).unwrap()["tags"],
+            json!(["release", "docs"])
+        );
+        assert_eq!(
+            parse(&args(&["tag", "claude:s1"])).unwrap()["tags"],
+            json!([])
+        );
+        assert!(parse(&args(&["pin"])).is_err());
+        assert!(parse(&args(&["pin", "k", "extra"])).is_err());
     }
     #[test]
     fn setup_snippets_name_only_this_binary() {
