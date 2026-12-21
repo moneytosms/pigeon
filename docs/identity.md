@@ -115,7 +115,15 @@ prompts. The race is between two threads in a mock, not OS processes.
 A green result is not permission to enable either adapter. Run the separate
 [offline Iroh key-format check](device-field-gate.md) before a field trial.
 
-**Next: disposable platform trials, not implemented.** Run outside normal
+**Runs in CI for the opt-in room key store.** The Checks workflow's
+`keychain` job runs `cargo test --locked -p pigeon-keychain -- --ignored`
+against a disposable GNOME Keyring on a private session bus (Ubuntu 24.04)
+and a temporary unlocked legacy keychain (macOS 15). That covers create-only storing
+and reading back the seed for `PIGEON_KEYCHAIN=1`. It does not verify
+app isolation: the runner is unsigned and the macOS store is the legacy file
+keychain.
+
+**Next: signed, isolated platform trials, not run yet.** Run outside normal
 PR jobs, in a fresh test account or VM with no user credentials. Use a
 dedicated test-only service namespace and a random scope per run. Only
 access the exact item created for this run. Do not enumerate accounts or
