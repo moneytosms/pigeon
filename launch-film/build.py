@@ -1,6 +1,6 @@
 """Rebuild from embedded vectors, screen crops and the original procedural scores.
 
-Usage: build.py OUT [launch] [tour]   (both films when none is named)
+Usage: build.py OUT [launch]
 """
 from pathlib import Path
 import importlib, os, sys, subprocess, shutil, tempfile
@@ -8,8 +8,7 @@ from PIL import Image
 
 # name: (scenes module, score module, captions, title, poster time)
 FILMS={
- 'launch':('film','score','captions.vtt','Pigeon | One quick question',57.9),
- 'tour':('tour','tour_score','tour.vtt','Pigeon | Feature tour',3.0),
+ 'launch':('film','score','captions.vtt','Pigeon | Launch film',21.8),
 }
 
 

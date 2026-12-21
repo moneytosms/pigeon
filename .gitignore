@@ -18,8 +18,6 @@
 
 /site/assets/launch.mp4
 /site/assets/launch.webm
-/site/assets/tour.mp4
-/site/assets/tour.webm
 # Optional private Node test totals (never commit)
 .pigeon-checks-v1
 

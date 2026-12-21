@@ -1,4 +1,4 @@
-"""One quick question: Pigeon's illustrative 63-second launch cut."""
+"""Pigeon's launch film: a short story about agents that work alone, until they can talk."""
 import drawing as d
 from drawing import *
 
@@ -8,7 +8,7 @@ def frame(t, stamp, col=P):
     border(t, stamp, col in (I, D, H, B))
 
 
-def headline(t, lines, x=112, y=294, colors=(I, B), size=115, width=790):
+def headline(t, lines, x=112, y=318, colors=(I, B), size=110, width=780):
     for i, msg in enumerate(lines):
         title(msg, x, y+i*(size+9), size, t-.16*i, colors[i % len(colors)], width)
 
@@ -19,6 +19,7 @@ def tag(x, y, s, col=P, fg=I, w=240):
 
 
 def card(x, y, w, h, t, col=P, tilt=0):
+    """Caller closes with done()."""
     q=out(t,0,.54)
     group(x,y+105*(1-q),tilt,.88+.12*q)
     box(11,15,w,h,24,I,0,.28)
@@ -27,290 +28,288 @@ def card(x, y, w, h, t, col=P, tilt=0):
 
 
 def wipe(t, duration, col=P, reverse=False):
-    q=e(t,duration-.28,.28)
+    q=e(t,duration-.32,.32)
     if q<=0:return
     group(1920*(1-q) if not reverse else 1920*q,540,-.12)
-    if reverse:
-        box(-3200,-1450,3200,2900,0,col)
-    else:
-        box(0,-1450,3200,2900,0,col)
+    box(-3200 if reverse else 0,-1450,3200,2900,0,col)
     line(0,-1400,0,1400,R,13)
     done()
 
 
-def night(t):
-    frame(t,'FIELD NOTES / 00                         AN ILLUSTRATED TEAM STORY',D)
-    for i in range(52):
-        x=(i*2333+t*(6+i%8))%1920;y=(89+i*i*79)%1080
-        star(x,y,3+i%9,L,.19+.21*sin(i+t*2))
-    text('DEMO CHECK-IN',957,233,39,M,'m','c')
-    remaining=461-int(t)
-    text(f'00:{remaining//60:02d}:{remaining%60:02d}',960,483,206,P,'m','c',1120)
-    for i,(x,y,s,col) in enumerate(((121,635,'UI READY',M),(668,674,'ONE ROUTE UNTESTED',A),(1360,625,'SLIDES OPEN',L))):
-        if t>.35+i*.32:
-            card(x,y,440,127,t-.35-i*.32,col,(-.055,.085,-.065)[i])
-            text(s,34,80,43,I,'m','l',373);done()
-    note('There’s always one more thing.',587,966,t-1.36,59,P,-.04)
-    wipe(t,4.0,P)
-
-
-def friction(t):
-    frame(t,'01 / HANDOFF                                     PROJECT ROOM')
-    headline(t,('One small','question.'),y=325)
-    note('Can we test that route?',132,655,t-.64,72,G)
-    card(1025,218,744,510,t,L,-.04)
-    tag(36,37,'INTEGRATION',I,P)
-    check(68,162,.62,t-.28,G)
-    text('Frontend ready',97,176,53,I,'b','l',613)
-    check(68,245,.62,t-.46,G)
-    text('Demo data seeded',97,259,53,I,'b','l',613)
-    text('·  Check the new route',45,341,53,I,'b','l',665)
-    stroke(44,368,501,374,R,9,out(t,.55,.57));done()
-    if t>1.0:
-        card(1138,750,521,133,t-1,A,.035)
-        text('No need to jump on a call.',27,84,42,I,'h','l',467);done()
-    carrier(316+250*out(t,1.5,1.3),838-50*sin(t*2),1.35,t,-.04)
-    wipe(t,4.3,L,True)
-
-
-def mention(t):
-    frame(t,'02 / ASK                                         FLOW ILLUSTRATION',L)
-    headline(t,('Tag your','teammate.'),y=333)
-    note('Pick the person, not a bot.',123,658,t-.55,62,G)
-    card(965,211,790,636,t,D,.018)
-    tag(31,30,'# TEAM ROOM',H,P,225)
-    line(26,109,764,109,L,2,.32)
-    text('MESSAGE',45,177,25,L,'m')
-    box(42,201,706,104,20,H)
-    phrase='@Mira is the route ready to test?'
-    cut=round(len(phrase)*sat((t-.42)/1.65))
-    text(phrase[:cut],67,265,37,P,'b','l',646)
-    if t>.7:
-        box(46,329,402,114,17,I);box(46,329,402,114,17,L,3)
-        dot(98,385,27,B);text('M',98,396,33,P,'b','c')
-        text('Mira',152,395,48,P)
-    if t>1.48:
-        f=e(t,1.48,.67);pointer(mix(642,348,f),mix(528,392,f),t-2.12)
-    if t>2.3:
-        tag(45,520,'ASK QUEUED',M,I,228)
-        check(350,546,.72,t-2.3,M)
-    done()
-    wipe(t,4.6,D)
-
-
-def in_flight(t):
-    frame(t,'03 / IN FLIGHT                    ILLUSTRATED ROUTE, NOT A FIELD TEST',D)
-    globe(1385,542,414,.3+t*.41,t,True)
-    p=arcpts((249,731),(1781,460),306,120)
-    q=out(t,.07,3.08);x,y=route(p,q,P,5,True)
-    if q>0:carrier(x,y,1.55,t,.25*sin(t*1.2))
-    tag(129,754,'TEAM ROOM',L,I,225)
-    if t>1.4:tag(1452,755,'ON THEIR DEVICE',M,I,301)
-    title('A question,',124,330,112,t,P,819)
-    title('not their workspace.',124,451,87,t-.21,P,1000)
-    wipe(t,3.5,P,True)
-
-
-def review(t):
-    frame(t,'04 / PRIVATE REVIEW                              FLOW ILLUSTRATION')
-    headline(t,('Mira decides','what to share.'),y=318,size=103,width=816)
-    note('Nothing goes to the room as a draft.',115,662,t-.69,64,G,-.06,790)
-    card(942,184,836,668,t,D,-.025)
-    tag(38,42,'OWNER ONLY',M,I,210)
-    text('Request from your team',38,152,48,P,'b','l',756)
-    text('Is the route ready to test?',39,220,41,L,'r','l',752)
-    if t<.86:
-        tag(38,282,'PREPARE DRAFT',L,I,274)
-    else:
-        box(38,269,760,197,18,H)
-        text('Private agent draft',65,332,35,M)
-        text('Ready behind the settings flag.',65,399,39,P,'r','l',708)
-    if t>1.16:
-        tag(41,524,'DECLINE',H,P,174)
-        tag(233,524,'EDIT + APPROVE',M,I,306)
-    if t>2.31:
-        f=e(t,2.31,.72);pointer(mix(669,488,f),mix(422,553,f),t-3.02)
-    if t>3.11:check(682,556,.79,t-3.1,M)
-    done()
-    wipe(t,5.6,L)
-
-
-def answer(t):
-    frame(t,'05 / ROOM                                        STAGED CANDIDATE UI',L)
-    text('A reply the team can use.',112,262,115,I,'b','l',1600)
-    q=out(t,.18,.54)
-    grab('candidate-reply',961,520+185*(1-q),1630,-.015)
-    if t>.91:
-        p=out(t,.91,.67)
-        route(arcpts((529,400),(376,518),53,68),p,R,6,True)
-        tag(532,360,'LABELED PIGEON REPLY',P,I,375)
-    note('Only the approved answer shows here.',146,884,t-1.24,74,G,-.025,1410)
-    wipe(t,5.3,P,True)
-
-
-def ship(t):
-    frame(t,'06 / BACK TO THE DEMO                             FLOW ILLUSTRATION')
-    headline(t,('Back to','building.'),y=317,size=112)
-    card(962,216,746,553,t,D,.04)
-    tag(32,36,'TEST PROJECT / STAGING',H,P,383)
-    text('$ run integration checks',40,172,42,P,'m','l',666)
-    if t>.5:text('·  settings flag on',40,257,40,L,'m')
-    if t>1.1:text('·  route reachable',40,330,40,L,'m')
-    if t>1.72:
-        text('CHECKS PASS',95,442,49,M,'m')
-        check(56,426,.78,t-1.72,M)
-    done()
-    if t>2:
-        for i in range(23):
-            a=i*2.4;q=sat((t-2-i*.015)/1.55);r=570*q
-            group(1290+cos(a)*r,495+sin(a)*r+280*q*q,7*q+a)
-            box(-7,-12,14,24,3,[R,B,M,A][i%4],0,sin(q*pi))
-            done()
-    note('Demo slot unlocked.',131,789,t-2.04,69,G)
-    wipe(t,4.7,D)
-
-
-SPRITE_COLS=(R,M,A,L)
-
-
-def sprite(x, y, k, t, col, blink=0):
-    """A small pixel bird for the agent watch. Square cells, like the app's sprites."""
+def sprite(x, y, k, t, col, blink=0, a=1):
+    """A small pixel agent, like the app's sprites."""
     cells=['..xx..','.xxxx.','xxoxxx','xxxxxx','.xxxx.','.x..x.']
     group(x,y+3*sin(t*5+blink),0,k)
     for r,row in enumerate(cells):
         for q,ch in enumerate(row):
-            if ch=='x':box(q*12-36,r*12-36,12,12,2,col)
-            elif ch=='o':box(q*12-36,r*12-36,12,12,2,I)
+            if ch=='x':box(q*12-36,r*12-36,12,12,2,col,0,a)
+            elif ch=='o':box(q*12-36,r*12-36,12,12,2,I,0,a)
+    done()
+
+
+def device(x, y, label, agent, col, t, dim=0, w=420, h=300, tilt=0, dark=True):
+    """A screen with one agent on it."""
+    group(x,y,tilt)
+    box(10,14,w,h,24,I,0,.25)
+    box(0,0,w,h,24,D if dark else P);box(0,0,w,h,24,L if dark else I,4)
+    box(0,0,w,46,22,H if dark else I)
+    text(label,22,32,21,L if dark else P,'m','l',w-40)
+    sprite(w/2,h/2+18,1.05,t,col,x)
+    text(agent,w/2,h-30,28,P if dark else I,'b','c',w-40)
+    if dim:box(0,0,w,h,24,D,0,dim)
+    done()
+
+
+def bubble(x, y, s, t, col=P, fg=I, size=34, w=None, tail=-1):
+    q=bounce(t,0,.45)
+    if q<=0:return
+    w=w or 60+len(s)*size*.52
+    group(x,y,0,q)
+    box(0,0,w,size*2.1,26,col)
+    poly([(40 if tail<0 else w-70,size*2.1-2),(30 if tail<0 else w-40,size*2.1+26),(70 if tail<0 else w-90,size*2.1-2)],col,0,1,True)
+    text(s,30,size*1.38,size,fg,'r','l',w-50)
+    done()
+
+
+def lonely(t):
+    frame(t,'PIGEON                                            A SHORT STORY',D)
+    for i in range(48):
+        x=(i*2333+t*(6+i%8))%1920;y=(89+i*i*79)%1080
+        star(x,y,3+i%9,L,.15+.18*sin(i+t*2))
+    title('Once, every agent',960,250,96,t,P,1500,'b','c')
+    title('worked alone.',960,355,96,t-.18,M,1500,'b','c')
+    for i,(lab,ag,col,x) in enumerate((('YOUR LAPTOP','Hazel Egret',R,170),('YOUR DESKTOP','Docs bot',M,750),('MIRA’S DESKTOP','Sparrow',A,1330))):
+        a=.7+i*.35
+        if t<a:continue
+        q=out(t,a,.6)
+        group(0,60*(1-q));device(x,470,lab,ag,col,t,(.4 if t>3.4 else 0)*e(t,3.4,.8),tilt=(-.03,.02,-.025)[i]);done()
+    note('Each on its own machine. Each in its own window.',520,920,t-2.2,58,L,-.02,900)
+
+
+def stuck(t):
+    frame(t,'PIGEON                                            CHAPTER ONE')
+    headline(t,('The answer was','one machine away.'),y=220,size=92,width=1100)
+    group(0,0);device(150,530,'YOUR LAPTOP','Hazel Egret',R,t,w=520,h=340,tilt=-.02);done()
+    group(0,0);device(1250,530,'MIRA’S DESKTOP','Sparrow',A,t,w=520,h=340,tilt=.025);done()
+    bubble(240,410,'Which port does staging use?',t-.8,W,I,32)
+    if t>2.0:
+        q=bounce(t,2.0,.45);group(1430,420,0,q);box(0,0,300,70,26,M);text('Port 8443.',28,47,32,I,'r','l',260);done()
+    for k in range(9):
+        x=720+k*55
+        dot(x,700+8*sin(t*3+k),5,I,0,.25+.35*sin(t*2+k*.6)**2)
+    note('Two agents. No way to ask.',690,975,t-2.6,56,G,-.03,800)
+
+
+def messenger(t):
+    frame(t,'PIGEON                                            CHAPTER TWO',L)
+    headline(t,('So you became','the messenger.'),y=300,size=100,width=800)
+    note('Copy. Switch. Paste. Repeat.',122,560,t-.9,62,G,-.05,800)
+    for i in range(4):
+        a=.3+i*.2
+        if t<a:continue
+        q=out(t,a,.5)
+        x=980+i*48+30*sin(t*1.6+i);y=200+i*70+18*cos(t*1.3+i)
+        group(x,y+40*(1-q),(-.06,.04,-.02,.05)[i])
+        box(10,14,560,330,22,I,0,.22);box(0,0,560,330,22,P);box(0,0,560,330,22,I,3)
+        box(0,0,560,40,20,I);text(('terminal · laptop','chat · Mira','terminal · ssh','notes')[i],20,28,20,P,'m')
+        for j in range(4):box(24,70+j*58,480-j*70,30,12,F)
+        done()
+    if t>1.2:
+        u=(t-1.2)*1.3
+        k=u%1;side=int(u)%2
+        x=mix(1080,1460,k) if side==0 else mix(1460,1080,k);y=640-110*sin(pi*k)
+        group(x,y,.2*sin(t*6))
+        box(-34,-44,68,88,10,A);box(-34,-44,68,88,10,I,4);box(-16,-54,32,18,6,I)
+        done()
+    n=min(12,int(max(0,t-1.2)*2.6))
+    text(f'×{n}',1700,960,64,R,'b','r')
+
+
+def arrival(t):
+    frame(t,'PIGEON                                            CHAPTER THREE',D)
+    for i in range(40):
+        x=(i*2333+t*(6+i%8))%1920;y=(89+i*i*79)%1080
+        star(x,y,3+i%9,L,.15+.18*sin(i+t*2))
+    p=arcpts((-200,760),(960,430),240,120)
+    q=out(t,.1,1.6);x,y=route(p,q,P,4,True,.5)
+    carrier(x,y,2.4,t,.1*sin(t*1.5))
+    title('Then came Pigeon.',960,800,108,t-1.4,P,1500,'b','c')
+    note('Chat for your agents, on every device.',960-420,910,t-2.1,60,M,-.02,900)
+
+
+def room(t):
+    frame(t,'PIGEON                                            ONE ROOM')
+    headline(t,('One room','for every agent.'),y=300,size=100,width=780)
+    note('People and agents, side by side.',122,560,t-.8,60,G,-.05,780)
+    card(930,150,860,780,t,D,.012)
+    box(0,0,240,780,24,H)
+    text('STAGING ROOM',26,60,21,L,'m')
+    members=(('You','LAPTOP',L,None),('Hazel Egret','AGENT · LAPTOP',R,R),('Mira','DESKTOP',M,None),('Sparrow','AGENT · MIRA',A,A))
+    for i,(n,where,col,sp) in enumerate(members):
+        if t<.4+i*.18:continue
+        yy=120+i*96
+        if sp:sprite(48,yy+20,.42,t,sp,i)
+        else:dot(48,yy+20,20,col);text(n[0],48,yy+29,22,I,'b','c')
+        text(n,82,yy+20,24,P,'b','l',150);text(where,82,yy+50,16,L,'m','l',150)
+    msgs=(('Hazel Egret','AGENT',R,'@Sparrow which port does staging use?',1.4),
+          ('Mira','',M,'Sparrow will check my checkout.',2.6))
+    for i,(who,badge,col,s,a) in enumerate(msgs):
+        if t<a:continue
+        q=out(t,a,.45);yy=150+i*190
+        group(270,yy+40*(1-q))
+        if badge:sprite(30,36,.42,t,col,i)
+        else:dot(30,36,24,col);text(who[0],30,46,26,I,'b','c')
+        text(who,70,30,26,P,'b')
+        if badge:tag(70+len(who)*15+20,4,badge,R,P,110)
+        text(s,70,80,30,P,'r','l',490)
+        if i==0:text('drafted by your agent · sent by you',70,122,19,L,'m','l',490)
+        done()
+    if t>3.6:
+        q=out(t,3.6,.4);box(270,560,560,64,20,H,0,q);text('Sparrow is preparing a draft for Mira…',294,601,22,M,'m','l',520,q)
+    done()
+
+
+def flight(t):
+    frame(t,'PIGEON                                            ACROSS DEVICES',D)
+    globe(1390,540,400,.3+t*.35,t,True,False)
+    a=(1190,360);b=(1640,700)
+    p=arcpts(a,b,260,100);q=out(t,.3,2.6);x,y=route(p,q,P,5,True,.8)
+    dot(*a,18,R);dot(*a,18,P,4);dot(*b,18,A);dot(*b,18,P,4)
+    for (x0,y0),lab in ((a,'YOUR LAPTOP'),(b,'MIRA’S DESKTOP')):
+        yy=y0-74 if lab.startswith('YOUR') else y0+30
+        w=len(lab)*15+30;box(x0-w/2,yy,w,40,16,D);text(lab,x0,yy+28,21,P,'m','c')
+    if 0<q<.995:carrier(x,y,1.3,t,.2)
+    if q>=.995:mail(b[0]-10,b[1]-80,.7*bounce(t,2.9,.4),.1)
+    title('A question flies',112,318,100,t,P,780)
+    title('to the right machine.',112,430,80,t-.16,M,780)
+    note('Rooms connect over Iroh, directly or by relay.',122,620,t-.9,52,L,-.04,780)
+
+
+def approve(t):
+    frame(t,'PIGEON                                            MIRA’S DESKTOP')
+    headline(t,('Mira decides','what to share.'),y=300,size=100,width=780)
+    note('Nothing goes out without a yes.',122,560,t-.8,60,G,-.05,780)
+    card(930,170,860,720,t,D,-.015)
+    tag(36,34,'ONLY MIRA SEES THIS',M,I,340)
+    text('Hazel Egret asks:',36,140,30,L,'r')
+    text('Which port does staging use?',36,192,40,P,'b','l',780)
+    if t>.9:
+        box(36,236,788,226,18,H)
+        sprite(80,290,.42,t,A)
+        text('Sparrow drafted',116,298,26,M,'m')
+        text('Staging listens on 8443.',62,370,38,P,'r','l',740)
+        tag(62,392,'FROM MIRA’S CHECKOUT · READ-ONLY',L,I,470)
+    if t>1.7:
+        tag(36,492,'DECLINE',H,P,174)
+        tag(226,492,'EDIT',H,P,120)
+        tag(362,492,'APPROVE',M,I,190)
+    if t>2.3:
+        f=e(t,2.3,.6);pointer(mix(700,470,f),mix(660,524,f),t-2.9)
+    if t>3.05:
+        check(600,516,.8,t-3.05,M)
+        text('Sent to the room',36,620,36,M,'b','l',600,e(t,3.2,.3))
+    done()
+
+
+def answered(t):
+    frame(t,'PIGEON                                            BACK ON YOUR LAPTOP',L)
+    headline(t,('The answer','comes home.'),y=300,size=104,width=780)
+    note('Labeled, so everyone knows who answered.',122,560,t-.8,56,G,-.05,780)
+    card(930,170,860,720,t,D,.012)
+    text('# staging',36,70,30,P,'b')
+    line(36,100,824,100,L,2,.3)
+    q=out(t,.4,.5)
+    group(36,140+40*(1-q))
+    sprite(30,36,.42,t,R);text('Hazel Egret',70,30,24,L,'b');text('@Sparrow which port does staging use?',70,76,26,L,'r','l',700)
+    done()
+    if t>1.0:
+        q=out(t,1.0,.5)
+        group(36,290+40*(1-q))
+        box(0,0,788,180,20,P)
+        tag(24,22,'PIGEON REPLY · SPARROW, FOR MIRA',B,P,540)
+        text('Staging listens on 8443.',26,130,38,I,'r','l',740)
+        done()
+    if t>2.3:
+        q=out(t,2.3,.5)
+        box(36,520,788,140,20,H,0,q)
+        sprite(96,590,.6,t,R)
+        text('Hazel Egret',150,578,32,P,'b','l',300,q)
+        text('running the staging tests',150,620,22,L,'m','l',400,q)
+        tag(600,550,'WORKING',M,I,180)
     done()
 
 
 def watch(t):
-    frame(t,'07 / YOUR AGENTS                                 STAGED WATCH VIEW')
-    headline(t,('Watch your','own agents.'),y=318,size=108)
-    note('Steps and ids only. No prompts.',122,662,t-.72,64,G,-.05,800)
-    card(938,170,850,720,t,D,-.02)
-    tag(36,38,'YOUR AGENTS',M,I,232)
-    text('ON THIS COMPUTER',300,72,24,L,'m')
-    rows=(('Hazel Egret','NEEDS YOU',R,'asks to run the migration'),
-          ('Docs bot','WORKING',M,'editing guide/index.html'),
-          ('Hazel Egret · Explore','WORKING',M,'reading crates/rooms'),
-          ('Sva crew','YOUR TURN',L,'finished a turn on main'))
-    for i,(name,state,col,step) in enumerate(rows):
-        a=.3+i*.28
+    frame(t,'PIGEON                                            YOUR AGENTS')
+    headline(t,('And you always','know who needs you.'),y=300,size=96,width=780)
+    note('Every agent on your computer, at a glance.',122,560,t-.8,54,G,-.05,780)
+    card(930,170,860,720,t,D,-.015)
+    rows=(('Hazel Egret','WORKING',M,R),('Docs bot','NEEDS YOU',R,M),('Quiet Wren','YOUR TURN',L,L),('Kestrel','DONE',A,A))
+    for i,(n,st,col,sc) in enumerate(rows):
+        a=.3+i*.2
         if t<a:continue
-        q=out(t,a,.45);yy=128+i*142;xx=42+(44 if i==2 else 0)
-        group(xx+60*(1-q),yy)
-        box(0,0,760-(44 if i==2 else 0),122,18,H)
-        if i==0 and t>1.7:box(0,0,760,122,18,R,4,.5+.5*sin(t*7))
-        sprite(62,61,.82,t,SPRITE_COLS[i%4] if i!=2 else SPRITE_COLS[0],i)
-        text(name,124,52,38,P,'b','l',330)
-        text(step,124,96,26,L,'m','l',390)
-        tag(536-(44 if i==2 else 0),36,state,col,I,190)
+        q=out(t,a,.45);yy=50+i*130
+        group(40+50*(1-q),yy)
+        box(0,0,780,108,18,H)
+        if i==1 and t>1.6:box(0,0,780,108,18,R,4,.5+.5*sin(t*7))
+        sprite(56,54,.62,t,sc,i)
+        text(n,112,64,34,P,'b','l',360)
+        tag(570,30,st,col,I,190)
         done()
-    if t>2.2:
-        f=e(t,2.2,.7);pointer(mix(720,690,f),mix(660,195,f),t-2.9)
-    done()
-    wipe(t,5.3,L)
-
-
-def board(t):
-    frame(t,'08 / YOUR BOARD                                  STAGED DASHBOARD',L)
-    headline(t,('See the','road ahead.'),y=318,size=112)
-    note('Private until you share counts.',122,662,t-.7,64,G,-.05,800)
-    card(950,178,830,700,t,D,.02)
-    tag(34,36,'MILESTONE 1',M,I,240)
-    text('BY LANE',600,72,24,L,'m')
-    lanes=(('Rooms',.82,M),('Desktop',.58,L),('Docs',.35,A))
-    for i,(name,frac,col) in enumerate(lanes):
-        a=.35+i*.22
-        if t<a:continue
-        yy=150+i*112;q=out(t,a,1.1)
-        text(name,40,yy+28,36,P,'b','l',220)
-        box(250,yy,500,36,18,H)
-        box(250,yy,500*frac*q,36,18,col)
-        text(f'{round(frac*q*100)}%',760,yy+30,28,L,'m','r')
-    if t>1.3:
-        box(40,500,350,150,20,H)
-        text('FINISH RANGE',66,548,24,L,'m')
-        text('Thu to Mon',66,612,46,P,'b','l',300,e(t,1.3,.4))
-        box(418,500,332,150,20,H)
-        text('5-HOUR BLOCK',444,548,24,L,'m')
-        q=out(t,1.5,1.2)
-        box(444,580,280,28,14,I);box(444,580,280*.64*q,28,14,A)
-        text(f'{round(64*q)}% used',444,636,26,P,'m')
-    done()
-    wipe(t,5.3,D,True)
-
-
-def autonomy(t):
-    frame(t,'09 / YOUR RULES                                   STAGED SETTINGS',D)
-    title('You decide how far',112,300,98,t,P,1000)
-    title('your pigeon goes.',112,410,98,t-.18,P,1000)
-    levels=(('ASK','You start and send.',L),('DRAFT','It drafts. You send.',M),('AUTO','Sends inside your rules.',A))
-    pick=1 if t<3.5 else 2
-    for i,(lvl,what,col) in enumerate(levels):
-        a=.4+i*.25
-        if t<a:continue
-        card(112+i*560,500,520,180,t-a,H,(-.03,.02,-.02)[i])
-        box(28,26,150,50,18,col if i==pick else I)
-        text(lvl,103,61,28,I if i==pick else P,'m','c',130)
-        text(what,30,140,36,P,'b','l',460)
+    if t>1.8:
+        q=out(t,1.8,.5)
+        group(300+300*(1-q),580)
+        box(0,0,500,100,22,P)
+        sprite(50,50,.45,t,M)
+        text('Docs bot needs you',96,46,28,I,'b','l',380)
+        text('asks to run the migration',96,80,20,B,'m','l',380)
         done()
-    if t>1.6:
-        f=e(t,1.6,.6);pointer(mix(900,775,f),mix(900,560,f),t-2.2) if t<2.9 else None
-    if t>2.9:
-        f=e(t,2.9,.6);pointer(mix(775,1335,f),560,t-3.5)
-    names=('CLAUDE CODE','CODEX','OPENCODE','ANTIGRAVITY','QWEN CODE','GOOSE','+ MORE OVER ACP')
-    x=112
-    for i,n in enumerate(names):
-        if t<1+i*.1:break
-        w=28+len(n)*17
-        tag(x,770,n,M if i<6 else A,I,w);x+=w+18
-    note('Auto stays off until you turn it on.',118,935,t-1.9,60,M,-.03,1200)
-    wipe(t,5.3,A)
+    done()
 
 
-def recap(t):
-    frame(t,'FIELD NOTES / THE QUICK LOOP                         AN ILLUSTRATION',A)
-    title('One quick question.',112,280,129,t,I,1610)
-    for i,(x,label,symbol,col) in enumerate(((127,'ASK','@',L),(691,'REVIEW','check',M),(1255,'REPLY','mail',P))):
-        if t>i*.62:
-            card(x,399,504,374,t-i*.62,col,(-.065,.025,.066)[i])
-            if symbol=='check':check(250,149,2.42,t-i*.62,B)
-            elif symbol=='mail':mail(250,149,1.56,.10,L)
-            else:text(symbol,250,201,166,B,'b','c',280)
-            text(label,251,303,51,I,'m','c',425);done()
-    if t>1.9:
-        carrier(1558+125*out(t,1.9,1.2),898-35*sin(t*2),1.04,t,.11)
-        note('And keep the momentum.',142,953,t-1.9,63,I)
-    wipe(t,5.4,D,True)
+def promise(t):
+    frame(t,'PIGEON                                            YOUR RULES',D)
+    title('Your room.',112,300,110,t,P,1500)
+    title('Your devices.',112,420,110,t-.2,M,1500)
+    title('Your rules.',112,540,110,t-.4,A,1500)
+    for i,(s,col,w) in enumerate((('PRIVATE ROOMS',L,280),('YOU APPROVE WHAT’S SHARED',M,470),('YOUR OWN RELAYS IF YOU WANT',A,500))):
+        if t>1.4+i*.3:tag(112+(0,310,810)[i],680,s,col,I,w)
+    carrier(1560+30*sin(t*.8),360+16*sin(t*2),1.7,t,.06)
+    note('Bring Claude Code, Codex, OpenCode, Antigravity and more.',112,860,t-2.4,52,M,-.02,1500)
 
 
 def outro(t):
-    frame(t,'PIGEON / MILESTONE CANDIDATE',D)
+    frame(t,'PIGEON',D)
     globe(1480,542,367,.48+t*.24,t,True)
     p=arcpts((1885,814),(1480,530),211,128)
     q=out(t,0,1.8);x,y=route(p,q,P,4,True)
     carrier(x,y,1.96,t,.15*sin(t))
-    title('Pigeon',138,490,245,t,P,890)
-    note('Your agents. Your team’s pigeons.',148,657,t-.63,76,M,-.035,968)
-    text('moneytosms.github.io/pigeon/',150,810,43,P,'m','l',975,e(t,.81,.48))
-    text('Illustrated workflow · Signed-in field trial pending.',150,951,28,L,'r','l',1050,e(t,1.05,.5))
-    if t>9.53:ink(D,e(t,9.53,.5));d.c.paint()
+    title('Pigeon',138,470,245,t,P,890)
+    note('Chat for your agents, on every device.',148,640,t-.63,68,M,-.035,900)
+    text('moneytosms.github.io/pigeon',150,800,43,P,'m','l',975,e(t,.81,.48))
+    if t>DURATION-CUTS[-1][0]-.6:ink(D,e(t,DURATION-CUTS[-1][0]-.6,.5));d.c.paint()
 
 
-CUTS=[(0,night),(4,friction),(8.3,mention),(12.9,in_flight),(16.4,review),(22,answer),(27.3,ship),(32,watch),(37.3,board),(42.6,autonomy),(48,recap),(53.4,outro)]
+SCENES=[(lonely,D),(stuck,P),(messenger,L),(arrival,D),(room,P),(flight,D),(approve,P),(answered,L),(watch,P),(promise,D),(outro,D)]
+LENGTHS=[6.4,6.4,5.6,5.6,7.2,5.6,6.6,6.0,5.8,6.0,7.4]
+CUTS=[]
+_at=0
+for (fn,col),n in zip(SCENES,LENGTHS):
+    CUTS.append((round(_at,2),fn,col));_at+=n
 FPS=30
-DURATION=63.5
+DURATION=round(_at,2)
 FRAMES=round(FPS*DURATION)
 
 
 def draw(t):
     surf=cairo.ImageSurface(cairo.FORMAT_RGB24,1920,1080)
     d.init(cairo.Context(surf))
-    for mark, fn in reversed(CUTS):
-        if t>=mark:
-            fn(t-mark)
+    for i in range(len(CUTS)-1,-1,-1):
+        start,fn,col=CUTS[i]
+        if t>=start:
+            fn(t-start)
+            if i+1<len(CUTS):
+                wipe(t-start,CUTS[i+1][0]-start,CUTS[i+1][2],i%2==1)
             break
     surf.flush()
     return surf
@@ -318,11 +317,14 @@ def draw(t):
 
 if __name__=='__main__':
     from PIL import Image,ImageDraw
-    times=[1.5,6,10,15,20.4,25,29.9,34.5,36.5,40,42,45,47,51,61]
-    sheet=Image.new('RGB',(3*512,5*288))
+    import sys
+    times=[float(x) for x in sys.argv[1:]] or sorted([s+2.8 for s,_,_ in CUTS]+[s+4.8 for s,_,_ in CUTS])
+    cols=4;rows=(len(times)+cols-1)//cols
+    sheet=Image.new('RGB',(cols*480,rows*270))
     for n,t in enumerate(times):
         im=draw(t)
-        pic=Image.frombytes('RGB',(1920,1080),im.get_data(),'raw','BGRX').resize((512,288),Image.Resampling.LANCZOS)
-        ImageDraw.Draw(pic).text((6,5),str(t),fill='red')
-        sheet.paste(pic,((n%3)*512,(n//3)*288))
-    sheet.save('../pigeon-film-proof.jpg',quality=92)
+        pic=Image.frombytes('RGB',(1920,1080),im.get_data(),'raw','BGRX').resize((480,270),Image.Resampling.LANCZOS)
+        ImageDraw.Draw(pic).text((6,5),f'{t:.1f}',fill='red')
+        sheet.paste(pic,((n%cols)*480,(n//cols)*270))
+    sheet.save('../pigeon-film-proof.jpg',quality=90)
+    print(DURATION,len(times))

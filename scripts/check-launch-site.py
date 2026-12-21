@@ -58,7 +58,7 @@ def validate(root):
         p.name.startswith(".") and p.name != ".nojekyll" for p in root.rglob("*")
     ), "unexpected hidden input in public site"
     pages = {p: Page(p) for p in root.rglob("*.html")}
-    assert pages[root / "index.html"].videos >= 2, "missing embedded feature tour or launch film"
+    assert pages[root / "index.html"].videos, "missing embedded launch film"
     for path, page in pages.items():
         for tag, attr, value in page.refs:
             url = urlsplit(value)
@@ -77,9 +77,9 @@ def validate(root):
             assert to.is_file(), f"{path}: unreachable {value}"
             if url.fragment and to in pages:
                 assert unquote(url.fragment) in pages[to].anchor_ids, f"{path}: missing anchor {value}"
-    for name, low, high in (("launch", 45, 140), ("tour", 60, 140)):
+    for name, low, high in (("launch", 45, 140),):
         check_film(root, name, low, high)
-    print(f"Checked {len(pages)} HTML pages and playable launch and tour films at /pigeon/.")
+    print(f"Checked {len(pages)} HTML pages and a playable launch film at /pigeon/.")
 
 
 if __name__ == "__main__":
