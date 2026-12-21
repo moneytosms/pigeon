@@ -204,6 +204,32 @@ pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
             save(home, w)?;
             Ok(w.view(now()))
         }),
+        // Review an agent's work: files changed in its folder, then one patch.
+        // Git runs with the provider evidence guard (no repository config
+        // helpers, no hooks, no network), outside the registry lock.
+        "watch_changes" | "watch_diff" => {
+            let k = key(req)?;
+            let root = k.split_once('/').map(|x| x.0).unwrap_or(&k).to_owned();
+            let folder = with(home, |w| {
+                w.agents
+                    .iter()
+                    .find(|a| a.key == root)
+                    .map(|a| a.folder.clone())
+                    .ok_or_else(|| "unknown_agent".to_string())
+            })?;
+            if !Path::new(&folder).is_absolute() {
+                return Err("no_folder".into());
+            }
+            Ok(if req["op"] == "watch_changes" {
+                crate::provider::git::changes(Path::new(&folder))
+            } else {
+                let file = req["file"]
+                    .as_str()
+                    .filter(|f| !f.is_empty() && f.len() <= 1024)
+                    .ok_or("invalid_file")?;
+                crate::provider::git::file_patch(Path::new(&folder), file)
+            })
+        }
         "watch_peek" => {
             let k = key(req)?;
             let root = k.split_once('/').map(|x| x.0).unwrap_or(&k).to_owned();

@@ -63,6 +63,9 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         // reply. Only agents whose hook runs in control mode accept these.
         Some("watch_control") => &["key", "action", "text", "id"],
         Some("watch_peek") => &["key"],
+        // Files changed in an agent's folder and one patch, read-only.
+        Some("watch_changes") => &["key"],
+        Some("watch_diff") => &["key", "file"],
         Some("board" | "board_refresh") => &[],
         // File goals read local paths, so they stay CLI-only.
         Some("board_add") if req["source"].as_str() != Some("file") => &[
@@ -243,6 +246,12 @@ mod tests {
             &json!({"op":"watch_control","key":"claude:s","action":"message","text":"Use staging"})
         ));
         assert!(allowed(&json!({"op":"watch_peek","key":"claude:s"})));
+        assert!(allowed(
+            &json!({"op":"watch_diff","key":"claude:s","file":"src/a.rs"})
+        ));
+        assert!(!allowed(
+            &json!({"op":"watch_changes","key":"claude:s","folder":"/etc"})
+        ));
         assert!(allowed(&json!({"op":"read","room":"r","through":"m"})));
         assert!(!allowed(&json!({"op":"read","room":"r","seq":0})));
         assert!(allowed(
