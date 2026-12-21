@@ -451,6 +451,18 @@ fn current_block(records: &[&Record], now: u64) -> Option<Block> {
     })
 }
 
+/// Totals for each `(provider, session)`, for cost per agent. Records should
+/// already be deduplicated. Sessions without an id are skipped.
+pub fn by_session(records: &[Record]) -> HashMap<(Provider, String), Totals> {
+    let mut out: HashMap<(Provider, String), Totals> = HashMap::new();
+    for r in records.iter().filter(|r| !r.session.is_empty()) {
+        out.entry((r.provider, r.session.clone()))
+            .or_default()
+            .add(r);
+    }
+    out
+}
+
 pub fn build(records: &[Record], limits: &[Limit], o: Options) -> Report {
     let days = o.days.clamp(1, 31) as i64;
     let today = local(o.now, o.offset).div_euclid(DAY as i64);

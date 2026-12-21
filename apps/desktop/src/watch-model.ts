@@ -1,5 +1,6 @@
 // Agent watch (owner only). Pure helpers so the view and tests agree on what
 // needs attention, how agents are labelled and where they sit in the graph.
+import { formatCost, formatTokens } from "./usage-model.ts";
 export type WatchState = "working" | "waiting" | "idle" | "done" | "failed";
 export type WatchStep = {
   at: number;
@@ -35,6 +36,17 @@ export type WatchAgent = {
   color: string;
   task: string | null;
   named: boolean;
+  /** Local usage for this session, helpers included. Top-level agents only,
+   * and only with usage turned on and a matching transcript. */
+  usage?: AgentUsage;
+};
+export type AgentUsage = {
+  cost: number;
+  tokens: number;
+  output: number;
+  calls: number;
+  /** Tokens from models without a known price. */
+  unpriced: number;
 };
 export type WatchFolder = {
   folder: string;
@@ -51,7 +63,22 @@ export type WatchView = {
   sprites: string[];
   colors: string[];
   now: number;
+  /** Whether local usage is on; older daemons omit it. */
+  usage_on?: boolean;
 };
+
+/** "$1.24 · 3.10M tokens", or tokens alone when no price is known. */
+export function spend(u: AgentUsage | undefined) {
+  if (!u || (u.tokens === 0 && u.cost === 0)) return "";
+  const tokens = `${formatTokens(u.tokens)} tokens`;
+  if (u.cost > 0) return `${formatCost(u.cost)}${u.unpriced > 0 ? "+" : ""} · ${tokens}`;
+  return tokens;
+}
+
+/** Estimated cost across top-level agents in the view. */
+export function totalSpend(view: WatchView) {
+  return view.agents.reduce((sum, a) => sum + (a.usage?.cost ?? 0), 0);
+}
 
 export const SPRITES = [
   "pigeon",

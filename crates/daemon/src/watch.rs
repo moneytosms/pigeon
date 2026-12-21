@@ -116,9 +116,64 @@ fn key(req: &Value) -> Out<String> {
         .ok_or_else(|| "invalid_key".into())
 }
 
+/// The usage provider whose transcripts belong to a watch provider id.
+fn usage_provider(provider: &str) -> Option<pigeon_usage::Provider> {
+    use pigeon_usage::Provider::*;
+    Some(match provider {
+        "claude" => Claude,
+        "codex" => Codex,
+        "opencode" => OpenCode,
+        "agy" | "antigravity" => Antigravity,
+        _ => return None,
+    })
+}
+
+type Sessions = std::collections::HashMap<(pigeon_usage::Provider, String), pigeon_usage::Totals>;
+
+/// Add cost and tokens to each top-level agent from local usage, matched by
+/// provider and session id. A session's helpers write to the same session, so
+/// the total includes them and subagents get none of their own. `usage_on`
+/// tells the views whether usage is turned on at all.
+fn with_usage(mut view: Value, sessions: Option<&Sessions>) -> Value {
+    view["usage_on"] = json!(sessions.is_some());
+    let Some(sessions) = sessions else {
+        return view;
+    };
+    if let Some(agents) = view["agents"].as_array_mut() {
+        for a in agents.iter_mut().filter(|a| a["parent"].is_null()) {
+            let Some(provider) = a["provider"].as_str().and_then(usage_provider) else {
+                continue;
+            };
+            // Usage keeps the first 64 characters of a session id.
+            let session: String = a["session"]
+                .as_str()
+                .unwrap_or("")
+                .chars()
+                .take(64)
+                .collect();
+            if let Some(t) = sessions.get(&(provider, session)) {
+                a["usage"] = json!({
+                    "cost": t.cost,
+                    "tokens": t.tokens.total(),
+                    "output": t.tokens.output,
+                    "calls": t.calls,
+                    "unpriced": t.unpriced,
+                });
+            }
+        }
+    }
+    view
+}
+
 pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
     match req["op"].as_str().ok_or("invalid")? {
-        "watch" => with(home, |w| Ok(w.view(now()))),
+        "watch" => {
+            let view = with(home, |w| Ok(w.view(now())))?;
+            Ok(with_usage(
+                view,
+                crate::usage::session_totals(home).as_deref(),
+            ))
+        }
         "watch_event" => {
             let report = Report::from_request(req)?;
             with(home, |w| {
@@ -153,6 +208,44 @@ pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
 mod tests {
     use super::*;
     use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn usage_is_added_to_matching_top_level_agents_only() {
+        use pigeon_usage::{Provider, Tokens, Totals};
+        let view = json!({"agents":[
+            {"key":"claude:s1","provider":"claude","session":"s1","parent":null},
+            {"key":"claude:s1/a","provider":"claude","session":"s1","parent":"claude:s1"},
+            {"key":"codex:t9","provider":"codex","session":"t9","parent":null},
+            {"key":"script:j","provider":"script","session":"j","parent":null},
+        ]});
+        let off = with_usage(view.clone(), None);
+        assert_eq!(off["usage_on"], false);
+        assert!(off["agents"][0].get("usage").is_none());
+        let mut sessions = Sessions::new();
+        sessions.insert(
+            (Provider::Claude, "s1".into()),
+            Totals {
+                calls: 3,
+                tokens: Tokens {
+                    input: 100,
+                    output: 50,
+                    ..Default::default()
+                },
+                cost: 0.25,
+                unpriced: 0,
+            },
+        );
+        let on = with_usage(view, Some(&sessions));
+        assert_eq!(on["usage_on"], true);
+        assert_eq!(on["agents"][0]["usage"]["cost"], 0.25);
+        assert_eq!(on["agents"][0]["usage"]["tokens"], 150);
+        assert_eq!(on["agents"][0]["usage"]["calls"], 3);
+        // Helpers are counted in their session, not twice.
+        assert!(on["agents"][1].get("usage").is_none());
+        // No transcript for this Codex thread, and scripts have none at all.
+        assert!(on["agents"][2].get("usage").is_none());
+        assert!(on["agents"][3].get("usage").is_none());
+    }
 
     #[test]
     fn events_labels_and_private_file() {

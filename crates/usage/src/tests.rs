@@ -403,3 +403,25 @@ fn opencode_reads_counts_not_text() {
     assert!(opencode::read(&path, 1_797_380_206).is_empty());
     assert!(opencode::read(&dir.path().join("missing.db"), 0).is_empty());
 }
+
+#[test]
+fn totals_per_session_for_the_agent_watch() {
+    let a = claude::parse_line(CLAUDE.as_bytes()).unwrap();
+    let mut b = a.clone();
+    b.key = None;
+    b.at += 60;
+    let mut other = a.clone();
+    other.session = "s2".into();
+    other.key = None;
+    let mut anonymous = a.clone();
+    anonymous.session = String::new();
+    anonymous.key = None;
+    let by = by_session(&[a.clone(), b, other, anonymous]);
+    assert_eq!(by.len(), 2);
+    let s1 = &by[&(Provider::Claude, "s1".to_owned())];
+    assert_eq!(s1.calls, 2);
+    assert_eq!(s1.tokens.output, 4000);
+    let one = price::cost(&a.model, &a.tokens, false).unwrap();
+    assert!((s1.cost - 2.0 * one).abs() < 1e-9);
+    assert_eq!(by[&(Provider::Claude, "s2".to_owned())].calls, 1);
+}

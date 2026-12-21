@@ -264,3 +264,23 @@ test("finished header, toggle and list use the same row count", () => {
   assert.equal(count, 3);
   assert.equal(count, finishedRows.length);
 });
+
+test("spend shows estimated cost and tokens, or tokens alone without a price", async () => {
+  const { spend, totalSpend } = await import("../src/watch-model.ts");
+  assert.equal(spend(undefined), "");
+  assert.equal(spend({ cost: 0, tokens: 0, output: 0, calls: 0, unpriced: 0 }), "");
+  assert.equal(
+    spend({ cost: 1.234, tokens: 3_100_000, output: 10, calls: 4, unpriced: 0 }),
+    "$1.23 · 3.10M tokens",
+  );
+  // Some tokens came from a model without a price: the cost is a floor.
+  assert.equal(
+    spend({ cost: 0.5, tokens: 2000, output: 10, calls: 2, unpriced: 500 }),
+    "$0.50+ · 2.00K tokens",
+  );
+  assert.equal(spend({ cost: 0, tokens: 1500, output: 10, calls: 1, unpriced: 1500 }), "1.50K tokens");
+  assert.equal(
+    totalSpend({ agents: [{ usage: { cost: 1 } }, {}, { usage: { cost: 0.25 } }] }),
+    1.25,
+  );
+});

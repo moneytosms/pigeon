@@ -18,11 +18,14 @@ import {
   layout,
   liveLine,
   sections,
+  spend,
   stateLabel,
+  totalSpend,
   type LabelForm,
   type WatchAgent,
   type WatchView,
 } from "./watch-model.ts";
+import { formatCost } from "./usage-model.ts";
 import "./watch.css";
 
 const POLL_MS = 3000;
@@ -248,6 +251,11 @@ function AgentCard({
             {agent.place && ` · ${agent.place}`}
           </small>
         </button>
+        {agent.usage && agent.usage.cost > 0 && (
+          <small className="watch-cost" title="Estimated cost of this session">
+            {formatCost(agent.usage.cost)}
+          </small>
+        )}
         <span className="watch-chip">{stateLabel(agent)}</span>
         <small className="watch-age" title="Last report">
           {ago(now, agent.last_at)}
@@ -276,6 +284,11 @@ function AgentCard({
               {agent.tools} tool call{agent.tools === 1 ? "" : "s"}
             </span>
             {agent.failures > 0 && <span>{agent.failures} failed</span>}
+            {spend(agent.usage) && (
+              <span title="Estimated from this session's local usage, helpers included">
+                {spend(agent.usage)}
+              </span>
+            )}
             <span title={agent.folder}>
               {agent.folder.split("/").filter(Boolean).slice(-2).join("/")}
             </span>
@@ -503,6 +516,11 @@ export function AgentWatch({
             <Chip>
               <b>{finishedCount(view)}</b> finished
             </Chip>
+            {totalSpend(view) > 0 && (
+              <Chip>
+                <b>{formatCost(totalSpend(view))}</b> estimated
+              </Chip>
+            )}
           </div>
           {tab === "List" && (
             <label className="watch-search">Find an agent
