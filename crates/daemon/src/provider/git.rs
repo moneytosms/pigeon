@@ -51,6 +51,44 @@ pub(super) fn summary(project: &Path) -> Value {
     summary_with(guard::executable("git").as_deref(), project)
 }
 
+/// Files the agent watch lists for review, and the bytes of one patch.
+const MAX_FILES: usize = 200;
+const MAX_PATCH: usize = 256 * 1024;
+
+/// Changed files in `folder` for the agent watch's review (owner only).
+/// `unknown` with a reason when Git is missing, the folder is not a
+/// repository or its config defines content filters.
+pub(crate) fn changes(folder: &Path) -> Value {
+    with_git(guard::executable("git").as_deref(), folder, |g| {
+        g.changed_files()
+    })
+}
+
+/// The patch of one file that `changes` lists, for the review.
+pub(crate) fn file_patch(folder: &Path, file: &str) -> Value {
+    with_git(guard::executable("git").as_deref(), folder, |g| {
+        g.patch(file)
+    })
+}
+
+fn with_git(
+    binary: Option<&Path>,
+    folder: &Path,
+    f: impl FnOnce(&Git) -> Result<Value, &'static str>,
+) -> Value {
+    let Some(binary) = binary else {
+        return unknown("Git is not available");
+    };
+    // Git reports the real path, so compare against the real path.
+    let Ok(folder) = std::fs::canonicalize(folder) else {
+        return unknown("folder not found");
+    };
+    match Git::new(binary, &folder).and_then(|g| f(&g)) {
+        Ok(v) => v,
+        Err(reason) => unknown(reason),
+    }
+}
+
 pub(super) fn known(summary: &Value) -> bool {
     summary["state"] == "known"
 }
@@ -125,7 +163,10 @@ impl<'a> Git<'a> {
             .map_err(|_| UNAVAILABLE)
     }
 
-    fn collect(&self) -> Result<Value, &'static str> {
+    /// Check the repository before any other command: the project must be
+    /// what Git sees, and config must define no content filters. Returns the
+    /// project's prefix inside the repository.
+    fn checked(&self) -> Result<String, &'static str> {
         let (ok, out) = self.run(&["rev-parse", "--show-toplevel", "--show-prefix"])?;
         if !ok {
             return Err("not a Git repository");
@@ -136,14 +177,136 @@ impl<'a> Git<'a> {
         if !ok {
             return Err(UNAVAILABLE);
         }
-        // `git status` runs clean filters on files it has to re-read, and a
-        // filter driver can only be defined by config. Refuse rather than run it.
+        // `git status` and `git diff` run clean filters on files they re-read,
+        // and a filter driver can only be defined by config. Refuse rather
+        // than run it.
         if keys
             .split(|b| *b == 0)
             .any(|k| k.to_ascii_lowercase().starts_with(b"filter."))
         {
             return Err("repository config defines content filters");
         }
+        Ok(prefix)
+    }
+
+    /// Files changed in the project against `HEAD`, staged or not, plus
+    /// untracked files, with line counts. Hidden and sensitive names are
+    /// counted but not listed.
+    fn changed_files(&self) -> Result<Value, &'static str> {
+        self.checked()?;
+        let (has_head, _) = self.run(&["rev-parse", "--verify", "--quiet", "HEAD"])?;
+        let mut files = Vec::new();
+        let mut withheld = 0u64;
+        let mut total = 0u64;
+        let mut push = |path: &[u8], added: Value, removed: Value, untracked: bool| {
+            total += 1;
+            match path_label(path) {
+                Some(label) if files.len() < MAX_FILES => files.push(json!({
+                    "path": label, "added": added, "removed": removed, "untracked": untracked,
+                })),
+                Some(_) => {}
+                None => withheld += 1,
+            }
+        };
+        if has_head {
+            let (ok, out) = self.run(&[
+                "diff",
+                "HEAD",
+                "--numstat",
+                "-z",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--ignore-submodules=all",
+                "--relative",
+                "--",
+                ".",
+            ])?;
+            if !ok {
+                return Err(UNAVAILABLE);
+            }
+            for record in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+                let mut it = record.splitn(3, |b| *b == b'\t');
+                let (Some(a), Some(r), Some(path)) = (it.next(), it.next(), it.next()) else {
+                    continue;
+                };
+                let n = |x: &[u8]| {
+                    std::str::from_utf8(x)
+                        .ok()
+                        .and_then(|t| t.parse::<u64>().ok())
+                        .map_or(Value::Null, |v| json!(v))
+                };
+                push(path, n(a), n(r), false);
+            }
+        }
+        let (ok, out) = self.run(&[
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+            ".",
+        ])?;
+        if !ok {
+            return Err(UNAVAILABLE);
+        }
+        for path in out.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+            push(path, Value::Null, Value::Null, true);
+        }
+        let listed = files.len() as u64;
+        Ok(json!({
+            "state": "known",
+            "files": files,
+            "withheld": withheld,
+            "not_listed": total - listed - withheld,
+        }))
+    }
+
+    /// The patch of one listed file: `git diff HEAD` for a tracked file, or
+    /// the whole file as added for an untracked one. Bounded.
+    fn patch(&self, file: &str) -> Result<Value, &'static str> {
+        let listed = self.changed_files()?;
+        let Some(entry) = listed["files"]
+            .as_array()
+            .and_then(|f| f.iter().find(|e| e["path"] == file))
+        else {
+            return Err("not a changed file");
+        };
+        let out = if entry["untracked"] == true {
+            // Exits 1 when the files differ, which is the point here.
+            self.run(&[
+                "diff",
+                "--no-index",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--",
+                "/dev/null",
+                file,
+            ])?
+            .1
+        } else {
+            let (ok, out) = self.run(&[
+                "diff",
+                "HEAD",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--relative",
+                "--",
+                file,
+            ])?;
+            if !ok {
+                return Err(UNAVAILABLE);
+            }
+            out
+        };
+        let cut = out.len() > MAX_PATCH;
+        let text = String::from_utf8_lossy(&out[..out.len().min(MAX_PATCH)]).into_owned();
+        Ok(json!({"state":"known","path":file,"patch":text,"cut":cut}))
+    }
+
+    fn collect(&self) -> Result<Value, &'static str> {
+        let prefix = self.checked()?;
 
         let (ok, status) = self.run(&[
             "status",
@@ -468,6 +631,61 @@ mod tests {
             dir,
             &["commit", "-q", "--allow-empty", "-m", msg],
             Some(ts),
+        );
+    }
+
+    #[test]
+    fn watch_review_lists_changes_and_patches_only_listed_files() {
+        let Some(bin) = git_bin() else { return };
+        let (_t, repo) = tempdir();
+        init(&bin, &repo);
+        fs::write(repo.join("a.rs"), "one\n").unwrap();
+        commit(&bin, &repo, "first", 1_700_000_000);
+        fs::write(repo.join("a.rs"), "one\ntwo\n").unwrap();
+        fs::write(repo.join("b.rs"), "new\n").unwrap();
+        fs::write(repo.join(".env"), "TOKEN=x\n").unwrap();
+        fs::write(repo.join("outside.txt"), "kept\n").unwrap();
+        let v = with_git(Some(&bin), &repo, |g| g.changed_files());
+        assert_eq!(v["state"], "known", "{v}");
+        let files = v["files"].as_array().unwrap();
+        let a = files.iter().find(|f| f["path"] == "a.rs").unwrap();
+        assert_eq!(
+            (a["added"].clone(), a["removed"].clone()),
+            (json!(1), json!(0))
+        );
+        assert!(
+            files
+                .iter()
+                .any(|f| f["path"] == "b.rs" && f["untracked"] == true)
+        );
+        // A hidden file is counted, never named or shown.
+        assert!(files.iter().all(|f| f["path"] != ".env"));
+        assert_eq!(v["withheld"], 1);
+
+        let p = with_git(Some(&bin), &repo, |g| g.patch("a.rs"));
+        assert!(p["patch"].as_str().unwrap().contains("+two"), "{p}");
+        let p = with_git(Some(&bin), &repo, |g| g.patch("b.rs"));
+        assert!(p["patch"].as_str().unwrap().contains("+new"), "{p}");
+        for refused in [".env", "../etc/passwd", "/etc/passwd", "missing.rs"] {
+            let p = with_git(Some(&bin), &repo, |g| g.patch(refused));
+            assert_eq!(p["state"], "unknown", "{refused}: {p}");
+        }
+        // A subfolder lists only its own changes, relative to it.
+        fs::create_dir(repo.join("sub")).unwrap();
+        fs::write(repo.join("sub/c.rs"), "c\n").unwrap();
+        let v = with_git(Some(&bin), &repo.join("sub"), |g| g.changed_files());
+        assert_eq!(
+            v["files"],
+            json!([{"path":"c.rs","added":null,"removed":null,"untracked":true}])
+        );
+        // Content filters in repository config are refused before any diff.
+        g(&bin, &repo, &["config", "filter.x.clean", "false"], None);
+        let v = with_git(Some(&bin), &repo, |g| g.changed_files());
+        assert_eq!(v["state"], "unknown");
+        assert_eq!(
+            with_git(Some(&bin), Path::new("/nonexistent/x"), |g| g
+                .changed_files())["state"],
+            "unknown"
         );
     }
 

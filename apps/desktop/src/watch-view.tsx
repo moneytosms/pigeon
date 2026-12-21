@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Eye,
+  FileDiff,
   GitBranch,
   Pause,
   Pencil,
@@ -23,7 +24,10 @@ import {
   NODE_HEIGHT,
   SPRITES,
   ago,
+  changeCount,
   controlRequest,
+  feedbackText,
+  patchLines,
   doing,
   errorText,
   eventLabel,
@@ -37,7 +41,9 @@ import {
   stateLabel,
   totalSpend,
   type GroupBy,
+  type Changes,
   type ControlAction,
+  type Patch,
   type LabelForm,
   type WatchAgent,
   type WatchView,
@@ -367,6 +373,136 @@ function Controls({
   );
 }
 
+/** Files changed in an agent's folder, one patch at a time, with feedback
+ * sent to the agent when its hooks run in control mode. Read-only. */
+function Review({
+  agent,
+  api,
+  update,
+}: {
+  agent: WatchAgent;
+  api: API;
+  update: (v: WatchView) => void;
+}) {
+  const [changes, setChanges] = useState<Changes>();
+  const [patch, setPatch] = useState<Patch>();
+  const [note, write] = useState("");
+  const [problem, warn] = useState("");
+  const [sent, done] = useState("");
+  const load = async () => {
+    warn("");
+    try {
+      setChanges(await api<Changes>({ op: "watch_changes", key: agent.key }));
+    } catch (e) {
+      warn(errorText(e));
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, [agent.key]);
+  const open = async (file: string) => {
+    warn("");
+    done("");
+    try {
+      setPatch(await api<Patch>({ op: "watch_diff", key: agent.key, file }));
+    } catch (e) {
+      warn(errorText(e));
+    }
+  };
+  const send = async (file: string) => {
+    warn("");
+    try {
+      update(
+        await api<WatchView>(
+          controlRequest(agent.key, "message", { text: feedbackText(file, note) }),
+        ),
+      );
+      write("");
+      done(file);
+    } catch (e) {
+      warn(errorText(e));
+    }
+  };
+  return (
+    <div className="watch-review">
+      {problem && <p role="alert">{problem}</p>}
+      {!changes ? (
+        <p role="status">Reading changes…</p>
+      ) : changes.state === "unknown" ? (
+        <p>Can’t read changes here: {changes.reason}.</p>
+      ) : (
+        <>
+          <div className="row spread">
+            <span>
+              {changes.files.length} changed file{changes.files.length === 1 ? "" : "s"}
+              {changes.withheld + changes.not_listed > 0 &&
+                ` · ${changes.withheld + changes.not_listed} not shown`}
+            </span>
+            <button onClick={() => void load()}>Refresh</button>
+          </div>
+          <ul className="watch-files">
+            {changes.files.map((f) => (
+              <li key={f.path}>
+                <button
+                  aria-pressed={patch?.state === "known" && patch.path === f.path}
+                  onClick={() => void open(f.path)}
+                >
+                  <span dir="auto">{f.path}</span>
+                  <small>{changeCount(f)}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {patch?.state === "unknown" && <p>Can’t show that patch: {patch.reason}.</p>}
+      {patch?.state === "known" && (
+        <>
+          <pre className="watch-patch" aria-label={`Changes to ${patch.path}`}>
+            {patchLines(patch.patch).map((l, i) => (
+              <span key={i} className={`line ${l.kind}`}>
+                {l.text || " "}
+              </span>
+            ))}
+          </pre>
+          {patch.cut && <small>Showing the first 256 KB.</small>}
+          {agent.control && agent.state !== "done" ? (
+            <form
+              className="watch-say"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send(patch.path);
+              }}
+            >
+              <label>
+                Feedback for the agent on {patch.path}
+                <textarea
+                  rows={2}
+                  value={note}
+                  onChange={(e) => write(e.target.value)}
+                  placeholder="It reads this at its next step."
+                />
+              </label>
+              <button className="primary" disabled={!note.trim()}>
+                <Send /> Send feedback
+              </button>
+              {sent === patch.path && <small role="status">Sent. It waits for the agent’s next step.</small>}
+            </form>
+          ) : (
+            agent.provider === "claude" &&
+            !agent.control && (
+              <p className="watch-hint">
+                To send feedback from here, set up its hooks with{" "}
+                <code>pigeon watch setup claude --control</code>.
+              </p>
+            )
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function AgentCard({
   agent,
   now,
@@ -383,6 +519,7 @@ function AgentCard({
   toggle: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [reviewing, review] = useState(false);
   const [problem, warn] = useState("");
   const forget = async () => {
     try {
@@ -497,6 +634,11 @@ function AgentCard({
                   {agent.own_pinned ? "Unpin" : "Pin"}
                 </button>
               )}
+              {!agent.parent && agent.folder.startsWith("/") && (
+                <button aria-expanded={reviewing} onClick={() => review(!reviewing)}>
+                  <FileDiff /> Changes
+                </button>
+              )}
               {(agent.state === "done" ||
                 agent.state === "failed" ||
                 agent.fresh === "stale") && (
@@ -506,6 +648,7 @@ function AgentCard({
               )}
             </div>
           )}
+          {reviewing && <Review agent={agent} api={api} update={update} />}
           {!agent.parent &&
             (agent.control ? (
               <Controls agent={agent} now={now} api={api} update={update} />

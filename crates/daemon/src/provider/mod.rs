@@ -16,7 +16,7 @@ mod agy;
 mod claude;
 mod codex;
 mod fake;
-mod git;
+pub(crate) mod git;
 mod guard;
 mod opencode;
 pub(crate) mod quotas;

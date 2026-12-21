@@ -37,6 +37,8 @@ pub const HELP: &str = r#"pigeon watch [COMMAND]
   watch pause|resume|stop KEY        Control an agent whose hooks use --control
   watch say KEY TEXT                 Message it; delivered at its next step
   watch peek KEY                     Its latest reply, read from its transcript
+  watch changes KEY                  Files changed in its folder, with line counts
+  watch diff KEY FILE                The patch of one of those files
   watch hook claude|codex|generic    Called by agent hooks (reads stdin)
 
 KEY is shown by `pigeon --json watch` (for example claude:SESSION).
@@ -280,6 +282,14 @@ fn parse(args: &[String]) -> Result<Value, String> {
             ),
             _ => Err("watch say KEY TEXT".into()),
         },
+        Some("changes") => match args.get(1..) {
+            Some([key]) => Ok(json!({"op":"watch_changes","key":key})),
+            _ => Err("watch changes KEY".into()),
+        },
+        Some("diff") => match args.get(1..) {
+            Some([key, file]) => Ok(json!({"op":"watch_diff","key":key,"file":file})),
+            _ => Err("watch diff KEY FILE".into()),
+        },
         Some("peek") => match args.get(1..) {
             Some([key]) => Ok(json!({"op":"watch_peek","key":key})),
             _ => Err("watch peek KEY".into()),
@@ -436,6 +446,48 @@ pub fn render(v: &Value) -> String {
     out
 }
 
+/// `watch changes` and `watch diff` for a terminal.
+fn render_review(v: &Value) -> String {
+    let clean = super::commands::clean;
+    if v["state"] != "known" {
+        return format!(
+            "Can't read changes here: {}.\n",
+            clean(v["reason"].as_str().unwrap_or("unknown"))
+        );
+    }
+    if let Some(patch) = v["patch"].as_str() {
+        let mut out: String = patch.lines().map(|l| format!("{}\n", clean(l))).collect();
+        if v["cut"] == true {
+            out.push_str("(patch cut at 256 KB)\n");
+        }
+        return out;
+    }
+    let files = v["files"].as_array().cloned().unwrap_or_default();
+    let mut out = String::new();
+    if files.is_empty() {
+        out.push_str("No changes.\n");
+    }
+    for f in &files {
+        let count = |k: &str| f[k].as_u64().map_or("-".to_owned(), |n| n.to_string());
+        let what = if f["untracked"] == true {
+            "new".to_owned()
+        } else {
+            format!("+{} -{}", count("added"), count("removed"))
+        };
+        out.push_str(&format!(
+            "  {what:<12} {}\n",
+            clean(f["path"].as_str().unwrap_or(""))
+        ));
+    }
+    let hidden = v["withheld"].as_u64().unwrap_or(0) + v["not_listed"].as_u64().unwrap_or(0);
+    if hidden > 0 {
+        out.push_str(&format!(
+            "  and {hidden} more not shown (hidden or sensitive names, or over 200)\n"
+        ));
+    }
+    out
+}
+
 pub fn main(args: &[String], machine: bool) -> ExitCode {
     if args.first().is_some_and(|a| a == "hook") {
         hook_main(&args[1..]);
@@ -477,6 +529,8 @@ pub fn main(args: &[String], machine: bool) -> ExitCode {
         let data = ipc::request(&req).map_err(|e| (1, e))?;
         if machine {
             println!("{}", json!({"ok":true,"data":data}));
+        } else if req["op"] == "watch_changes" || req["op"] == "watch_diff" {
+            print!("{}", render_review(&data));
         } else if req["op"] == "watch_peek" {
             match data["text"].as_str() {
                 Some(t) => {
@@ -585,6 +639,22 @@ mod tests {
             json!({"op":"watch_peek","key":"claude:s1"})
         );
         assert!(parse(&args(&["say", "claude:s1"])).is_err());
+        assert_eq!(
+            parse(&args(&["diff", "claude:s1", "src/a.rs"])).unwrap(),
+            json!({"op":"watch_diff","key":"claude:s1","file":"src/a.rs"})
+        );
+        assert!(parse(&args(&["diff", "claude:s1"])).is_err());
+        let listed = render_review(
+            &json!({"state":"known","withheld":1,"not_listed":0,"files":[
+            {"path":"a.rs","added":2,"removed":1,"untracked":false},
+            {"path":"b\u{1b}[31m.rs","added":null,"removed":null,"untracked":true}]}),
+        );
+        assert!(listed.contains("+2 -1") && listed.contains("new") && listed.contains("1 more"));
+        assert!(!listed.contains('\u{1b}'));
+        assert!(
+            render_review(&json!({"state":"unknown","reason":"not a Git repository"}))
+                .contains("not a Git repository")
+        );
         assert!(parse(&args(&["stop"])).is_err());
         let stop = hook_output(&json!({"directive":"stop"}), "PreToolUse").unwrap();
         assert_eq!(stop["continue"], false);

@@ -498,3 +498,12 @@
 .workspace .watch-peek { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--raised); }
 .workspace .watch-peek figcaption { display: flex; justify-content: space-between; align-items: center; color: var(--subtle); font-size: 12px; }
 .workspace .watch-peek p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+.workspace .watch-review { display: grid; gap: 8px; margin: 8px 0; }
+.workspace .watch-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 220px; overflow: auto; }
+.workspace .watch-files button { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: start; }
+.workspace .watch-files small { color: var(--subtle); font-variant-numeric: tabular-nums; }
+.workspace .watch-patch { margin: 0; padding: 8px; border-radius: 8px; background: var(--raised); font-size: 12px; max-height: 420px; overflow: auto; white-space: pre; }
+.workspace .watch-patch .line { display: block; }
+.workspace .watch-patch .add { background: color-mix(in srgb, #2da44e 18%, transparent); }
+.workspace .watch-patch .remove { background: color-mix(in srgb, #cf222e 18%, transparent); }
+.workspace .watch-patch .hunk, .workspace .watch-patch .meta { color: var(--subtle); }

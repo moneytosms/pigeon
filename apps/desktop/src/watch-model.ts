@@ -68,6 +68,53 @@ export type WatchNote = { id: number; at: number; text: string };
 export type ControlAction = "pause" | "resume" | "stop" | "message" | "cancel";
 export const MAX_NOTE = 2000;
 
+export type ChangedFile = {
+  path: string;
+  added: number | null;
+  removed: number | null;
+  untracked: boolean;
+};
+export type Changes =
+  | { state: "known"; files: ChangedFile[]; withheld: number; not_listed: number }
+  | { state: "unknown"; reason: string };
+export type Patch =
+  | { state: "known"; path: string; patch: string; cut: boolean }
+  | { state: "unknown"; reason: string };
+
+/** "+12 −3", "new", or "binary" for a file in the review list. */
+export function changeCount(f: ChangedFile) {
+  if (f.untracked) return "new";
+  if (f.added === null || f.removed === null) return "binary";
+  return `+${f.added} −${f.removed}`;
+}
+
+/** Each patch line with its kind, for plain-text rendering (never markup). */
+export function patchLines(patch: string) {
+  return patch.split("\n").map((text) => ({
+    text,
+    kind:
+      text.startsWith("+++") || text.startsWith("---") || text.startsWith("diff ") || text.startsWith("index ")
+        ? "meta"
+        : text.startsWith("@@")
+          ? "hunk"
+          : text.startsWith("+")
+            ? "add"
+            : text.startsWith("-")
+              ? "remove"
+              : "same",
+  }));
+}
+
+/** Review feedback as the message an agent receives. */
+export function feedbackText(file: string, text: string) {
+  const body = text.trim();
+  if (!body) throw Error("Write your feedback first.");
+  const message = `Review of your changes to ${file}:\n${body}`;
+  if ([...message].length > MAX_NOTE)
+    throw Error(`Use feedback of ${MAX_NOTE - 40} characters or fewer.`);
+  return message;
+}
+
 /** Build a `watch_control` request for one agent. */
 export function controlRequest(
   key: string,

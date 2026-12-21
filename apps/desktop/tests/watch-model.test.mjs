@@ -343,3 +343,17 @@ test("control requests are bounded and paused agents read as paused", async () =
   assert.equal(stateLabel(agent("a", { state: "done", paused: true })), "Done");
   assert.match(errorText(new Error("no_control")), /--control/);
 });
+
+test("review helpers count changes, classify patch lines and word feedback", async () => {
+  const { changeCount, patchLines, feedbackText } = await import("../src/watch-model.ts");
+  assert.equal(changeCount({ path: "a", added: 12, removed: 3, untracked: false }), "+12 −3");
+  assert.equal(changeCount({ path: "a", added: null, removed: null, untracked: true }), "new");
+  assert.equal(changeCount({ path: "a", added: null, removed: null, untracked: false }), "binary");
+  assert.deepEqual(
+    patchLines("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n one\n+two\n-three").map((l) => l.kind),
+    ["meta", "meta", "meta", "hunk", "same", "add", "remove"],
+  );
+  assert.equal(feedbackText("a.rs", " Keep the old name "), "Review of your changes to a.rs:\nKeep the old name");
+  assert.throws(() => feedbackText("a.rs", "  "));
+  assert.throws(() => feedbackText("a.rs", "x".repeat(2000)));
+});

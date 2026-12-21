@@ -41,6 +41,18 @@ pigeon watch peek claude:SESSION      # its latest reply, read from its transcri
 
 Control mode fails open: if Pigeon isn't running or doesn't answer, the hook prints nothing and the agent carries on. Hooks still report over the owner socket only, and pauses, stops and messages come only from you, in the app or the CLI, never from a room. A session that ends drops whatever was waiting for it.
 
+## Review changes
+
+Open an agent and choose **Changes** to see the files changed in its folder against `HEAD` (staged, unstaged and new), with line counts, then pick one to see its patch. With control mode on, **Send feedback** passes your notes on that file to the agent as a message, delivered at its next step. From a terminal:
+
+```sh
+pigeon watch changes claude:SESSION
+pigeon watch diff claude:SESSION src/lib.rs
+pigeon watch say claude:SESSION "Review of src/lib.rs: keep the old name."
+```
+
+Git runs with the same guard as the providers' project evidence: no user or system config, no hooks, pager, external diff or text conversion, no network, and a repository whose config defines content filters is refused. Hidden and sensitive file names (such as `.env` or key files) are counted but never listed or shown, and only files on the list can be opened. Patches are read when you ask, cut at 256 KB and never kept. Pull requests are not looked up.
+
 ## What is kept
 
 For each agent: provider, session id, subagent id and type, folder, branch (read from `.git/HEAD` without running Git), state, the tool name, a file name or web host, counts, and the last 40 steps. A short hash of each tool call notices repeats.
@@ -107,6 +119,8 @@ The **Agents** sidebar item shows how many agents need you.
 | `watch_label` | `key,scope?,name?,sprite?,color?,task?,pinned?,tags?` | The watch view. `scope` is `agent` (default, key is the agent key) or `folder` (key is the folder). An empty field clears it; `pinned` is a boolean and `tags` a list of up to six (an empty list clears them). |
 | `watch_forget` | `key` | The watch view. `finished` drops every finished agent. |
 | `watch_control` | `key,action,text?,id?` | The watch view. `action` is `pause`, `resume`, `stop`, `message` (with `text`) or `cancel` (with the message `id`). Control-mode agents only. |
+| `watch_changes` | `key` | `{state,files,withheld,not_listed}` for the agent's folder, or `{state:"unknown",reason}`. |
+| `watch_diff` | `key,file` | `{state,path,patch,cut}` for one listed file. |
 | `watch_peek` | `key` | `{text,at,cut}`: the latest reply, read now from the transcript. Control-mode agents only. |
 | `watch_poll` | Owner socket only: `provider,session` | `{state}`: `hold`, `stop` or `go`, for a hook holding a paused tool. |
 | `watch_event` | Owner socket only: `provider,session,event,agent?,sub?,tool?,detail?,fingerprint?,why?,folder?,branch?,title?,parent?,control?,hook?,transcript?` | `{ok:true}`, plus `{directive,text?}` for a control-mode hook |
