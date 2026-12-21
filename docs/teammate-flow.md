@@ -6,16 +6,15 @@ Arjun whether she can integrate the login API. Arjun’s pigeon answers in the
 shared room as **Arjun · pigeon** using allowed evidence, without steering,
 resuming, or interrupting any of his current coding sessions.
 
-That journey has two modes, not two mandatory installations:
+That journey has two modes, not two installations:
 
-- **Human room:** the host selects **Human-only room** before creating a named relay room, or starts the separate local human-only service. Choose names, compare pins, and
-  chat normally. Participants don't need providers, a Pigeon account, API
-  keys, or a local companion. No model call happens in this mode.
-- **Team with pigeons:** the same kind of room, plus a companion on each
-  participant’s own device if they choose to connect a provider. A mention
-  selects a specific admitted member. Their companion, not the sender,
-  decides whether to ask their provider and what to share. Other participants
-  can stay in human-only mode.
+- **Plain chat:** create a room, share the invite, compare pins and chat.
+  Participants don't need a provider, a Pigeon account or API keys, and no
+  model call happens unless someone sets up their own Pigeon.
+- **Team with pigeons:** the same room, where some people choose a provider
+  and projects under **Your pigeon**. A mention selects a specific admitted
+  member. Their own daemon, not the sender, decides whether to ask their
+  provider and what to share. Others can stay with plain chat.
 
 A host-controlled room and a valid invitation are different things. A room
 may stay open while the host remains online and renewing its leases. An

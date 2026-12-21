@@ -9,9 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
-    "build:web": "tsc --noEmit && vite build --mode browser --base ./ --outDir dist-web",
-    "build:live": "tsc --noEmit && vite build --config vite.live.config.mjs",
-    "build:relay": "tsc --noEmit && vite build --config vite.relay.config.mjs"
+    "build:web": "tsc --noEmit && vite build --mode browser --base ./ --outDir dist-web"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

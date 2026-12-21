@@ -6,9 +6,7 @@ This is a **source preview**, not a production release. Start with the [teammate
 
 | Surface | Entry point | What to expect |
 | --- | --- | --- |
-| Owner web | [`pnpm web`](../README.md#build-from-source) | Your own daemon's rooms in a local browser window, opt-in and loopback only. Ctrl+C revokes it. |
-| Browser on one computer | [`pnpm room:human`](live-room-preview.md) | Tab room uses WebRTC. Server room uses an in-memory encrypted queue. Neither is a public service. |
-| Host-device browser room | [Separate relay build](browser-relay.md) | The host admits guests, reads and forwards their messages, and must stay online. No shared endpoint is configured. |
+| Owner web | [`pigeon web`](../README.md#try-the-candidate) | Your own daemon's rooms in a local browser window, opt-in and loopback only. Ctrl+C revokes it. |
 | Local CLI | [`pigeon demo`, `local`, `history`](local-cli.md) | One writer. Local history is readable on disk. A Unix snapshot can open as a [read-only native view](../apps/desktop/src-tauri/README.md#open-one-channel-from-a-local-preview). |
 | Terminal chat | [`chat host` / `chat join`](human-chat.md) | Two Unix terminals. Add `--tui` for a keyboard interface. Local file invites differ from local desktop codes. |
 | Native window | [Tauri build and pairing](../apps/desktop/src-tauri/README.md) | Linux and macOS open the owner workspace by default. Paired builds need `--paired` and use in-memory sessions. Ctrl+backtick opens the configured external or embedded terminal. [Windows](windows-pairing.md) has no file-based chat or snapshot support. |
@@ -16,10 +14,8 @@ This is a **source preview**, not a production release. Start with the [teammate
 | Agent watch | [`pigeon watch`](watch.md) | Private to you. Agents report through their own hook settings, which you merge yourself. Codex reports finished turns only. |
 | Board and usage | [`pigeon board`, `pigeon usage on`](lean.md) | Private to you. Team boards share counts per room only when you pick goals, between builds on room protocol 3 or later. |
 | Answering on its own | [`pigeon autonomy`](pigeon-permissions.md#letting-your-pigeon-answer-on-its-own) | Rooms start at `ask`. `draft` and `auto` are opt-in, and auto also needs a cleared provider. Not yet field-tested with real teammates. |
-| Teammate questions | [Local companion](local-companion.md) | Named peers, consent before inference, private draft and attributed reply; three-browser test uses a provider stand-in. |
-| Background status | [Permissions and session tools](pigeon-permissions.md) | Opt-in scoped activity and recorded check counts, separate authorization for fixed follow-up. |
-| Provider readiness | [Setup matrix](providers.md) | Known CLI files can be checked. Only selected versions have optional login checks. No verified live model or tool access. |
-| Private review | [Review check counts](consultation-preview.md) | Manual example or local test totals, one approval, private result. Not a live worker consultation. |
+| Teammate questions | [Ask a teammate’s Pigeon](../README.md#ask-a-teammates-pigeon) | Mention a teammate; their Pigeon drafts from projects they chose and they approve, edit or decline. Tested with a provider stand-in, not a signed-in account. |
+| Provider readiness | [`pigeon providers`](providers.md) | Lists installed CLIs and reported logins. No verified live model or tool access. |
 
 ## What remains before release?
 

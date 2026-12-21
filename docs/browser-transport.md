@@ -1,11 +1,10 @@
 # Browser access: sample, local rooms and future network trials
 
-Opening the static sample in two browsers does **not** connect them. The static UI
-uses [demo state](../apps/desktop/src/model.ts), not another user's room.
+Opening the static sample in two browsers does **not** connect them.
 The [native pairing adapter](../apps/desktop/src/pair.ts) needs an explicit
 native window and a Rust command handler. A JavaScript flag is not authority.
 Do not expose that handler as a localhost HTTP service or paste real invites
-into the sample. Serving the same files over HTTPS does not add messaging. The separate [live-room preview](live-room-preview.md) adds local browser-to-browser WebRTC and encrypted server-hosted rooms. Do not expose its loopback coordinator publicly.
+into the sample. Serving the same files over HTTPS does not add messaging.
 
 ## First live experiment: one browser guest, one native owner
 

@@ -22,13 +22,6 @@ what a user should experience, not a claim that the full product ships.
 | Approve or decline a [human chat](human-chat.md) in two terminals | On one Unix account, only peers that pass pin checks and explicit admission can exchange messages. Interrupted receipt and queue recovery are separate library checks. | `sh scripts/check-loopback.sh` |
 | Paste a burst or stop the CLI just after a save | A fresh history process finds exactly the expected lines. The [local stress run](local-stress.md) also reports latency tails. | `python3 scripts/stress-local.py target/release/pigeon` after a release build |
 
-For [host-device browser rooms](browser-relay.md), run
-`node --test scripts/relay-server.test.mjs apps/desktop/tests/relay-client.mjs` and
-`CHROMIUM=/absolute/path/to/chromium node apps/desktop/tests/relay-e2e.mjs`.
-The click-through builds the static app and starts the relay at distinct
-loopback origins. CI runs it on Linux, macOS and Windows. These checks are
-not a WAN result or a native app test.
-
 Before release, repeat keyboard navigation and reduced motion in each supported
 native window with a screen reader and 200% scaling. Verify that the paused
 state is announced and that every action works without the greeting. These

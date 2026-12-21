@@ -38,7 +38,7 @@ substitutes for the two-network trial.
 | #16 Owner web | Same UI over an opt-in loopback lease; authorization and revoke checks | Launch via the installed browser opener on the field devices |
 | #17 Browser guest | Shared protocol, stripped invite fragment, host approval and guest-only controls | Real browser-to-native join on a separate network with the static guest site available |
 | #18 Installers | Unsigned Ubuntu and Apple silicon macOS packages passed install/launch/upgrade/removal at `10297a8`, hashes above; Windows preview only | Clean-machine install on the field devices and retained shared room identity; cleared field candidates are not public releases |
-| #19 Retire previews | Owner workspace is the default and its run paths are documented | Keep legacy test lanes until web and guest replacements have passed |
+| #19 Retire previews | Owner workspace is the default. The browser tab and server rooms, Node relay and companion bridge, Node session hooks, private review preview and their docs and CI jobs are removed; the browser guest and owner web replace them | Confirm the browser guest and owner web in the field trial, since the old browser rooms are no longer a fallback |
 | #20 Field trial | Redacted checklist and exact installer preflight | Run and record the [full trial](milestone-1-field-test.md), with no tokens or transcripts |
 
 The safest next field run is two clean, disposable profiles: desktop on
