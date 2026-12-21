@@ -350,3 +350,165 @@ fn pins_and_tags_are_bounded_and_inherited() {
     let old: Watch = serde_json::from_value(json!({"labels":{"agent:x":{"name":"Old"}}})).unwrap();
     assert!(!old.labels["agent:x"].pinned);
 }
+
+fn ctl(event: &str, extra: Value) -> Report {
+    let mut r = claude(event, extra);
+    r.control = true;
+    r.hook = Some(event.into());
+    r
+}
+
+#[test]
+fn control_needs_a_control_mode_hook() {
+    let mut w = Watch::default();
+    w.ingest(&claude("SessionStart", json!({})), 1);
+    assert_eq!(
+        w.command("claude:s1", &json!({"action":"pause"}), 2),
+        Err("no_control".into())
+    );
+    assert_eq!(agent(&w.view(2), "claude:s1")["control"], false);
+    // Plain hooks never get a directive, even with a queue.
+    w.ingest(&ctl("SessionStart", json!({})), 3);
+    w.command("claude:s1", &json!({"action":"pause"}), 4)
+        .unwrap();
+    assert_eq!(
+        w.directive(&claude("PreToolUse", json!({"tool_name":"Bash"}))),
+        Directive::None
+    );
+    assert!(
+        w.command("claude:nope", &json!({"action":"pause"}), 4)
+            .is_err()
+    );
+    assert!(
+        w.command("claude:s1", &json!({"action":"explode"}), 4)
+            .is_err()
+    );
+}
+
+#[test]
+fn pause_holds_tools_stop_ends_the_turn_and_messages_reach_the_main_thread() {
+    let mut w = Watch::default();
+    let start = ctl(
+        "SessionStart",
+        json!({"transcript_path":"/home/a/.claude/projects/x/s1.jsonl"}),
+    );
+    w.ingest(&start, 1);
+    let tool = ctl(
+        "PreToolUse",
+        json!({"tool_name":"Bash","tool_input":{"command":"ls"}}),
+    );
+    assert_eq!(w.directive(&tool), Directive::None);
+
+    w.command("claude:s1", &json!({"action":"pause"}), 2)
+        .unwrap();
+    let v = w.view(2);
+    assert_eq!(agent(&v, "claude:s1")["paused"], true);
+    assert_eq!(w.directive(&tool), Directive::Hold);
+    // A paused session holds its helpers' tools too.
+    let helper = ctl("PreToolUse", json!({"tool_name":"Read","agent_id":"a1"}));
+    assert_eq!(w.directive(&helper), Directive::Hold);
+    assert_eq!(w.poll("claude", "s1"), "hold");
+    w.command("claude:s1/a1", &json!({"action":"resume"}), 3)
+        .unwrap_or(());
+    w.command("claude:s1", &json!({"action":"resume"}), 3)
+        .unwrap();
+    assert_eq!(w.poll("claude", "s1"), "go");
+
+    // Messages: bounded, cleaned, cancellable, delivered once.
+    for bad in [
+        json!({"action":"message"}),
+        json!({"action":"message","text":"  "}),
+        json!({"action":"message","text":"x".repeat(MAX_NOTE + 1)}),
+    ] {
+        assert!(w.command("claude:s1", &bad, 4).is_err());
+    }
+    w.command(
+        "claude:s1",
+        &json!({"action":"message","text":"Use the staging DB\u{202e}\nthanks"}),
+        4,
+    )
+    .unwrap();
+    w.command("claude:s1", &json!({"action":"message","text":"Second"}), 5)
+        .unwrap();
+    w.command("claude:s1", &json!({"action":"cancel","id":2}), 5)
+        .unwrap();
+    assert_eq!(
+        w.command("claude:s1", &json!({"action":"cancel","id":2}), 5),
+        Err("already_delivered".into())
+    );
+    assert_eq!(
+        agent(&w.view(5), "claude:s1")["notes"][0]["text"],
+        "Use the staging DB\nthanks"
+    );
+    // A helper's hook never takes the owner's message.
+    let helper_done = ctl("PostToolUse", json!({"tool_name":"Read","agent_id":"a1"}));
+    assert_eq!(w.directive(&helper_done), Directive::None);
+    let done = ctl("PostToolUse", json!({"tool_name":"Bash"}));
+    assert_eq!(
+        w.directive(&done),
+        Directive::Context(
+            "Message from the user, sent from Pigeon:\nUse the staging DB\nthanks".into()
+        )
+    );
+    assert_eq!(w.directive(&done), Directive::None);
+    for i in 0..MAX_NOTES {
+        w.command(
+            "claude:s1",
+            &json!({"action":"message","text":format!("n{i}")}),
+            6,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        w.command(
+            "claude:s1",
+            &json!({"action":"message","text":"one more"}),
+            6
+        ),
+        Err("too_many_messages".into())
+    );
+    match w.directive(&ctl("Stop", json!({}))) {
+        Directive::Continue(t) => assert!(t.ends_with("n0\n\nn1\n\nn2\n\nn3\n\nn4")),
+        other => panic!("{other:?}"),
+    }
+
+    // Stop wins over a pause and is used once.
+    w.command("claude:s1", &json!({"action":"pause"}), 7)
+        .unwrap();
+    w.command("claude:s1", &json!({"action":"stop"}), 7)
+        .unwrap();
+    assert_eq!(agent(&w.view(7), "claude:s1")["stopping"], true);
+    assert_eq!(w.poll("claude", "s1"), "stop");
+    w.command("claude:s1", &json!({"action":"stop"}), 7)
+        .unwrap();
+    assert_eq!(w.directive(&tool), Directive::Stop);
+    assert_eq!(w.directive(&tool), Directive::None);
+
+    // The controls survive a restart of the registry, and end with the session.
+    w.command("claude:s1", &json!({"action":"pause"}), 8)
+        .unwrap();
+    let saved: Watch = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+    assert!(saved.controls["claude:s1"].paused);
+    w.ingest(&ctl("SessionEnd", json!({})), 9);
+    assert!(w.controls.is_empty());
+    assert_eq!(
+        w.command("claude:s1", &json!({"action":"pause"}), 10),
+        Err("agent_finished".into())
+    );
+}
+
+#[test]
+fn control_fields_round_trip_and_reject_bad_input() {
+    let r = ctl("Stop", json!({}));
+    let mut req = r.to_request();
+    req["transcript"] = json!("/x/projects/p/s1.jsonl");
+    let back = Report::from_request(&req).unwrap();
+    assert!(back.control);
+    assert_eq!(back.hook.as_deref(), Some("Stop"));
+    assert_eq!(back.transcript.as_deref(), Some("/x/projects/p/s1.jsonl"));
+    // Unknown hook names are dropped; wrong types are refused.
+    req["hook"] = json!("Mystery");
+    assert_eq!(Report::from_request(&req).unwrap().hook, None);
+    req["control"] = json!("yes");
+    assert!(Report::from_request(&req).is_err());
+}

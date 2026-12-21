@@ -486,3 +486,15 @@
   color: var(--subtle);
 }
 .workspace .watch-pinned svg { width: 14px; height: 14px; color: var(--subtle); }
+.workspace .watch-controls { display: grid; gap: 8px; margin: 8px 0; }
+.workspace .watch-say { display: grid; gap: 6px; }
+.workspace .watch-say label { display: grid; gap: 4px; color: var(--muted); }
+.workspace .watch-say textarea { width: 100%; resize: vertical; font: inherit; }
+.workspace .watch-say button { justify-self: start; }
+.workspace .watch-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.workspace .watch-notes li { display: flex; gap: 8px; align-items: baseline; }
+.workspace .watch-notes span { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workspace .watch-notes small, .workspace .watch-hint { color: var(--subtle); }
+.workspace .watch-peek { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--raised); }
+.workspace .watch-peek figcaption { display: flex; justify-content: space-between; align-items: center; color: var(--subtle); font-size: 12px; }
+.workspace .watch-peek p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }

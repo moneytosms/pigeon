@@ -78,7 +78,7 @@ fn open(req: &Value) -> Result<BufReader<UnixStream>, String> {
     let timeout = match req["op"].as_str() {
         Some("status") => 3,
         // A hook must never hold up the agent that runs it.
-        Some("watch_event") => 2,
+        Some("watch_event" | "watch_poll") => 2,
         Some("ask" | "query") => 180,
         _ => 45,
     };
