@@ -27,6 +27,29 @@ class Page(HTMLParser):
                 self.refs.append((tag, attr, data[attr]))
 
 
+def check_film(root, name, low, high):
+    video = root / f"assets/{name}.mp4"
+    assert 100_000 < video.stat().st_size < 40_000_000, f"unexpected {name} film size"
+    result = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", video
+    ], text=True))
+    assert low <= float(result["format"]["duration"]) <= high, f"unexpected {name} cut length"
+    assert any(
+        x.get("codec_name") == "h264" and (x.get("width"), x.get("height")) == (1920, 1080)
+        for x in result["streams"]
+    ), f"expected native 1080p H.264 for {name}"
+    assert any(x.get("codec_name") == "aac" for x in result["streams"]), f"missing AAC score in {name}"
+    webm = root / f"assets/{name}.webm"
+    assert webm.stat().st_size > 100_000, f"missing {name} WebM fallback"
+    fallback = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", webm
+    ], text=True))
+    assert abs(float(fallback["format"]["duration"]) - float(result["format"]["duration"])) < .15
+    assert {s["codec_name"] for s in fallback["streams"]} == {"vp9", "opus"}
+    assert (root / f"assets/{name}.vtt").read_text(encoding="utf-8").startswith("WEBVTT")
+    assert (root / f"assets/{name}.jpg").stat().st_size > 1000, f"missing {name} poster"
+
+
 def validate(root):
     assert (root / "index.html").is_file(), "missing home"
     assert (root / "guide/index.html").is_file(), "missing guide"
@@ -35,7 +58,7 @@ def validate(root):
         p.name.startswith(".") and p.name != ".nojekyll" for p in root.rglob("*")
     ), "unexpected hidden input in public site"
     pages = {p: Page(p) for p in root.rglob("*.html")}
-    assert pages[root / "index.html"].videos, "missing embedded launch film"
+    assert pages[root / "index.html"].videos >= 2, "missing embedded feature tour or launch film"
     for path, page in pages.items():
         for tag, attr, value in page.refs:
             url = urlsplit(value)
@@ -54,27 +77,9 @@ def validate(root):
             assert to.is_file(), f"{path}: unreachable {value}"
             if url.fragment and to in pages:
                 assert unquote(url.fragment) in pages[to].anchor_ids, f"{path}: missing anchor {value}"
-    video = root / "assets/launch.mp4"
-    assert 100_000 < video.stat().st_size < 40_000_000, "unexpected film size"
-    result = json.loads(subprocess.check_output([
-        "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", video
-    ], text=True))
-    assert 45 <= float(result["format"]["duration"]) <= 140, "unexpected cut length"
-    assert any(
-        x.get("codec_name") == "h264" and (x.get("width"), x.get("height")) == (1920, 1080)
-        for x in result["streams"]
-    ), "expected native 1080p H.264"
-    assert any(x.get("codec_name") == "aac" for x in result["streams"]), "missing AAC score"
-    webm = root / "assets/launch.webm"
-    assert webm.stat().st_size > 100_000, "missing WebM fallback"
-    fallback = json.loads(subprocess.check_output([
-        "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", webm
-    ], text=True))
-    assert abs(float(fallback["format"]["duration"]) - float(result["format"]["duration"])) < .15
-    assert {s["codec_name"] for s in fallback["streams"]} == {"vp9", "opus"}
-    assert (root / "assets/launch.vtt").read_text(encoding="utf-8").startswith("WEBVTT")
-    assert (root / "assets/launch.jpg").stat().st_size > 1000, "missing poster"
-    print(f"Checked {len(pages)} HTML pages and playable launch assets at /pigeon/.")
+    for name, low, high in (("launch", 45, 140), ("tour", 60, 140)):
+        check_film(root, name, low, high)
+    print(f"Checked {len(pages)} HTML pages and playable launch and tour films at /pigeon/.")
 
 
 if __name__ == "__main__":

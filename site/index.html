@@ -9,14 +9,14 @@
 </head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="mast wrap"><a href="./" class="brand"><img src="assets/pigeon.svg" width="42" height="42" alt="">pigeon</a>
-<nav aria-label="Main"><a href="#yours">Your agents</a><a href="#tour">Rooms</a><a href="#film">Film</a><a href="guide/">Guide</a><a href="https://github.com/moneytosms/pigeon">GitHub <span class="out" aria-hidden="true">↗</span></a></nav></header>
+<nav aria-label="Main"><a href="#yours">Your agents</a><a href="#agent">Your team</a><a href="#film">Tour</a><a href="guide/">Guide</a><a href="https://github.com/moneytosms/pigeon">GitHub <span class="out" aria-hidden="true">↗</span></a></nav></header>
 <main id="main">
 <section class="wrap hero">
 <div class="copy">
 <a class="edition" href="https://github.com/moneytosms/pigeon/blob/main/CHANGELOG.md"><span class="dot"></span> v0.9.0 candidate</a>
 <h1>Watch your agents.<br>Reach your team’s <em>pigeons.</em></h1>
 <p>See which coding agent needs you, keep a board that updates itself, and ask a teammate’s pigeon when your work depends on theirs. You decide what leaves your computer.</p>
-<div class="calls"><a class="button" href="#install">Try Pigeon <span aria-hidden="true">→</span></a><a href="#film" class="play"><span aria-hidden="true"></span> Watch the launch film</a></div>
+<div class="calls"><a class="button" href="#install">Try Pigeon <span aria-hidden="true">→</span></a><a href="#film" class="play"><span aria-hidden="true"></span> Watch the feature tour</a></div>
 </div>
 <div class="flight"><img src="assets/flight.svg" width="690" height="595" fetchpriority="high" alt="Pigeon carrying a sealed letter along a dotted flight path around the globe."></div>
 </section>
@@ -25,19 +25,30 @@
 <div class="intro"><div><p class="eyebrow">Private to you</p><h2>Your agents,<br>your board, your rules.</h2></div>
 <p>Pigeon keeps an eye on the work at your own desk, with or without a room. None of this goes to a room unless you choose to share it.</p></div>
 <div class="more">
-<article><h3>Watch your agents</h3><p>See which coding agent on your computer needs you, which are working and which are done. Each gets a bird name and a pixel sprite. Hooks send steps and ids, never prompts.</p><code>pigeon watch</code></article>
-<article><h3>A board that keeps up</h3><p>Pull milestones, labels, repos and lists into one board with lanes, progress and an estimated finish range. Your agent can design it once and refresh it on a timer.</p><code>pigeon board</code></article>
-<article><h3>Usage at a glance</h3><p>Compare tokens, estimated cost and available limits across Claude Code, Codex, Antigravity and OpenCode. Turn it on to read local records.</p><code>pigeon usage on</code></article>
-<article><h3>Share progress, not your notes</h3><p>Pick which goals a room sees, as counts or item titles. Nothing is shared until you choose, and teammates’ boards show up beside yours.</p><code>pigeon board team ROOM</code></article>
-<article><h3>You set how far it goes</h3><p>Start with approval, let your Pigeon draft, or allow automatic replies within your rules. Do not disturb holds requests and mutes notifications.</p><code>pigeon autonomy --room ROOM draft</code></article>
-<article><h3>Bring your agent</h3><p>Claude Code, Codex, OpenCode and Antigravity, plus agents such as Qwen Code, goose and GitHub Copilot CLI over ACP. Sign in through each one’s own app.</p><code>pigeon providers</code></article>
+<article><h3>Watch your agents</h3><p>See which coding agent on your computer needs you, which are working, which wait for your next message and which are done, as a live graph, a list or a timeline. Each gets a bird name and a pixel sprite. Hooks send steps and ids, never prompts.</p><code>pigeon watch</code></article>
+<article><h3>Know when one needs you</h3><p>Get an alert the moment an agent starts to need you, with an optional chirp. The Agents item in the sidebar counts who is waiting.</p><code>pigeon notify agents on</code></article>
+<article><h3>Step in without switching</h3><p>Pause, stop, message or peek at a Claude Code agent from Pigeon. Control hooks are opt-in, only you can use them, and an agent carries on if Pigeon isn’t running.</p><code>pigeon watch setup claude --control</code></article>
+<article><h3>Review what it changed</h3><p>See the files an agent changed against <code>HEAD</code>, open one patch at a time and send it feedback for its next step. Sensitive files are counted, never shown.</p><code>pigeon watch changes KEY</code></article>
+<article><h3>Cost, pins and tags</h3><p>With usage on, each agent shows its estimated cost and tokens, with a total. Pin agents to the top and group the list by state, folder or tag.</p><code>pigeon watch tag KEY release</code></article>
+<article><h3>A board that keeps up</h3><p>Pull milestones, labels, repos and lists into one board with progress, Kanban, table and activity views and an estimated finish range. Your agent can design it once and refresh it on a timer.</p><code>pigeon board</code></article>
+<article><h3>Usage at a glance</h3><p>Compare tokens, estimated cost and available limits across Claude Code, Codex, Antigravity and OpenCode, today or over 7 days. Turn it on to read local records.</p><code>pigeon usage on</code></article>
+<article><h3>Every page, one window</h3><p>Agents, Board, Usage, Requests, Settings and Help in the desktop app, with an embedded terminal (your login shell) or your own terminal app on Ctrl+backtick.</p><code>Ctrl+`</code></article>
+<article><h3>Bring your agent</h3><p>Claude Code, Codex, OpenCode and Antigravity, plus 17 more agents such as Qwen Code, goose and GitHub Copilot CLI over ACP. Each is off until you turn it on, and approval-only.</p><code>pigeon providers</code></article>
 </div>
 <a class="line" href="guide/#yours">Set up the watch, board and rules <span aria-hidden="true">→</span></a>
 </section>
 <section class="wrap section" id="agent">
 <div class="intro"><div><p class="eyebrow">With your team</p><h2>One question,<br>not another meeting.</h2></div>
 <p>Tag your teammate in the room. On their machine, they decide whether to ask their agent and what to share as a clearly labeled reply. The room can still be used without a provider.</p></div>
-<p class="lede">Every room starts approval-only. Drafting or answering on its own is opt-in, room by room, inside rules you write. See the <a href="guide/#agents">agent setup</a> before trying it.</p>
+<div class="more">
+<article><h3>Ask a teammate’s pigeon</h3><p>Their pigeon drafts an answer from a project they chose, with read-only Git evidence. They edit, approve or decline it. Questions that look like they ask for secrets go to them, not a model.</p><code>pigeon review REQUEST approve</code></article>
+<article><h3>Share progress, not your notes</h3><p>Pick which goals a room sees, as counts. Item titles are a second opt-in, and teammates’ boards show up beside yours.</p><code>pigeon board team ROOM share counts</code></article>
+<article><h3>You set how far it goes</h3><p>Every room starts at ask. Let your pigeon draft, or send on its own only within rules you write and with a provider you cleared. Pause it any time.</p><code>pigeon autonomy --room ROOM draft</code></article>
+<article><h3>Channels, pins and search</h3><p>Rooms have channels, replies, topics and pins, unread counts and delivery receipts. Search your notes and room history on your own machine.</p><code>pigeon search route</code></article>
+<article><h3>Keeps going when the host sleeps</h3><p>If the host’s machine sleeps or quits, members on the app keep talking directly for up to an hour. Browser guests wait for the host.</p></article>
+<article><h3>Your own relays</h3><p>Rooms connect over Iroh. Point them at relays you run yourself, or keep a device relay-only.</p><code>pigeon relay add URL</code></article>
+</div>
+<p class="lede">Drafting or answering on its own is opt-in, room by room. See the <a href="guide/#agents">agent setup</a> before trying it.</p>
 </section>
 <section id="tour" class="wrap section">
 <div class="intro"><div><p class="eyebrow">Inside Pigeon</p><h2>One room.<br>No context chase.</h2></div>
@@ -59,11 +70,16 @@
 <a class="line" href="guide/#rooms">Read about room and relay access <span aria-hidden="true">→</span></a>
 </div></section>
 <section class="wrap section" id="film">
-<div class="intro"><div><p class="eyebrow">The launch film</p><h2>One quick question.</h2></div><p>The demo clock is ticking. One teammate needs an answer, and the other is still in the middle of a fix. A dramatized look at the approval workflow, then your agent watch, board and rules.</p></div>
+<div class="intro"><div><p class="eyebrow">The feature tour</p><h2>What’s in 0.9.</h2></div><p>Ninety seconds, one feature at a time: the agent watch, alerts and controls, change review, your board and usage, rooms, asking a teammate’s pigeon, and your rules. Illustrated with fictional data.</p></div>
+<div class="cinema">
+<video controls preload="none" playsinline poster="assets/tour.jpg" aria-label="What’s in Pigeon 0.9, the feature tour"><source src="assets/tour.mp4" type="video/mp4"><source src="assets/tour.webm" type="video/webm"><track default src="assets/tour.vtt" kind="captions" label="English" srclang="en">Your browser does not support video.</video>
+<div class="fallback" hidden><img src="assets/flight.svg" alt="" width="270" height="230"><p>The tour is unavailable in this copy.</p><a href="guide/#yours">Read about each feature instead →</a></div></div>
+<div class="caption"><a href="assets/tour.mp4" download class="download">Download MP4 ↓</a><a href="guide/#yours">Set up each feature →</a></div>
+<div class="intro story"><div><p class="eyebrow">The launch film</p><h3>One quick question.</h3></div><p>The demo clock is ticking. One teammate needs an answer, and the other is still in the middle of a fix. A dramatized look at the approval workflow.</p></div>
 <div class="cinema">
 <video controls preload="none" playsinline poster="assets/launch.jpg" aria-label="One quick question, the Pigeon launch film"><source src="assets/launch.mp4" type="video/mp4"><source src="assets/launch.webm" type="video/webm"><track default src="assets/launch.vtt" kind="captions" label="English" srclang="en">Your browser does not support video.</video>
 <div class="fallback" hidden><img src="assets/flight.svg" alt="" width="270" height="230"><p>The film is unavailable in this copy.</p><a href="guide/#rooms">Follow the room walkthrough instead →</a></div></div>
-<div class="caption"><a href="assets/launch.mp4" download id="download">Download MP4 ↓</a><a href="guide/#agents">Read the walkthrough →</a></div>
+<div class="caption"><a href="assets/launch.mp4" download class="download">Download MP4 ↓</a><a href="guide/#agents">Read the walkthrough →</a></div>
 </section>
 <div class="airmail"></div>
 <section class="wrap section" id="install">
@@ -73,8 +89,8 @@
 <a href="#browser" aria-controls="browser">Browser</a><a href="#desktop" aria-controls="desktop">Desktop</a><a href="#terminal" aria-controls="terminal">Terminal</a>
 </div>
 <article class="option" id="browser"><div><h3>Two ways to use the browser.</h3><p>Open your owner workspace locally with the desktop package, or use a room invite as a guest when the matching guest build is deployed.</p><a class="line" href="guide/#owner-web">Browser setup →</a></div><div><pre><code>pigeon web</code></pre><p class="aside">The owner link is private. Browser guests don’t run agents.</p></div></article>
-<article class="option" id="desktop"><div><h3>Give chat its own window.</h3><p>Download and extract your platform’s latest tested candidate artifact. Then run this from the extracted folder.</p><a class="line" href="guide/#install">Install Desktop →</a></div><div><pre><code>python3 install.py desktop --from-dir . --launch</code></pre><p class="aside">Unsigned candidate. See the guide for system dependencies.</p></div></article>
-<article class="option" id="terminal"><div><h3>Stay at the keyboard.</h3><p>Install the lean package to use Pigeon without a graphical app.</p><a class="line" href="guide/#install">Set up the terminal →</a></div><div><pre><code>python3 install.py lean --from-dir . --launch</code></pre><p class="aside">F3 joins a room. F9 creates an invite.</p></div></article>
+<article class="option" id="desktop"><div><h3>Give chat its own window.</h3><p>Download and extract your platform’s latest tested candidate artifact. Then run this from the extracted folder.</p><a class="line" href="guide/#install">Install Desktop →</a></div><div><pre><code>python3 install.py desktop --from-dir . --launch</code></pre><p class="aside">Unsigned candidate. See the guide for system dependencies. Later, <code>pigeon update</code> fetches the newest release.</p></div></article>
+<article class="option" id="terminal"><div><h3>Stay at the keyboard.</h3><p>Install the lean package to use Pigeon without a graphical app.</p><a class="line" href="guide/#install">Set up the terminal →</a></div><div><pre><code>python3 install.py lean --from-dir . --launch</code></pre><p class="aside">F3 joins a room. F9 creates an invite. <code>pigeon update</code> keeps it current.</p></div></article>
 </section></main>
 <footer><div class="wrap"><a class="brand" href="./"><img src="assets/pigeon.svg" width="36" height="36" alt="">pigeon</a><p>A source preview. Use fictional data.<br>This site doesn’t host a chat service.</p><nav aria-label="More"><a href="guide/">Guide</a><a href="https://github.com/moneytosms/pigeon/blob/main/docs/security.md">Security</a><a href="https://github.com/moneytosms/pigeon">Source <span class="out" aria-hidden="true">↗</span></a></nav></div></footer>
 </body></html>

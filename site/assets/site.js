@@ -36,12 +36,13 @@ if (navigator.clipboard && window.isSecureContext) {
     block.prepend(copy);
   }
 }
-const film = document.querySelector("video");
-if (film) {
+for (const film of document.querySelectorAll(".cinema video")) {
+  const cinema = film.closest(".cinema");
+  const download = cinema.nextElementSibling && cinema.nextElementSibling.querySelector(".download");
   function unavailable() {
     film.hidden = true;
-    document.querySelector(".fallback").hidden = false;
-    document.querySelector("#download").hidden = true;
+    cinema.querySelector(".fallback").hidden = false;
+    if (download) download.hidden = true;
   }
   film.addEventListener("error", unavailable);
   const sources = [...film.querySelectorAll("source")];
