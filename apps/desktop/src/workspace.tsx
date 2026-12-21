@@ -47,6 +47,7 @@ import {
   mentionAlert,
   mentionRooms,
   requestAlerts,
+  agentAlerts,
   type Alert,
   type NotifySettings,
 } from "./notify.ts";
@@ -72,6 +73,8 @@ import { Page } from "./page.tsx";
 import { Button, EmptyState } from "./ui/components.tsx";
 import { Settings } from "./settings-view.tsx";
 import { useWatchCounts } from "./watch-view.tsx";
+import type { WatchAgent } from "./watch-model.ts";
+import { chirp } from "./chirp.ts";
 import {
   initials,
   type API,
@@ -226,11 +229,29 @@ export function Workspace({ api }: { api: API }) {
   const [settingsSection, setSettingsSection] = useState<
     "Profile" | "Providers"
   >("Profile");
-  const counts = useWatchCounts(api);
+  // Agents seen at the last watch poll, to alert only on a change.
+  const agentsBefore = useRef<WatchAgent[] | undefined>(undefined);
+  const counts = useWatchCounts(api, (v) => {
+    const prior = agentsBefore.current;
+    agentsBefore.current = v.agents;
+    const settings = notifyRef.current;
+    if (!settings) return;
+    const looking =
+      document.visibilityState === "visible" && document.hasFocus();
+    for (const alert of agentAlerts(
+      prior,
+      v.agents,
+      presenceNotifications(settings, lastPresence.current?.mode),
+      { visible: looking, agents: view.current.agents },
+    ))
+      deliver(alert);
+  });
   const watching = counts?.needs ?? 0;
   const [revision, tick] = useState(0);
   const refresh = () => tick((x) => x + 1);
   const [notify, setNotify] = useState<NotifySettings>();
+  const notifyRef = useRef<NotifySettings | undefined>(undefined);
+  notifyRef.current = notify;
   const [presence, setPresence] = useState<Presence>();
   const lastPresence = useRef<Presence | undefined>(undefined);
   const presenceRevision = useRef(0);
@@ -362,9 +383,11 @@ export function Workspace({ api }: { api: API }) {
     if (lastPresence.current && lastPresence.current.mode !== "available") return;
     if (shown.current.has(alert.key)) return;
     shown.current.add(alert.key);
+    if (alert.agent && notifyRef.current?.sound) chirp();
     const open = () => {
       window.focus();
-      if (alert.request) pageTo("requests");
+      if (alert.agent) pageTo("agents");
+      else if (alert.request) pageTo("requests");
       else go(alert.room);
     };
     if (systemPermission() === "granted") {
@@ -1129,7 +1152,8 @@ export function Workspace({ api }: { api: API }) {
               className="toast-open"
               onClick={() => {
                 setToasts((all) => all.filter((a) => a.key !== t.key));
-                if (t.request) pageTo("requests");
+                if (t.agent) pageTo("agents");
+                else if (t.request) pageTo("requests");
                 else go(t.room);
               }}
             >

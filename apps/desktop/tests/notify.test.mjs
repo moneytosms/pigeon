@@ -6,6 +6,7 @@ import {
   mentionRooms,
   requestAlerts,
   presenceNotifications,
+  agentAlerts,
 } from "../src/notify.ts";
 
 const on = { enabled: true, preview: false, muted: [] };
@@ -119,3 +120,57 @@ test("requests notify when they arrive and when a draft is ready", () => {
     "A teammate asked your pigeon",
   );
 });
+
+const agent = (key, needs, extra = {}) => ({
+  key,
+  name: "Hazel Egret",
+  needs_you: needs,
+  state: needs ? "waiting" : "working",
+  state_at: 10,
+  why: needs ? "Claude needs your permission to use Bash" : null,
+  tool: "Bash",
+  detail: null,
+  sub: null,
+  quiet: false,
+  looping: false,
+  place: "Projects/sva",
+  ...extra,
+});
+const hidden = { visible: false, agents: false };
+
+test("an agent that starts to need you alerts once, never on first load", () => {
+  assert.deepEqual(agentAlerts(undefined, [agent("a", true)], on, hidden), []);
+  const alerts = agentAlerts([agent("a", false)], [agent("a", true)], on, hidden);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].agent, "a");
+  assert.equal(alerts[0].title, "Hazel Egret needs you in Projects/sva");
+  // Without previews the reason stays in Pigeon.
+  assert.equal(alerts[0].body, "Open Agents to see why.");
+  // Still waiting on the next poll: no second alert.
+  assert.deepEqual(agentAlerts([agent("a", true)], [agent("a", true)], on, hidden), []);
+  // A new agent that already needs you alerts.
+  assert.equal(agentAlerts([], [agent("b", true)], on, hidden).length, 1);
+  // An agent that stopped needing you is quiet.
+  assert.deepEqual(agentAlerts([agent("a", true)], [agent("a", false)], on, hidden), []);
+});
+
+test("agent alerts respect settings, the open Agents page and previews", () => {
+  const before = [agent("a", false)];
+  const after = [agent("a", true)];
+  assert.deepEqual(agentAlerts(before, after, { ...on, agents: false }, hidden), []);
+  assert.deepEqual(agentAlerts(before, after, { ...on, enabled: false }, hidden), []);
+  assert.deepEqual(agentAlerts(before, after, presenceNotifications(on, "dnd"), hidden), []);
+  assert.deepEqual(agentAlerts(before, after, on, { visible: true, agents: true }), []);
+  // Looking at a room still alerts about an agent.
+  assert.equal(agentAlerts(before, after, on, { visible: true, agents: false }).length, 1);
+  const shown = agentAlerts(before, after, { ...on, preview: true }, hidden);
+  assert.equal(shown[0].body, "Claude needs your permission to use Bash");
+  const loop = agentAlerts(before, [agent("a", true, { state: "working", why: null, looping: true })], { ...on, preview: true }, hidden);
+  assert.equal(loop[0].body, "Repeating the same Bash call");
+  // A different wait on the same agent gets its own key.
+  const later = agentAlerts([agent("a", false)], [agent("a", true, { state_at: 99 })], on, hidden);
+  assert.notEqual(later[0].key, alerts0Key());
+});
+function alerts0Key() {
+  return agentAlerts([agent("a", false)], [agent("a", true)], on, hidden)[0].key;
+}

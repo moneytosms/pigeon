@@ -35,6 +35,7 @@ Messages
   tail [--room ROOM] [--channel CH] [--limit N] [--follow]
   search [--room ROOM] [--limit N] WORDS   Messages with every word
   notify [on | off] | notify preview on | off | notify mute | unmute --room ROOM
+  notify agents on | off | notify sound on | off   Alerts when an agent needs you
 
 Channels
   channels --room ROOM           Channels in display order
@@ -144,7 +145,7 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "notify",
         "pigeon notify [on | off] | pigeon notify preview on | off | pigeon notify mute | unmute --room ROOM",
-        "Turn mention and request notifications on or off, show message text in them, or silence one room.",
+        "Turn mention and request notifications on or off, show message text in them, or silence one room. `notify agents on|off` alerts when a local agent starts to need you; `notify sound on|off` adds a short chirp to those alerts.",
         "pigeon notify mute --room Sprint",
     ),
     cmd(

@@ -265,7 +265,10 @@ fn missing_words(command: &str) -> String {
         "channel" => "channel needs create, rename, archive, unarchive, move, category, topic, context, mute or unmute, then its words.".into(),
         "pin" | "unpin" => format!("{command} needs a message ID."),
         "search" => "search needs the words to look for.".into(),
-        "notify" => "notify takes on, off, preview on|off, mute or unmute.".into(),
+        "notify" => {
+            "notify takes on, off, preview on|off, agents on|off, sound on|off, mute or unmute."
+                .into()
+        }
         "relay" => "relay takes list, add URL, remove URL, clear or only on|off.".into(),
         "update" => "update takes no words; add --check to only look.".into(),
         "daemon" => "daemon needs start, status, stop or autostart on|off|status.".into(),
@@ -492,6 +495,12 @@ fn parse(args: &[String]) -> Result<Action, String> {
         ["notify", v @ ("on" | "off")] => json!({"op":"notify_settings","enabled":*v=="on"}),
         ["notify", "preview", v @ ("on" | "off")] => {
             json!({"op":"notify_settings","preview":*v=="on"})
+        }
+        ["notify", "agents", v @ ("on" | "off")] => {
+            json!({"op":"notify_settings","agents":*v=="on"})
+        }
+        ["notify", "sound", v @ ("on" | "off")] => {
+            json!({"op":"notify_settings","sound":*v=="on"})
         }
         ["notify", v @ ("mute" | "unmute")] => {
             json!({"op":"notify_settings","muted":*v=="mute"})

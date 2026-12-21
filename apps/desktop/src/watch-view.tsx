@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GitBranch, Pencil, Radio, Trash2, X } from "lucide-react";
 import type { API } from "./view-api.ts";
 import { Sprite } from "./watch-sprite.tsx";
@@ -55,22 +55,32 @@ function useWatch(api: API) {
   return { view, set, problem, warn, load };
 }
 
-/** Share one poll between the attention badge and the running count. */
-export function useWatchCounts(api: API) {
+/** Share one poll between the attention badge, the running count and agent
+ * alerts. It keeps polling while the window is hidden, more slowly, so an
+ * agent that starts to need you can still raise an alert. */
+export function useWatchCounts(api: API, seen?: (view: WatchView) => void) {
   const [count, set] = useState<{ needs: number; working: number }>();
+  const listener = useRef(seen);
+  listener.current = seen;
   useEffect(() => {
     let alive = true;
+    let last = 0;
     const tick = async () => {
-      if (document.visibilityState !== "visible") return;
+      const hidden = document.visibilityState !== "visible";
+      if (hidden && !listener.current) return;
+      if (hidden && Date.now() - last < 14_000) return;
+      last = Date.now();
       try {
         const v = await api<WatchView>({ op: "watch" });
-        if (alive) set({ needs: v.needs_you, working: v.counts?.working ?? 0 });
+        if (!alive) return;
+        set({ needs: v.needs_you, working: v.counts?.working ?? 0 });
+        listener.current?.(v);
       } catch {
         if (alive) set(undefined);
       }
     };
     void tick();
-    const timer = setInterval(tick, 10_000);
+    const timer = setInterval(tick, 5_000);
     document.addEventListener("visibilitychange", tick);
     return () => {
       alive = false;
