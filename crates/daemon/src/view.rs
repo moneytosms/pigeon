@@ -59,6 +59,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
             "key", "scope", "name", "sprite", "color", "task", "pinned", "tags",
         ],
         Some("watch_forget") => &["key"],
+        // Pause, stop or message one of your own agents, and peek at its last
+        // reply. Only agents whose hook runs in control mode accept these.
+        Some("watch_control") => &["key", "action", "text", "id"],
+        Some("watch_peek") => &["key"],
         Some("board" | "board_refresh") => &[],
         // File goals read local paths, so they stay CLI-only.
         Some("board_add") if req["source"].as_str() != Some("file") => &[
@@ -146,6 +150,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
                     // desktop shell compiles this file without that crate.
                     "expires" => v.as_u64().is_some_and(|n| (300..=604_800).contains(&n)),
                     "position" => v.as_u64().is_some_and(|n| (1..=32).contains(&n)),
+                    "id" => v.as_u64().is_some(),
+                    "action" => v.as_str().is_some_and(|a| {
+                        ["pause", "resume", "stop", "message", "cancel"].contains(&a)
+                    }),
                     // Typed and bounded again by the daemon's rule parser.
                     "rules" => {
                         v.is_array() && serde_json::to_string(v).is_ok_and(|s| s.len() <= 8192)
@@ -179,6 +187,10 @@ mod tests {
             json!({"op":"ask_trust","enabled":"true"}),
             json!({"op":"watch_event","provider":"claude","session":"s"}),
             json!({"op":"watch_label","key":"k","folder":"/etc"}),
+            json!({"op":"watch_poll","provider":"claude","session":"s"}),
+            json!({"op":"watch_control","key":"claude:s","action":"run","text":"ls"}),
+            json!({"op":"watch_control","key":"claude:s","action":"cancel","id":"1"}),
+            json!({"op":"watch_peek","key":"claude:s","path":"/etc/passwd"}),
             json!({"op":"invite","expires":"1d"}),
             json!({"op":"invite","expires":60}),
             json!({"op":"invite","expires":8 * 24 * 3600}),
@@ -227,6 +239,10 @@ mod tests {
         assert!(!allowed(
             &json!({"op":"watch_label","key":"claude:s","tags":["a","b","c","d","e","f","g"]})
         ));
+        assert!(allowed(
+            &json!({"op":"watch_control","key":"claude:s","action":"message","text":"Use staging"})
+        ));
+        assert!(allowed(&json!({"op":"watch_peek","key":"claude:s"})));
         assert!(allowed(&json!({"op":"read","room":"r","through":"m"})));
         assert!(!allowed(&json!({"op":"read","room":"r","seq":0})));
         assert!(allowed(

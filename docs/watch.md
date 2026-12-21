@@ -12,9 +12,34 @@ pigeon watch setup codex     # a notify line for ~/.codex/config.toml
 pigeon watch setup generic   # the JSON any script, plugin or agent can pipe in
 ```
 
-Each hook runs `pigeon watch hook PROVIDER`. It reads the event, prints nothing, always exits 0, gives up after two seconds and never starts the daemon, so a stopped Pigeon never slows or changes an agent. Agents whose hooks copy Claude Code's schema can use `pigeon watch hook codex|opencode|agy|gemini|qwen|cursor` with the same JSON.
+Each hook runs `pigeon watch hook PROVIDER`. It reads the event, prints nothing, always exits 0, gives up after two seconds and never starts the daemon, so a stopped Pigeon never slows or changes an agent. Hooks set up with `--control` (Claude Code only, below) also pass on your pause, stop and messages. Agents whose hooks copy Claude Code's schema can use `pigeon watch hook codex|opencode|agy|gemini|qwen|cursor` with the same JSON.
 
 Codex `notify` only reports finished turns, so Codex sessions show as *your turn* rather than live tool steps.
+
+## Pause, stop, message and peek
+
+Claude Code hooks can also carry your answers back. This is opt-in:
+
+```sh
+pigeon watch setup claude --control   # the same hooks, run with --control
+```
+
+Then, for that agent (in the app: open it on the Agents page):
+
+```sh
+pigeon watch pause claude:SESSION     # hold its next tool until you resume it
+pigeon watch resume claude:SESSION
+pigeon watch stop claude:SESSION      # end its current turn at the next step
+pigeon watch say claude:SESSION Use the staging database, not prod.
+pigeon watch peek claude:SESSION      # its latest reply, read from its transcript
+```
+
+- **Pause** holds the agent's next tool call inside the hook, asking Pigeon every second. Resume lets the call run. After 14 minutes the hook tells the agent you paused it and to wait, so the hook ends inside Claude Code's 15-minute timeout that setup prints.
+- **Stop** ends the turn at the agent's next hook (`continue: false`), as if you pressed Esc.
+- **Messages** wait until the agent's next step: after a tool or a prompt they are added to its context; when its turn would end, it keeps going with them. Up to five wait at once, 2,000 characters each, and you can cancel one before it is delivered. Helpers never take them. An agent sitting at its prompt gets them when it next runs, so type in its terminal if it is idle.
+- **Peek** reads the latest reply from the agent's own transcript (only a file named `<session>.jsonl` inside a `projects` folder, only its last 512 KB) when you ask, and shows up to 4,000 characters. Nothing read is kept.
+
+Control mode fails open: if Pigeon isn't running or doesn't answer, the hook prints nothing and the agent carries on. Hooks still report over the owner socket only, and pauses, stops and messages come only from you, in the app or the CLI, never from a room. A session that ends drops whatever was waiting for it.
 
 ## What is kept
 
@@ -81,6 +106,9 @@ The **Agents** sidebar item shows how many agents need you.
 | `watch` | none | `{agents,folders,timeline,counts,needs_you,sprites,colors,now}` |
 | `watch_label` | `key,scope?,name?,sprite?,color?,task?,pinned?,tags?` | The watch view. `scope` is `agent` (default, key is the agent key) or `folder` (key is the folder). An empty field clears it; `pinned` is a boolean and `tags` a list of up to six (an empty list clears them). |
 | `watch_forget` | `key` | The watch view. `finished` drops every finished agent. |
-| `watch_event` | Owner socket only: `provider,session,event,agent?,sub?,tool?,detail?,fingerprint?,why?,folder?,branch?,title?,parent?` | `{ok:true}` |
+| `watch_control` | `key,action,text?,id?` | The watch view. `action` is `pause`, `resume`, `stop`, `message` (with `text`) or `cancel` (with the message `id`). Control-mode agents only. |
+| `watch_peek` | `key` | `{text,at,cut}`: the latest reply, read now from the transcript. Control-mode agents only. |
+| `watch_poll` | Owner socket only: `provider,session` | `{state}`: `hold`, `stop` or `go`, for a hook holding a paused tool. |
+| `watch_event` | Owner socket only: `provider,session,event,agent?,sub?,tool?,detail?,fingerprint?,why?,folder?,branch?,title?,parent?,control?,hook?,transcript?` | `{ok:true}`, plus `{directive,text?}` for a control-mode hook |
 
 Events: `start prompt tool tool_done tool_failed waiting idle done failed end sub_start sub_stop`.

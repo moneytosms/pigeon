@@ -325,3 +325,21 @@ test("label requests send tags only when the form has them", async () => {
   assert.deepEqual(labelRequest("k", { ...form, tags: "a, #b" }).tags, ["a", "b"]);
   assert.deepEqual(labelRequest("k", { ...form, tags: "" }).tags, []);
 });
+
+test("control requests are bounded and paused agents read as paused", async () => {
+  const { controlRequest, doing, stateLabel, errorText } = await import("../src/watch-model.ts");
+  assert.deepEqual(controlRequest("claude:s", "pause"), { op: "watch_control", key: "claude:s", action: "pause" });
+  assert.deepEqual(controlRequest("claude:s", "message", { text: "  use staging " }), {
+    op: "watch_control", key: "claude:s", action: "message", text: "use staging",
+  });
+  assert.deepEqual(controlRequest("claude:s", "cancel", { id: 3 }).id, 3);
+  assert.throws(() => controlRequest("claude:s", "message", { text: "   " }));
+  assert.throws(() => controlRequest("claude:s", "message", { text: "x".repeat(2001) }));
+  const paused = agent("a", { state: "working", paused: true, tool: "Bash" });
+  assert.equal(stateLabel(paused), "Paused");
+  assert.equal(doing(paused), "Paused before its next tool");
+  assert.equal(doing(agent("a", { state: "working", stopping: true })), "Stopping at its next step");
+  // Pausing a finished agent changes nothing it shows.
+  assert.equal(stateLabel(agent("a", { state: "done", paused: true })), "Done");
+  assert.match(errorText(new Error("no_control")), /--control/);
+});

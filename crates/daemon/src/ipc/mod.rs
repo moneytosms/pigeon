@@ -264,9 +264,8 @@ impl Server {
             }
             "search" => self.search(req),
             "providers" | "ask" | "sessions" | "query" | "cancel" => crate::provider::request(req),
-            "watch" | "watch_event" | "watch_label" | "watch_forget" => {
-                crate::watch::request(&self.home, req)
-            }
+            "watch" | "watch_event" | "watch_label" | "watch_forget" | "watch_poll"
+            | "watch_control" | "watch_peek" => crate::watch::request(&self.home, req),
             "board" | "board_refresh" | "board_add" | "board_remove" | "board_item"
             | "board_check" | "board_rename" | "board_metrics" | "board_guess" => {
                 crate::board::request(&self.home, req)

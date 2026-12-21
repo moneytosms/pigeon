@@ -176,12 +176,50 @@ pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
         }
         "watch_event" => {
             let report = Report::from_request(req)?;
-            with(home, |w| {
+            let directive = with(home, |w| {
                 w.ingest(&report, now());
-                Ok(())
+                Ok(w.directive(&report))
             })?;
             DIRTY.store(true, Ordering::SeqCst);
-            Ok(json!({"ok":true}))
+            let mut reply = json!({"ok":true});
+            if report.control
+                && let (Value::Object(m), Value::Object(d)) = (&mut reply, directive.to_value())
+            {
+                m.extend(d);
+            }
+            Ok(reply)
+        }
+        // A control-mode hook holding a paused tool asks whether to go on.
+        "watch_poll" => {
+            let provider = req["provider"].as_str().ok_or("invalid_id")?;
+            let session = req["session"].as_str().ok_or("invalid_id")?;
+            let state = with(home, |w| Ok(w.poll(provider, session)))?;
+            if state == "stop" {
+                DIRTY.store(true, Ordering::SeqCst);
+            }
+            Ok(json!({"state":state}))
+        }
+        "watch_control" => with(home, |w| {
+            w.command(&key(req)?, req, now())?;
+            save(home, w)?;
+            Ok(w.view(now()))
+        }),
+        "watch_peek" => {
+            let k = key(req)?;
+            let root = k.split_once('/').map(|x| x.0).unwrap_or(&k).to_owned();
+            let (transcript, session) = with(home, |w| {
+                let a = w
+                    .agents
+                    .iter()
+                    .find(|a| a.key == root)
+                    .ok_or("unknown_agent")?;
+                match (&a.transcript, a.control) {
+                    (Some(t), true) => Ok((t.clone(), a.session.clone())),
+                    _ => Err("no_control".to_string()),
+                }
+            })?;
+            // Read outside the lock: the file may be large.
+            pigeon_watch::peek::last_reply(Path::new(&transcript), &session)
         }
         "watch_label" => {
             let target = match req["scope"].as_str() {
@@ -286,6 +324,37 @@ mod tests {
         request(h, &json!({"op":"watch_forget","key":"claude:s1"})).unwrap();
         let view = request(h, &json!({"op":"watch"})).unwrap();
         assert_eq!(view["agents"].as_array().unwrap().len(), 0);
+
+        // Control mode: a plain report gets no directive and refuses control.
+        let plain = request(h, &ev).unwrap();
+        assert_eq!(plain, json!({"ok":true}));
+        let pause = json!({"op":"watch_control","key":"claude:s1","action":"pause"});
+        assert_eq!(request(h, &pause).unwrap_err(), "no_control");
+        assert_eq!(
+            request(h, &json!({"op":"watch_peek","key":"claude:s1"})).unwrap_err(),
+            "no_control"
+        );
+        let mut ctl = ev.clone();
+        ctl["control"] = json!(true);
+        ctl["hook"] = json!("PreToolUse");
+        ctl["transcript"] = json!("/nowhere/projects/p/s1.jsonl");
+        assert_eq!(request(h, &ctl).unwrap()["directive"], "none");
+        request(h, &pause).unwrap();
+        assert_eq!(request(h, &ctl).unwrap()["directive"], "hold");
+        let poll = json!({"op":"watch_poll","provider":"claude","session":"s1"});
+        assert_eq!(request(h, &poll).unwrap()["state"], "hold");
+        request(
+            h,
+            &json!({"op":"watch_control","key":"claude:s1","action":"stop"}),
+        )
+        .unwrap();
+        assert_eq!(request(h, &poll).unwrap()["state"], "stop");
+        assert_eq!(request(h, &poll).unwrap()["state"], "go");
+        // Peek reads only a real transcript of this session.
+        assert_eq!(
+            request(h, &json!({"op":"watch_peek","key":"claude:s1"})).unwrap_err(),
+            "no_transcript"
+        );
         *WATCH.lock().unwrap() = None;
     }
 }

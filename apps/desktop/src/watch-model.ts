@@ -44,6 +44,14 @@ export type WatchAgent = {
   tags?: string[];
   /** Tags set on this agent only. */
   own_tags?: string[];
+  /** Its hooks run in control mode: pause, stop and messages reach it. */
+  control?: boolean;
+  paused?: boolean;
+  stopping?: boolean;
+  /** Its latest reply can be read on demand (Peek). */
+  peek?: boolean;
+  /** Messages waiting for its next step. Top-level agents only. */
+  notes?: WatchNote[];
   /** Local usage for this session, helpers included. Top-level agents only,
    * and only with usage turned on and a matching transcript. */
   usage?: AgentUsage;
@@ -56,6 +64,26 @@ export type AgentUsage = {
   /** Tokens from models without a known price. */
   unpriced: number;
 };
+export type WatchNote = { id: number; at: number; text: string };
+export type ControlAction = "pause" | "resume" | "stop" | "message" | "cancel";
+export const MAX_NOTE = 2000;
+
+/** Build a `watch_control` request for one agent. */
+export function controlRequest(
+  key: string,
+  action: ControlAction,
+  extra: { text?: string; id?: number } = {},
+): { op: "watch_control"; key: string; action: ControlAction; [k: string]: string | number } {
+  if (action === "message") {
+    const text = (extra.text ?? "").trim();
+    if (!text) throw Error("Write a message first.");
+    if ([...text].length > MAX_NOTE)
+      throw Error(`Use a message of ${MAX_NOTE} characters or fewer.`);
+    return { op: "watch_control", key, action, text };
+  }
+  if (action === "cancel") return { op: "watch_control", key, action, id: extra.id ?? 0 };
+  return { op: "watch_control", key, action };
+}
 export type WatchFolder = {
   folder: string;
   place: string;
@@ -141,6 +169,8 @@ export function eventLabel(event: string, tool?: string) {
 
 /** One plain line on what the agent is doing or waiting for. */
 export function doing(a: WatchAgent) {
+  if (a.stopping) return "Stopping at its next step";
+  if (a.paused && a.state === "working") return "Paused before its next tool";
   if (a.state === "waiting") return a.why ?? "Waiting for your answer";
   if (a.state === "failed") return a.why ?? "Stopped with an error";
   if (a.looping) return `Repeating the same ${a.tool ?? "tool"} call`;
@@ -170,6 +200,7 @@ export function liveLine(a: WatchAgent, now: number) {
 }
 
 export function stateLabel(a: WatchAgent) {
+  if (a.paused && (a.state === "working" || a.state === "waiting")) return "Paused";
   if (a.needs_you || a.state === "waiting") return "Needs you";
   if (a.state === "failed") return "Failed";
   if (a.looping) return "Looping?";
@@ -439,6 +470,13 @@ export function errorText(e: unknown) {
     invalid_tags: "Use up to 6 short tags.",
     invalid_pinned: "Couldn’t change the pin. Try again.",
     unavailable: "Pigeon isn't running. Start it and try again.",
+    no_control:
+      "This agent's hooks don't take controls. Run pigeon watch setup claude --control.",
+    agent_finished: "That agent has finished.",
+    too_many_messages: "Five messages are already waiting. Wait for the agent to take them.",
+    already_delivered: "The agent already received that message.",
+    invalid_text: "Write a message of 2000 characters or fewer.",
+    no_transcript: "Couldn't find this agent's transcript.",
   };
   return known[code] ?? (code.length < 120 ? code : "Something went wrong.");
 }

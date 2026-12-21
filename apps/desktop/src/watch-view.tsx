@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Eye,
   GitBranch,
+  Pause,
   Pencil,
   Pin,
   PinOff,
+  Play,
   Radio,
+  Send,
+  Square,
   Trash2,
   X,
 } from "lucide-react";
@@ -18,6 +23,7 @@ import {
   NODE_HEIGHT,
   SPRITES,
   ago,
+  controlRequest,
   doing,
   errorText,
   eventLabel,
@@ -31,6 +37,7 @@ import {
   stateLabel,
   totalSpend,
   type GroupBy,
+  type ControlAction,
   type LabelForm,
   type WatchAgent,
   type WatchView,
@@ -232,6 +239,134 @@ function Editor({
   );
 }
 
+/** Pause, stop, message and peek, for an agent whose hooks run in control
+ * mode. Messages reach the agent at its next step; nothing goes to a room. */
+function Controls({
+  agent,
+  now,
+  api,
+  update,
+}: {
+  agent: WatchAgent;
+  now: number;
+  api: API;
+  update: (v: WatchView) => void;
+}) {
+  const [text, write] = useState("");
+  const [problem, warn] = useState("");
+  const [busy, pending] = useState(false);
+  const [peek, setPeek] = useState<{ text: string | null; at?: number; cut?: boolean }>();
+  const act = async (action: ControlAction, extra?: { text?: string; id?: number }) => {
+    pending(true);
+    warn("");
+    try {
+      update(await api<WatchView>(controlRequest(agent.key, action, extra)));
+      if (action === "message") write("");
+    } catch (e) {
+      warn(errorText(e));
+    } finally {
+      pending(false);
+    }
+  };
+  const look = async () => {
+    warn("");
+    try {
+      setPeek(
+        await api<{ text: string | null; at?: number; cut?: boolean }>({
+          op: "watch_peek",
+          key: agent.key,
+        }),
+      );
+    } catch (e) {
+      warn(errorText(e));
+    }
+  };
+  const live = agent.state !== "done";
+  return (
+    <div className="watch-controls">
+      {problem && <p role="alert">{problem}</p>}
+      <div className="row">
+        {live &&
+          (agent.paused ? (
+            <button disabled={busy} onClick={() => void act("resume")}>
+              <Play /> Resume
+            </button>
+          ) : (
+            <button
+              disabled={busy}
+              onClick={() => void act("pause")}
+              title="Hold its next tool until you resume it"
+            >
+              <Pause /> Pause
+            </button>
+          ))}
+        {live && (
+          <button
+            disabled={busy || agent.stopping}
+            onClick={() => void act("stop")}
+            title="End its current turn at the next step"
+          >
+            <Square /> {agent.stopping ? "Stopping…" : "Stop turn"}
+          </button>
+        )}
+        {agent.peek && (
+          <button onClick={() => void look()}>
+            <Eye /> Peek
+          </button>
+        )}
+      </div>
+      {peek && (
+        <figure className="watch-peek">
+          <figcaption>
+            Latest reply{peek.at ? ` · ${ago(now, peek.at)}` : ""}
+            <button aria-label="Close" onClick={() => setPeek(undefined)}>
+              <X />
+            </button>
+          </figcaption>
+          <p dir="auto">{peek.text ?? "No reply yet."}</p>
+          {peek.cut && <small>Showing the first 4,000 characters.</small>}
+        </figure>
+      )}
+      {live && (
+        <form
+          className="watch-say"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act("message", { text });
+          }}
+        >
+          <label>
+            Message this agent
+            <textarea
+              value={text}
+              rows={2}
+              maxLength={2000}
+              placeholder="It reads this at its next step, or keeps going with it when its turn ends."
+              onChange={(e) => write(e.target.value)}
+            />
+          </label>
+          <button className="primary" disabled={busy || !text.trim()}>
+            <Send /> Send
+          </button>
+        </form>
+      )}
+      {!!agent.notes?.length && (
+        <ul className="watch-notes" aria-label="Waiting for the agent">
+          {agent.notes.map((n) => (
+            <li key={n.id}>
+              <small>Waiting · {ago(now, n.at)}</small>
+              <span dir="auto">{n.text}</span>
+              <button disabled={busy} onClick={() => void act("cancel", { id: n.id })}>
+                Cancel
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function AgentCard({
   agent,
   now,
@@ -371,6 +506,18 @@ function AgentCard({
               )}
             </div>
           )}
+          {!agent.parent &&
+            (agent.control ? (
+              <Controls agent={agent} now={now} api={api} update={update} />
+            ) : (
+              agent.provider === "claude" &&
+              agent.state !== "done" && (
+                <p className="watch-hint">
+                  To pause, stop, message or peek at this agent from here, set up its hooks with{" "}
+                  <code>pigeon watch setup claude --control</code>.
+                </p>
+              )
+            ))}
           {agent.steps.length > 0 && (
             <ol className="watch-steps" aria-label="Recent steps">
               {[...agent.steps].reverse().map((s, i) => (

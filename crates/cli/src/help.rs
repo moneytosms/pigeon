@@ -62,6 +62,7 @@ Your own agents (private)
   query --provider ID --project PATH --session-id ID QUESTION
   cancel REQUEST_ID              Cancel an ask or query you named with --request-id
   watch [name | forget | setup]  Your running agents, names and sprites (pigeon watch --help)
+  watch pause | resume | stop | say | peek KEY   Control agents set up with --control
 
 Board (private to you)
   board [progress | kanban | lanes | activity | metrics]   See pigeon board --help
@@ -360,8 +361,8 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "watch",
-        "pigeon watch [name KEY NAME | forget KEY|finished | setup claude|codex|generic]",
-        "See the agents on this computer: who needs you, who is working and who is done, with a name and sprite for each. Hooks report only events and ids, never prompts or output. Run pigeon watch --help for naming and setup.",
+        "pigeon watch [name KEY NAME | forget KEY|finished | setup claude|codex|generic | pause|resume|stop|peek KEY | say KEY TEXT]",
+        "See the agents on this computer: who needs you, who is working and who is done, with a name and sprite for each. Hooks report only events and ids, never prompts or output. With hooks from `pigeon watch setup claude --control`, you can also pause, stop or message an agent and peek at its latest reply. Run pigeon watch --help for naming and setup.",
         "pigeon watch setup claude",
     ),
     cmd(
@@ -464,6 +465,13 @@ pub fn explain(code: &str) -> Option<&'static str> {
             "No agent or folder with that key. Run pigeon --json watch to see the keys."
         }
         "too_many_labels" => "Too many agents and folders are named already.",
+        "no_control" => {
+            "That agent's hooks don't take controls. Set them up with: pigeon watch setup claude --control"
+        }
+        "agent_finished" => "That agent has finished.",
+        "too_many_messages" => "Five messages are already waiting for that agent.",
+        "already_delivered" => "The agent already received that message.",
+        "no_transcript" => "Couldn't find that agent's transcript.",
         "invalid_event" | "invalid_id" | "invalid_folder" => {
             "Pigeon couldn't use that agent report. Check the setup with pigeon watch setup."
         }

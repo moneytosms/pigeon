@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 
 pub mod hook;
+pub mod peek;
 #[cfg(test)]
 mod tests;
 
@@ -28,6 +29,19 @@ pub const QUIET_SECS: u64 = 600;
 /// The same tool call this many times in a row is shown as a possible loop.
 pub const LOOP_REPEATS: u32 = 5;
 const LIVE_SECS: u64 = 120;
+/// Messages waiting for one agent, and characters per message.
+pub const MAX_NOTES: usize = 5;
+pub const MAX_NOTE: usize = 2000;
+/// Hook events whose output Claude Code reads, by name.
+pub const CONTROL_HOOKS: [&str; 7] = [
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "UserPromptSubmit",
+    "Stop",
+    "SessionStart",
+    "SessionEnd",
+];
 const RECENT_SECS: u64 = 3600;
 
 pub const SPRITES: [&str; 8] = [
@@ -118,6 +132,13 @@ pub struct Report {
     pub title: Option<String>,
     /// Generic reporters may name a parent session of the same provider.
     pub parent: Option<String>,
+    /// The hook runs in control mode (`pigeon watch hook claude --control`)
+    /// and reads the reply: pause, stop and messages can reach the agent.
+    pub control: bool,
+    /// Control mode only: the provider's hook event name, from `CONTROL_HOOKS`.
+    pub hook: Option<String>,
+    /// Control mode only: the session transcript, read on demand for Peek.
+    pub transcript: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -165,6 +186,76 @@ pub struct Agent {
     pub print: Option<String>,
     #[serde(default)]
     pub steps: VecDeque<Step>,
+    /// Its hook runs in control mode, so pause, stop and messages can reach it.
+    #[serde(default)]
+    pub control: bool,
+    /// Control mode only: where its transcript is, for Peek. Never read
+    /// except when the owner asks.
+    #[serde(default)]
+    pub transcript: Option<String>,
+}
+
+/// A message from the owner, waiting for the agent's next hook.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Note {
+    pub id: u64,
+    pub at: u64,
+    pub text: String,
+}
+
+/// What the owner asked of one session, until its hook picks it up.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Control {
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default)]
+    pub stop: bool,
+    #[serde(default)]
+    pub notes: VecDeque<Note>,
+    #[serde(default)]
+    pub next: u64,
+}
+
+/// What a control-mode hook should tell its agent.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Directive {
+    /// Nothing: the agent carries on as usual.
+    None,
+    /// Paused: hold before the tool runs, and poll until resumed.
+    Hold,
+    /// End the turn now.
+    Stop,
+    /// Add the owner's messages to the agent's context.
+    Context(String),
+    /// The turn was ending: keep going with the owner's messages.
+    Continue(String),
+}
+
+impl Directive {
+    pub fn to_value(&self) -> Value {
+        match self {
+            Directive::None => json!({"directive":"none"}),
+            Directive::Hold => json!({"directive":"hold"}),
+            Directive::Stop => json!({"directive":"stop"}),
+            Directive::Context(t) => json!({"directive":"context","text":t}),
+            Directive::Continue(t) => json!({"directive":"continue","text":t}),
+        }
+    }
+}
+
+/// Keep line breaks, drop other control and direction-override characters,
+/// trim and cap. For the owner's own messages to an agent.
+pub fn clean_note(s: &str, max: usize) -> Option<String> {
+    let text: String = s
+        .chars()
+        .filter(|c| {
+            *c == '\n'
+                || !(c.is_control()
+                    || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        })
+        .collect();
+    let text = text.trim();
+    (!text.is_empty() && text.chars().count() <= max).then(|| text.to_owned())
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -225,6 +316,9 @@ pub struct Watch {
     pub agents: Vec<Agent>,
     #[serde(default)]
     pub labels: BTreeMap<String, Label>,
+    /// Pause, stop and messages per session (root agent key).
+    #[serde(default)]
+    pub controls: BTreeMap<String, Control>,
 }
 
 /// Remove control and direction-override characters, collapse whitespace and
@@ -339,6 +433,26 @@ impl Report {
             branch: text("branch", MAX_DETAIL)?,
             title: text("title", MAX_TASK)?,
             parent: id("parent")?,
+            control: match req.get("control") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(b)) => *b,
+                _ => return Err("invalid".into()),
+            },
+            hook: match req.get("hook") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(h)) if CONTROL_HOOKS.contains(&h.as_str()) => Some(h.clone()),
+                Some(Value::String(_)) => None,
+                _ => return Err("invalid".into()),
+            },
+            transcript: match req.get("transcript") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(t))
+                    if t.len() <= MAX_FOLDER && !t.chars().any(char::is_control) =>
+                {
+                    Some(t.clone())
+                }
+                _ => return Err("invalid".into()),
+            },
         })
     }
 
@@ -362,6 +476,11 @@ impl Report {
         put("branch", &self.branch);
         put("title", &self.title);
         put("parent", &self.parent);
+        put("hook", &self.hook);
+        put("transcript", &self.transcript);
+        if self.control {
+            map.insert("control".into(), json!(true));
+        }
         if let Some(e) = self.event {
             map.insert("event".into(), json!(e.name()));
         }
@@ -413,6 +532,8 @@ impl Watch {
                 repeat: 0,
                 print: None,
                 steps: VecDeque::new(),
+                control: false,
+                transcript: None,
             });
         }
         self.find(key).expect("agent just ensured")
@@ -440,6 +561,13 @@ impl Watch {
             p_agent.last_at = p_agent.last_at.max(now);
             if r.event == Some(Event::SubStart) && p_agent.state != State::Waiting {
                 set_state(p_agent, State::Working, now);
+            }
+        }
+        if r.control {
+            let root_agent = self.ensure(&root, r, None, now);
+            root_agent.control = true;
+            if r.transcript.is_some() {
+                root_agent.transcript = r.transcript.clone();
             }
         }
         let a = self.ensure(&key, r, parent, now);
@@ -520,6 +648,10 @@ impl Watch {
             while a.steps.len() > MAX_STEPS {
                 a.steps.pop_front();
             }
+        }
+        if matches!(event, Event::End) && r.agent.is_none() {
+            // Nothing waits for a session that has ended.
+            self.controls.remove(&root);
         }
         if matches!(event, Event::End) {
             // The session ended, so its subagents did too.
@@ -612,11 +744,118 @@ impl Watch {
                 .retain(|a| a.key != key && a.parent.as_deref() != Some(key));
         }
         let live: Vec<String> = self.agents.iter().map(|a| a.key.clone()).collect();
+        self.controls.retain(|k, _| live.iter().any(|l| l == k));
         self.labels.retain(|k, _| match k.split_once(':') {
             Some(("agent", key)) => live.iter().any(|l| l == key),
             _ => true,
         });
         Ok(before - self.agents.len())
+    }
+
+    /// The session an agent key belongs to: subagents share their session.
+    fn root_of(key: &str) -> &str {
+        key.split_once('/').map(|x| x.0).unwrap_or(key)
+    }
+
+    /// An owner command for one session: `pause`, `resume`, `stop`,
+    /// `message` (with `text`) or `cancel` (with the message `id`). Only for
+    /// agents whose hook runs in control mode.
+    pub fn command(&mut self, key: &str, req: &Value, now: u64) -> Result<(), String> {
+        let root = Self::root_of(key).to_owned();
+        let agent = self
+            .agents
+            .iter()
+            .find(|a| a.key == root)
+            .ok_or("unknown_agent")?;
+        if !agent.control {
+            return Err("no_control".into());
+        }
+        if matches!(agent.state, State::Done) && req["action"] != "cancel" {
+            return Err("agent_finished".into());
+        }
+        let c = self.controls.entry(root.clone()).or_default();
+        match req["action"].as_str().ok_or("invalid_action")? {
+            "pause" => c.paused = true,
+            "resume" => c.paused = false,
+            "stop" => {
+                c.stop = true;
+                c.paused = false;
+            }
+            "message" => {
+                let text = req["text"]
+                    .as_str()
+                    .and_then(|t| clean_note(t, MAX_NOTE))
+                    .ok_or("invalid_text")?;
+                if c.notes.len() >= MAX_NOTES {
+                    return Err("too_many_messages".into());
+                }
+                c.next += 1;
+                let id = c.next;
+                c.notes.push_back(Note { id, at: now, text });
+            }
+            "cancel" => {
+                let id = req["id"].as_u64().ok_or("invalid_id")?;
+                let before = c.notes.len();
+                c.notes.retain(|n| n.id != id);
+                if c.notes.len() == before {
+                    return Err("already_delivered".into());
+                }
+            }
+            _ => return Err("invalid_action".into()),
+        }
+        Ok(())
+    }
+
+    /// What a control-mode hook should tell its agent after this report.
+    /// Stop wins; a pause holds tools; messages go to the main thread only,
+    /// as context after a tool or prompt, or as a reason to keep going when
+    /// the turn ends. Delivered messages leave the queue.
+    pub fn directive(&mut self, r: &Report) -> Directive {
+        if !r.control {
+            return Directive::None;
+        }
+        let root = root_key(&r.provider, &r.session);
+        let Some(c) = self.controls.get_mut(&root) else {
+            return Directive::None;
+        };
+        let hook = r.hook.as_deref().unwrap_or("");
+        if c.stop && !matches!(hook, "SessionStart" | "SessionEnd" | "") {
+            c.stop = false;
+            return Directive::Stop;
+        }
+        if hook == "PreToolUse" && c.paused {
+            return Directive::Hold;
+        }
+        if c.notes.is_empty() || r.agent.is_some() {
+            return Directive::None;
+        }
+        let take = |c: &mut Control| {
+            let text = c
+                .notes
+                .drain(..)
+                .map(|n| n.text)
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            format!("Message from the user, sent from Pigeon:\n{text}")
+        };
+        match hook {
+            "PostToolUse" | "UserPromptSubmit" => Directive::Context(take(c)),
+            "Stop" => Directive::Continue(take(c)),
+            _ => Directive::None,
+        }
+    }
+
+    /// For a hook that is holding a paused tool: `hold`, `stop` or `go`.
+    pub fn poll(&mut self, provider: &str, session: &str) -> &'static str {
+        let root = root_key(provider, session);
+        match self.controls.get_mut(&root) {
+            Some(c) if c.stop => {
+                c.stop = false;
+                "stop"
+            }
+            Some(c) if c.paused => "hold",
+            _ => "go",
+        }
     }
 
     fn resolve(&self, a: &Agent) -> Value {
@@ -744,6 +983,16 @@ impl Watch {
                 });
                 if let (Value::Object(m), Value::Object(l)) = (&mut v, self.resolve(a)) {
                     m.extend(l);
+                }
+                let root = Self::root_of(&a.key);
+                let control = self.agents.iter().any(|x| x.key == root && x.control);
+                let c = self.controls.get(root);
+                v["control"] = json!(control);
+                v["paused"] = json!(c.is_some_and(|c| c.paused));
+                v["stopping"] = json!(c.is_some_and(|c| c.stop));
+                v["peek"] = json!(control && a.parent.is_none() && a.transcript.is_some());
+                if a.parent.is_none() {
+                    v["notes"] = json!(c.map(|c| c.notes.clone()).unwrap_or_default());
                 }
                 (rank, u64::MAX - a.last_at, v)
             })
