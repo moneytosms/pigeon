@@ -1,7 +1,6 @@
-"""Night shift: original 120 bpm chamber/electronic score and foley. No samples."""
-from pathlib import Path
+"""Launch film score: an original 120 bpm cue that starts quiet and opens up when Pigeon arrives. No samples."""
 import numpy as np, wave
-from film import DURATION
+from film import DURATION, CUTS
 S=48000; T=DURATION; PI=2*np.pi
 def music(dest):
  rng=np.random.default_rng(973819);track=np.zeros((int(S*T),2),dtype=np.float32)
@@ -26,46 +25,54 @@ def music(dest):
   x=ts(.49);p=PI*(49*x+1.76*(1-np.exp(-x*44)));b=np.sin(p)*np.exp(-10*x)+.11*np.sin(p*2)*np.exp(-8*x)+rng.normal(size=len(x))*.2*np.exp(-160*x)
   put(t,b*np.minimum(1,x*1250),g*.46)
  def rush(t,d,g,pan=0):
-  x=ts(d);n=rng.standard_normal(len(x));m=np.convolve(n,np.ones(27)/27,'same');y=m*np.sin(x*pi/d)**2
+  x=ts(d);n=rng.standard_normal(len(x));m=np.convolve(n,np.ones(27)/27,'same');y=m*np.sin(x*np.pi/d)**2
   put(t,y,g,pan)
  def click(t,g=.1,pan=0,pitch=1000):
   x=ts(.094);pulse=np.exp(-112*x)*(np.sin(PI*pitch*x)+.6*np.sin(PI*pitch*1.6*x)+rng.normal(size=len(x))*.51)
   put(t,pulse,g,pan)
  def clap(t,g):
   x=ts(.225);n=rng.normal(size=len(x));n=n-np.roll(n,3);put(t,(n*.25*np.exp(-30*x)+np.sin(PI*174*x)*np.exp(-21*x)*.28),g)
- from math import pi
- # Tempo grid anchored to scene cuts. Changes in register and density every two bars.
- chords=[(38,57,60,64,65),(34,53,57,60,62),(41,57,60,64,67),(36,55,59,62,64),(43,58,62,65,69),(38,57,60,64,65),(34,53,57,60,65),(36,55,59,62,67),(41,57,60,64,69),(40,55,59,62,67),(38,57,60,64,69),(34,53,57,60,65),(43,58,62,65,70),(36,55,59,62,64),(38,57,60,64,65),(41,57,60,64,67),(34,53,57,60,65),(36,55,60,64,67),(43,58,62,65,69),(38,57,60,64,65),(34,53,57,60,65),(33,52,57,60,64),(41,57,60,64,69),(36,55,59,62,67),(38,57,60,64,65),(34,53,57,60,65),(36,55,60,64,67),(41,57,60,64,69),(41,57,60,67,72)]
- # Bars 16-23 are the agent watch, board and rules scenes; the rest follows the original 24-bar cue.
- order=list(range(16))+[3,11,12,13,17,18,14,15]+list(range(16,24))
- for bar,src in enumerate(order):
-  ch=chords[src];start=.2+bar*2
-  for i,n in enumerate(ch[1:]):tone(start+.027*i,n,2.77,.07 if src not in (0,1,14,15,23,24) else .026,(i-1.5)*.43,'pad')
-  tone(start,ch[0],1.98,.14 if src>1 else .085,-.05,'cello')
-  if src in (0,1,2,7,10,14,15,23,24,27,28):continue
-  tone(start,ch[0]-12,1.6,.19,0,'bass')
-  pattern=[(0,2),(.375,3),(.75,4),(1.25,2),(1.5,1)] if src%3==0 else [(0,1),(.5,3),(.75,2),(1.5,4)]
-  if src in (11,12,13,16,17,18,19,20,21):pattern=[(0,3),(.25,2),(.50,1),(.875,4),(1,3),(1.25,2),(1.75,1)]
-  for j,(dt,idx) in enumerate(pattern):tone(start+dt,ch[idx]+(12 if (j+src)%3==0 else 0),.58,.082+(.036 if j==0 else 0),.55*np.sin(j+src*.83))
-  for j in range(8):
-   if src<8 and j%2:continue
-   click(start+j*.25,.016 if j%2 else .029,(-1)**j*.3,3500+300*rng.random())
-  if src not in (4,9,22,26):
-   dr(start,.64)
-   dr(start+(1 if src%2==0 else 1.25),.42)
-   clap(start+.5,.27);clap(start+1.5,.33)
- # A four-note question, answered up an octave after approval.
- for at,notes in [(0,[69,72,67]),(4,[74,77,81,79]),(8.3,[72,74,69]),(12.9,[65,69,72,76]),(16.4,[67,71,74]),(22,[72,76,79,84]),(27.3,[74,77,81,86]),(32,[69,72,76]),(37.3,[72,74,79]),(42.6,[74,77,81,84]),(48,[72,76,79]),(53.4,[65,69,72,76,79]),(59,[81,79,77])]:
-  for j,n in enumerate(notes):
-   tone(at+[0,.375,.75,1.48,2.12][j],n,1.95,.135 if j==0 else .115,.46*np.sin(1.2*j+.2))
- for t in [4,8.3,12.9,16.4,22,27.3,32,37.3,42.6,48,53.4]:
-  rush(t-.34,.69,.27,-.28);rush(t-.15,.61,.16,.44);dr(t,.83)
- for t in [.04,1.04,2.04,3.04]:click(t,.22,-.12,1382);click(t+.035,.1,.11,949)
- for j in range(21):click(8.78+j*.071,.081,-.31+(.4*j/21),690+107*rng.random())
- for t in [10.42,19.43,22.15,29.02]:
-  click(t,.23,.2,1214);tone(t+.04,84,.46,.075,.34)
- for j in range(6):tone(56.2+j*.168,[41,48,53,60,65,69][j],4.37,.14,.20*(j-2))
- # Cross-channel room reflections, soft saturation, safe peaks, and final tail.
+ def chirp(t,g=.12):
+  # Two rising notes, like a small bird: a nod to the app's agent alert.
+  for k,(a,b) in enumerate(((2300,3300),(2700,3900))):
+   x=ts(.11);f=a+(b-a)*x/.11;y=np.sin(PI*np.cumsum(f)/S)*np.sin(np.pi*x/.11)
+   put(t+k*.14,y,g,.3)
+ def typing(t,n,gap=.065,pan=.25):
+  for j in range(n):click(t+j*gap*(1+.3*rng.random()),.06,pan,700+300*rng.random())
+ cut={fn.__name__:at for at,fn,_ in CUTS}
+ chords=[(38,57,60,64,65),(34,53,57,60,62),(41,57,60,64,67),(36,55,59,62,64),(43,58,62,65,69),(38,57,60,64,65),(34,53,57,60,65),(36,55,59,62,67),
+         (41,57,60,64,69),(40,55,59,62,67),(38,57,60,64,69),(34,53,57,60,65),(43,58,62,65,70),(36,55,59,62,64),(33,52,57,60,64),(36,55,60,64,67)]
+ bars=int((T-.2)//2)
+ quiet_until=cut['arrival']; tail=cut['outro']+1.2
+ for bar in range(bars):
+  start=.2+bar*2;ch=chords[bar%len(chords)]
+  soft=start<quiet_until or start>tail
+  for i,n in enumerate(ch[1:]):tone(start+.027*i,n,2.77,.03 if soft else .066,(i-1.5)*.43,'pad')
+  tone(start,ch[0],1.98,.08 if soft else .13,-.05,'cello')
+  if soft:continue
+  tone(start,ch[0]-12,1.6,.18,0,'bass')
+  busy=bar%4 in (2,3)
+  pattern=[(0,3),(.25,2),(.5,1),(.875,4),(1,3),(1.25,2),(1.75,1)] if busy else [(0,2),(.375,3),(.75,4),(1.25,2),(1.5,1)]
+  for j,(dt,idx) in enumerate(pattern):tone(start+dt,ch[idx]+(12 if (j+bar)%3==0 else 0),.58,.074+(.03 if j==0 else 0),.55*np.sin(j+bar*.83))
+  for j in range(8):click(start+j*.25,.014 if j%2 else .026,(-1)**j*.3,3500+300*rng.random())
+  dr(start,.6);dr(start+(1 if bar%2==0 else 1.25),.4)
+  clap(start+.5,.24);clap(start+1.5,.3)
+ # The question, unanswered while the agents are alone, answered up an octave once Pigeon arrives.
+ motifs={'lonely':[69,72,67],'stuck':[69,72,74],'messenger':[67,69,72,67],'arrival':[65,69,72,76,79],
+         'room':[72,76,79],'flight':[74,77,81,79],'approve':[72,74,79],'answered':[81,79,84],
+         'watch':[72,76,79],'promise':[74,77,81,84],'outro':[65,69,72,76,79]}
+ for at,fn,_ in CUTS:
+  for j,n in enumerate(motifs[fn.__name__]):tone(at+.15+[0,.375,.75,1.48,2.12][j],n,1.95,.125 if j==0 else .105,.46*np.sin(1.2*j+.2))
+  if at>0:rush(at-.34,.69,.25,-.28);rush(at-.15,.61,.15,.44);dr(at,.8)
+ # Messenger: a hurried tick of copy and paste.
+ for j in range(int((cut['arrival']-cut['messenger']-1.2)/.19)):click(cut['messenger']+1.2+j*.19,.09,(-1)**j*.35,1100+400*(j%2))
+ # Pigeon arrives: a swell and a chirp.
+ rush(cut['arrival']-.6,1.4,.35,0);chirp(cut['arrival']+1.2,.13)
+ typing(cut['room']+1.4,18,.05)
+ click(cut['approve']+2.9,.2,.2,1214);tone(cut['approve']+3.05,84,.46,.075,.34)
+ tone(cut['answered']+1.0,84,.46,.07,.34);tone(cut['answered']+1.1,88,.46,.05,-.3)
+ chirp(cut['watch']+1.8,.09)
+ for j in range(6):tone(cut['outro']+2.6+j*.168,[41,48,53,60,65,69][j],4.37,.14,.20*(j-2))
  for delay,volume in [(.11,.082),(.233,.109),(.371,.07),(.49,.054),(.707,.05)]:
   n=int(S*delay);track[n:]+=volume*track[:-n,::-1]
  track=np.tanh(track*1.2);track*=.84/max(.01,np.max(np.abs(track)));track*=np.clip((T-ts(T))/1.73,0,1)[:,None]

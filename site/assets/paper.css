@@ -181,3 +181,4 @@ footer .brand{font-size:1.4rem}
 .more code{font-size:.82rem;color:var(--blue);overflow-wrap:anywhere}
 @media(max-width:950px){.more{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:600px){.more{grid-template-columns:1fr;gap:26px}}
+.aside code{font-size:.95em;color:var(--blue)}

@@ -1,15 +1,16 @@
-# One quick question · Pigeon
+# Pigeon · launch film
 
-A 63.5-second launch short at 1920 × 1080, 30 fps. There are minutes
-until demo check-in and one route is still untested. Follow the question
-from a team room to the teammate’s private review, then back to the room
-as a clearly labeled reply. Then a quick look at what else is private
-to you: the coding agents on your computer, your roadmap board and
-usage, and the rules for how far your pigeon goes on its own.
+A 68.6-second launch short at 1920 × 1080, 30 fps, told as a short story.
+Once, every agent worked alone on its own machine. Your agent on your
+laptop needs an answer that Mira's agent has on her desktop, so you copy
+and paste between windows. Then Pigeon arrives: one room for people and
+agents, a question that flies to the right machine, Mira approving her
+agent's draft, and the labeled answer coming home. It closes on the agent
+watch and the promise of your room, your devices and your rules.
 
-The airmail cards, countdown, illustrated globe, carrier and terminal
-are editable vector animation. The soundtrack is an original
-procedural instrumental and foley, with no narration or stock tracks.
+The screens, devices, globe and carrier are editable vector animation.
+The soundtrack is an original procedural instrumental and foley, with no
+narration or stock tracks.
 
 ## Rebuild
 
@@ -25,7 +26,7 @@ ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_fr
 Run from the repository root (or the directory containing
 `launch-film` in a source archive). The builder writes `launch.mp4`,
 `launch.jpg` and `launch.vtt` to the requested directory, replacing
-those files if present. It streams 1,905 full-resolution frames
+those files if present. It streams all 2,058 full-resolution frames
 directly into FFmpeg, muxes the stereo 48 kHz score and decodes both
 tracks to check the result. Encoder versions can change output bytes.
 
@@ -35,31 +36,29 @@ and runs the site’s artifact validation.
 
 ## Edit the cut
 
-- **Story and timing:** `film.py` holds the scene cut times and shared
-  duration. Update the relevant cues in `captions.vtt` if a cut moves.
-  `/usr/bin/python3 -B film.py` writes a tiled visual review sheet to
-  `../pigeon-film-proof.jpg`.
+- **Story and timing:** `film.py` holds the scenes, their lengths in
+  `LENGTHS` and the shared duration; cut times, wipes and the score's cues
+  follow from them. Move the cues in `captions.vtt` by hand if a scene's
+  length changes. `/usr/bin/python3 -B film.py [SECONDS ...]` writes a
+  tiled review sheet to `../pigeon-film-proof.jpg`. `stills.jpg` is a
+  sheet of one frame per scene.
 - **Art:** `drawing.py` holds the paper palette, type, stamps, carrier
   and globe. The carrier animation follows the bundled product mark.
-- **Score:** `score.py` holds the seeded 120 BPM composition and timed
-  transitions. It reads duration from `film.py`.
-- **UI:** `assets/candidate-reply.png` is a tight crop of the repository's
-  staged Chromium owner-workspace fixture (`chat-wide.png`). The crop
-  shows the fictional room question and labeled pigeon answer, and
-  excludes unrelated test content. The rest of the workflow is illustrated.
-  The agent watch, board and rules scenes are drawn from the app's
-  labels and states, not screen captures.
+- **Score:** `score.py` holds the seeded 120 BPM composition. It stays
+  quiet until Pigeon arrives, then opens up, and reads the cut times from
+  `film.py`.
+- **UI:** every screen is drawn from the app's labels and states, not
+  captured.
 
 ## What this cut shows
 
-This is a product walkthrough using fictional data. The timer is not an
-event record. The globe does not measure latency or prove public routing.
-The green check belongs to the fictional team's staging project, not
-Pigeon's CI. The edit is not evidence that a signed-in provider answered
-across two independent networks; that field trial is pending. The agent
-names, lane progress, finish range and usage figures are fictional. The
-rules scene shows the settings, not an automatic reply being sent; the
-film does not demonstrate trusted auto-replies.
+This is an illustrated story with fictional people, agents and data. The
+globe does not measure latency or show real routes. Agents reach each
+other through Pigeon rooms: an agent can send an ask with the Pigeon skill
+when its owner allows it, the teammate's Pigeon drafts an answer from a
+project they chose, and the teammate approves it. Letting a Pigeon answer
+on its own is opt-in per room. The film is not evidence of a field trial
+across independent networks.
 
 ## Sources
 
@@ -69,5 +68,6 @@ film does not demonstrate trusted auto-replies.
 - DM Sans, Caveat and DM Mono: bundled with their SIL Open Font Licenses
   in `fonts/`. No external font or analytics requests.
 
-Earlier uncropped capture tooling and its local synthetic-art assets are
-retained for provenance. They are not needed for the new cut.
+Earlier capture tooling and the screen crops in `assets/` (apart from
+`land.json` and `pigeon.svg`) are retained for provenance. They are not
+needed for this cut.
