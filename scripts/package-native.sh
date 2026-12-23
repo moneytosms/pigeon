@@ -18,7 +18,13 @@ if [ "$(uname)" = Darwin ]; then
   [ -n "${APPLE_CERTIFICATE_P12_BASE64:-}" ] ||
     codesign --force --deep --sign - "$work/image/Pigeon.app"
   ln -s /Applications "$work/image/Applications"
-  hdiutil create -volname Pigeon -srcfolder "$work/image" -format UDZO "$out/$name"
+  # CI runners scan new files and fail with "Resource busy" for a few seconds.
+  tries=0
+  until hdiutil create -volname Pigeon -srcfolder "$work/image" -format UDZO "$out/$name"; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 5 ] || exit 1
+    sleep 10
+  done
 else
   name="pigeon-desktop-linux-$arch.AppImage"
   target="${CARGO_TARGET_DIR:?}/release"
