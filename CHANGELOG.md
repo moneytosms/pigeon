@@ -81,12 +81,12 @@ Nothing in these views leaves your computer.
   `curl -fsSL https://github.com/moneytosms/pigeon/releases/latest/download/install.sh | sh`
   (add `-s -- lean` after `sh` for no desktop). The desktop zip on Linux needs
   GTK 3 and WebKitGTK 4.1.
-- **`.dmg` and `.AppImage`** desktop downloads. They are not updated by
-  `pigeon update`, and the `.dmg` is not notarized: after the first blocked
-  launch use **System Settings > Privacy & Security > Open Anyway**.
   `pigeon update` (or `install.py upgrade`) fetches the newest release and does
   nothing if you are already on it. Each client shows a quiet hint when a new
   release is out; `PIGEON_UPDATE_CHECK=0` turns the once-a-day check off.
+- **`.dmg` and `.AppImage`** desktop downloads. They are not updated by
+  `pigeon update`, and the `.dmg` is not notarized: after the first blocked
+  launch use **System Settings > Privacy & Security > Open Anyway**.
 - Opt-in start of the daemon at login, and opt-in OS keychain storage for the
   room signing key (`PIGEON_KEYCHAIN=1`; read docs/identity.md first).
 - Every release asset has a GitHub build provenance attestation, and CI audits
