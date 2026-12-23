@@ -38,9 +38,9 @@ with tempfile.TemporaryDirectory() as tmp:
         (built / name).write_bytes(name.encode())
         (built / (name + ".sha256")).write_text(f"{digest(built / name)}  {name}\n")
     out = assets.collect(built, tmp / "ok")
-    assert len(out) == 8 * 2 + 2 and "SHA256SUMS" in out and "install.py" in out
+    assert len(out) == 12 * 2 + 3 and {"SHA256SUMS", "install.py", "install.sh"} <= set(out)
     sums = (tmp / "ok/SHA256SUMS").read_text().splitlines()
-    assert len(sums) == 9 and all(len(line.split()[0]) == 64 for line in sums)
+    assert len(sums) == 14 and all(len(line.split()[0]) == 64 for line in sums)
 
     # A tampered package, a missing target and a stray file all stop the release.
     victim = assets.expected()[0]

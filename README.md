@@ -34,9 +34,12 @@ From a [published release](https://github.com/moneytosms/pigeon/releases), on Li
 macOS with Python 3.9 or newer:
 
 ```sh
-curl -fsSLO https://github.com/moneytosms/pigeon/releases/latest/download/install.py
-python3 install.py desktop --launch   # or: lean
+curl -fsSL https://github.com/moneytosms/pigeon/releases/latest/download/install.sh | sh
+# without the desktop app: ... | sh -s -- lean
 ```
+
+Releases also carry a `.dmg` (macOS) and `.AppImage` (Linux). The `.dmg` is not
+notarized, and neither is updated by `pigeon update`.
 
 Later, `pigeon update` moves you to the newest release (Pigeon shows a quiet
 hint when one is out). Before the

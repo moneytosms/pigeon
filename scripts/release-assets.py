@@ -17,10 +17,13 @@ TARGETS = ("linux-x64", "linux-arm64", "macos-x64", "macos-arm64")
 
 
 def expected():
-    return sorted(f"pigeon-{flavor}-{target}.zip" for flavor in FLAVORS for target in TARGETS)
+    zips = [f"pigeon-{flavor}-{target}.zip" for flavor in FLAVORS for target in TARGETS]
+    native = [f"pigeon-desktop-{target}.{'dmg' if target.startswith('macos') else 'AppImage'}"
+              for target in TARGETS]
+    return sorted(zips + native)
 
 
-def collect(built, out, installer=ROOT / "scripts/install.py"):
+def collect(built, out, scripts=ROOT / "scripts"):
     names = expected()
     present = sorted(p.name for p in built.iterdir())
     wanted = sorted(names + [n + ".sha256" for n in names])
@@ -41,8 +44,9 @@ def collect(built, out, installer=ROOT / "scripts/install.py"):
         shutil.copyfile(package, out / name)
         (out / (name + ".sha256")).write_text(line + "\n", encoding="ascii")
         sums.append(line)
-    shutil.copyfile(installer, out / "install.py")
-    sums.append(f"{digest(out / 'install.py')}  install.py")
+    for name in ("install.py", "install.sh"):
+        shutil.copyfile(scripts / name, out / name)
+        sums.append(f"{digest(out / name)}  {name}")
     (out / "SHA256SUMS").write_text("\n".join(sorted(sums, key=lambda l: l.split()[1])) + "\n",
                                     encoding="ascii")
     return sorted(p.name for p in out.iterdir())
