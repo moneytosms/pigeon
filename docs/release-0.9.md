@@ -52,7 +52,8 @@ never publishes by itself.
 4. The workflow checks the tag against the versions, builds lean and
    desktop packages for Linux and macOS on x64 and arm64, runs the real
    installer against each, writes `SHA256SUMS` and opens a **draft** release
-   with the packages, checksums and `install.py`.
+   with the zip packages, `.dmg`, `.AppImage`, checksums, `install.py` and
+   `install.sh`.
 5. Review the draft and its assets, then select **Publish release**. Only a
    published, non-prerelease release counts as "latest" for `install.py`.
 
