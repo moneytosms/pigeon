@@ -1,10 +1,10 @@
 # Pigeon field guide
 
-If you’re opening Pigeon for the first time, [try the candidate](../README.md#try-the-candidate) or [build from source](../README.md#build-from-source). For the difference between the preview and the planned product, see [current status](current-status.md).
+If you’re opening Pigeon for the first time, [install Pigeon](../README.md#install) or [build from source](../README.md#build-from-source). For the difference between the preview and the planned product, see [current status](current-status.md).
 
 ## Use it
 
-- **Browser:** [Owner web](../README.md#try-the-candidate) and the browser guest page for invitees.
+- **Browser:** [Owner web](../README.md#install) and the browser guest page for invitees.
 - **Terminal:** [CLI history and deletion](local-cli.md), [two-person chat and TUI](human-chat.md), [your own relay for shared rooms](self-hosted-relay.md).
 - **Desktop:** [Build, snapshot and pair](../apps/desktop/src-tauri/README.md), [Windows scope](windows-pairing.md), [preview installation checks](preview-install.md).
 - **Agents:** [Provider readiness](providers.md), [per-room prompt and model](provider-profiles.md), [patterns from T3 Code and Orca](provider-reuse.md).
