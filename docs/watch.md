@@ -50,7 +50,7 @@ Any program running as you can use the owner socket, so an agent you let run any
 
 ## Menu bar (Mac)
 
-The desktop app adds a bird to the menu bar with the number of agents that need you. Its menu has each request with Allow, Deny and Show Terminal; one too long for a menu says so and opens in Pigeon. Closing the window keeps Pigeon there and keeps alerts coming. **Quit Pigeon** in that menu, or Cmd+Q, ends it.
+The desktop app adds a bird to the menu bar with the number of agents that need you. Its menu has each request with Allow, Deny and Show Terminal; one too long for a menu says so and opens in Pigeon. Closing the window keeps Pigeon there and keeps alerts coming. **Quit Pigeon** in that menu, or Cmd+Q, ends it. `pigeon-desktop` run from a terminal opens the same app and returns.
 
 ## Pause, stop, message and peek
 
