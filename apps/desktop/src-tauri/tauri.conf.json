@@ -1,6 +1,6 @@
 {
   "productName": "Pigeon Preview",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "identifier": "dev.moneytosms.pigeon.preview",
   "build": { "frontendDist": "../dist" },
   "app": {

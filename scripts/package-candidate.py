@@ -26,7 +26,7 @@ def main():
     arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}[
         platform.machine().lower()]
     version = CONFIG["version"]
-    require(version == "0.9.1", "candidate version must match packaged version")
+    require(version == "0.10.0", "candidate version must match packaged version")
     require(not args.graphical or os_id == "linux", "graphical check is Linux-only")
     require(bool(args.chat) == (os_id != "windows"), "include terminal chat on Unix only")
     output = args.output.absolute()
@@ -63,7 +63,7 @@ def main():
             archive.write(chat, "pigeon-chat")
         archive.writestr(
             "README.txt",
-            "Pigeon v0.9.1 unsigned candidate. Routes vary by OS.\n"
+            "Pigeon v0.10.0 unsigned candidate. Routes vary by OS.\n"
             "This archive does not include the browser companion or provider hooks.\n"
             "Set up teammate-agent features from the source checkout.\n"
             "Read the install guide before using a candidate build.\n"

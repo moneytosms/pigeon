@@ -4,7 +4,9 @@ Notable changes to Pigeon. Versions follow [semantic versioning](https://semver.
 The release workflow publishes the entry whose heading matches the tag, so keep
 one `## [x.y.z]` heading per release and write it for people installing Pigeon.
 
-## [Unreleased]
+## [0.10.0]
+
+Answer your agents from Pigeon. Update with `pigeon update`.
 
 ### Added
 
@@ -21,7 +23,12 @@ one `## [x.y.z]` heading per release and write it for people installing Pigeon.
 ### Fixed
 
 - The Mac app can show system notifications. Allow them once in **Settings ›
-  Notifications**.
+  Notifications**. If you update from 0.9 with `pigeon update`, run the install
+  command once more first: the 0.9 updater can't set this up.
+
+The known limits listed under 0.9.0 still apply, including no Windows release.
+macOS builds are not signed by Apple or notarized: if you use the `.dmg`, allow
+the first launch in **System Settings > Privacy & Security > Open Anyway**.
 
 ## [0.9.1]
 
