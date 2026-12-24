@@ -42,6 +42,38 @@ fn sibling_from(launch_path: &Path) -> Result<PathBuf, String> {
     Ok(exe)
 }
 
+/// Started from a shell, macOS doesn't know this process as Pigeon.app, and
+/// gives it no menu bar icon or notifications. Open the app properly instead,
+/// after starting the daemon here so it keeps the shell's PATH for finding
+/// agents. `false` to carry on in this process.
+#[cfg(target_os = "macos")]
+pub fn reopened_as_app() -> bool {
+    // launchd starts apps itself. `open` wouldn't pass on another home.
+    if std::os::unix::process::parent_id() == 1 || env::var_os("PIGEON_HOME").is_some() {
+        return false;
+    }
+    let Some(app) = env::current_exe()
+        .and_then(|exe| exe.canonicalize())
+        .ok()
+        .and_then(|exe| bundle(&exe))
+    else {
+        return false;
+    };
+    if let Ok(exe) = sibling() {
+        let _ = client::ensure(&exe);
+    }
+    std::process::Command::new("/usr/bin/open")
+        .arg(app)
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+#[cfg(target_os = "macos")]
+fn bundle(exe: &Path) -> Option<PathBuf> {
+    let app = exe.ancestors().nth(3)?;
+    (exe.parent()?.ends_with("Contents/MacOS") && app.extension()? == "app").then(|| app.to_owned())
+}
+
 /// A request from the menu bar, held to the same list as the web view's.
 #[cfg(target_os = "macos")]
 pub fn owner(request: &Value) -> Result<Value, String> {
@@ -79,6 +111,17 @@ mod tests {
         os::unix::fs::{DirBuilderExt, PermissionsExt, symlink},
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_a_bundled_binary_reopens_as_an_app() {
+        assert_eq!(
+            bundle(Path::new("/x/Pigeon.app/Contents/MacOS/pigeon-desktop")),
+            Some("/x/Pigeon.app".into())
+        );
+        assert_eq!(bundle(Path::new("/x/target/debug/pigeon-desktop")), None);
+        assert_eq!(bundle(Path::new("/x/Pigeon/Contents/MacOS/p")), None);
+    }
 
     #[test]
     fn installed_alias_uses_the_bundled_daemon_without_accepting_a_daemon_link() {

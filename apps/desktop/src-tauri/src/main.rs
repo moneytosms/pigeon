@@ -87,6 +87,10 @@ fn main() {
     let use_workspace = !pair_mode && display.is_none();
     #[cfg(not(unix))]
     let use_workspace = false;
+    #[cfg(target_os = "macos")]
+    if use_workspace && workspace::reopened_as_app() {
+        return;
+    }
     #[cfg(unix)]
     let app = if use_workspace {
         app.manage(terminal::Terminals::default())
