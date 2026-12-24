@@ -252,8 +252,9 @@ pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
             let directive = with(home, |w| {
                 w.ingest(&report, now());
                 if report.ask.is_some() {
-                    // Its number must not be used again after a crash.
-                    let _ = save(home, w);
+                    // Its number must not be used again after a crash, so
+                    // without a save it can only be answered in the terminal.
+                    save(home, w)?;
                 }
                 Ok(w.directive(&report))
             })?;

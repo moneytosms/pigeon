@@ -801,7 +801,8 @@ impl Watch {
         self.asks
             .retain(|x| now.saturating_sub(x.seen) < ASK_GONE_SECS);
         if self.asks.len() >= MAX_ASKS {
-            return;
+            // Its hook goes quiet, and the terminal prompt still stands.
+            self.asks.remove(0);
         }
         self.next_ask += 1;
         self.asks.push(Ask {
@@ -1030,7 +1031,7 @@ impl Watch {
         let root = root_key(&r.provider, &r.session);
         let hook = r.hook.as_deref().unwrap_or("");
         if hook == "PermissionRequest" {
-            // `ingest` opened it last, unless too many are open.
+            // `ingest` opened it last.
             return match self.asks.last() {
                 Some(x) if r.ask.is_some() && x.print == r.fingerprint => Directive::Ask(x.id),
                 _ => Directive::None,

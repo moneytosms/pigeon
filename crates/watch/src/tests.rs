@@ -687,3 +687,16 @@ fn panes_come_from_the_environment_and_only_known_programs_pass() {
     w.ingest(&r, 1);
     assert_eq!(agent(&w.view(1), "claude:s1")["terminal"], true);
 }
+
+#[test]
+fn a_prompt_past_the_limit_replaces_the_oldest() {
+    let mut w = Watch::default();
+    let r = prompt("make", json!({}));
+    let print = r.fingerprint.as_deref();
+    let ids: Vec<u64> = (0..=50).map(|_| open(&mut w, &r, 10)).collect();
+    // Same call every time, yet no two hooks share a number.
+    assert!(ids.windows(2).all(|p| p[0] < p[1]));
+    assert_eq!(w.poll_ask("claude", "s1", ids[0], print, 11), "go");
+    assert_eq!(w.poll_ask("claude", "s1", ids[1], print, 11), "hold");
+    assert_eq!(w.poll_ask("claude", "s1", ids[50], print, 11), "hold");
+}
