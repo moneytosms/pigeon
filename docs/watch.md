@@ -4,7 +4,15 @@ The watch is a private view of the coding agents running on your machine: which 
 
 ## Connect an agent
 
-Agents report through their own hook settings. Pigeon prints the setup; it never edits an agent's configuration.
+**Claude Code:** install the plugin, then start a new session.
+
+```sh
+claude plugin install pigeon --marketplace moneytosms/pigeon
+```
+
+It ships the hooks below in control mode, finds `pigeon` on your `PATH` or in `~/.local/bin`, and does nothing if Pigeon isn't installed. If you pasted Pigeon's hooks into your settings before, remove them first, or every step is reported twice. `claude plugin uninstall pigeon` removes it.
+
+**Other agents, or by hand:** agents report through their own hook settings. Pigeon prints the setup; it never edits an agent's configuration.
 
 ```sh
 pigeon watch setup claude    # JSON to merge into ~/.claude/settings.json "hooks"
@@ -16,9 +24,37 @@ Each hook runs `pigeon watch hook PROVIDER`. It reads the event, prints nothing,
 
 Codex `notify` only reports finished turns, so Codex sessions show as *your turn* rather than live tool steps.
 
+## Answer a permission prompt
+
+When a Claude Code session in control mode asks for permission, Pigeon shows the whole request with **Allow** and **Deny**: on the **Agents** page, in the Mac menu bar, and in `pigeon watch`.
+
+```sh
+pigeon watch                          # prints the request and the line to copy
+pigeon watch allow claude:SESSION 7   # 7 is the prompt's number
+pigeon watch deny claude:SESSION 7
+```
+
+- The prompt in the terminal keeps working. Whichever answer comes first counts.
+- An answer reaches only the prompt it was given for, once.
+- Allow means this one time. For "always allow", answer in the terminal.
+- Invisible and direction-changing characters are spelled out (`\u{202e}`). A request over 4,000 characters can't be shown whole, so you can deny it here but only allow it in the terminal.
+- Questions and plans need more than yes or no: answer those in the terminal.
+- If you allow a long command in the terminal, Pigeon still shows the prompt until that command ends, because Claude Code doesn't report the answer. Pressing Allow or Deny then does nothing.
+- After 14 minutes Pigeon stops waiting and only the terminal can answer.
+
+Any program running as you can use the owner socket, so an agent you let run any command could also answer another agent's prompt.
+
+## Show its terminal
+
+**Show terminal** in an agent's details, or `pigeon watch go claude:SESSION`, brings up where the agent runs: its tmux pane, Herdr pane or Orca terminal, and on a Mac the app around it. In a plain terminal tab only the app comes forward, and on Linux a plain terminal can't be shown. The hook reads the pane from its own environment, so an agent that was already running is known from its next step.
+
+## Menu bar (Mac)
+
+The desktop app adds a bird to the menu bar with the number of agents that need you. Its menu has each request with Allow, Deny and Show Terminal; one too long for a menu says so and opens in Pigeon. Closing the window keeps Pigeon there and keeps alerts coming. **Quit Pigeon** in that menu, or Cmd+Q, ends it.
+
 ## Pause, stop, message and peek
 
-Claude Code hooks can also carry your answers back. This is opt-in:
+Claude Code hooks can also carry your answers back. The plugin turns this on; by hand it is opt-in:
 
 ```sh
 pigeon watch setup claude --control   # the same hooks, run with --control
@@ -57,13 +93,15 @@ Git runs with the same guard as the providers' project evidence: no user or syst
 
 For each agent: provider, session id, subagent id and type, folder, branch (read from `.git/HEAD` without running Git), state, the tool name, a file name or web host, counts, and the last 40 steps. A short hash of each tool call notices repeats.
 
-Prompts, shell commands, tool input and output, edits and answers are dropped inside the hook process. The registry is `watch.json` in the daemon home, mode 0600, at most 200 agents. Hooks can only report over the owner socket; the web and desktop views can read, rename and forget, not report.
+It also keeps the ids of the tmux, Herdr or Orca pane and the Mac app the agent runs in, with the path of the program that can show that pane.
+
+Prompts, shell commands, tool input and output, edits and answers are dropped inside the hook process. The one exception is an open permission prompt in control mode: its request goes to the daemon so you can read it, stays in memory only, and is dropped once the prompt is over. It is never written to disk or sent to a room. The registry is `watch.json` in the daemon home, mode 0600, at most 200 agents. Hooks can only report over the owner socket; the web and desktop views can read, rename and forget, not report.
 
 States: **needs you** (permission prompt or question, a failure, the same tool call five times in a row, or a working agent silent for ten minutes), **working**, **your turn** (finished a turn), **finished**. Freshness is *live* (under 2 minutes), *recent* (under an hour) or *stale*: a report is evidence, not proof the process still runs.
 
 ## Alerts
 
-When an agent starts to need you (a permission prompt or question, a failure, a possible loop or ten silent minutes), Pigeon shows a system notification, or an in-window notice when system notifications are off. Choosing it opens **Agents**. Each wait alerts once; nothing alerts on the first look, while the Agents page is in front, in Do not disturb or Auto, or with notifications off. With **Show message text in notifications** off, the alert says only which agent needs you, not why.
+When an agent starts to need you (a permission prompt or question, a failure, a possible loop or ten silent minutes), Pigeon shows a system notification, or an in-window notice when system notifications are off or Pigeon is in front. On a Mac, allow them once in **Settings › Notifications**. Choosing it opens **Agents**. Each wait, and each new permission prompt, alerts once; nothing alerts on the first look, while the Agents page is in front, in Do not disturb or Auto, or with notifications off. With **Show message text in notifications** off, the alert says only which agent needs you, not why.
 
 **Settings › Notifications** has **Alert me when an agent needs you** (on by default) and **Play a sound with agent alerts** (off by default). The sound is a short chirp made in the app; it never plays a file or address. From a terminal:
 
@@ -72,7 +110,7 @@ pigeon notify agents on|off
 pigeon notify sound on|off
 ```
 
-The app keeps checking every few seconds while its window is open, and about every 15 seconds while it is hidden.
+The app keeps checking every few seconds while its window is open, and about every 15 seconds while it is hidden or, on a Mac, closed.
 
 ## Cost per agent
 
@@ -118,11 +156,12 @@ The **Agents** sidebar item shows how many agents need you.
 | `watch` | none | `{agents,folders,timeline,counts,needs_you,sprites,colors,now}` |
 | `watch_label` | `key,scope?,name?,sprite?,color?,task?,pinned?,tags?` | The watch view. `scope` is `agent` (default, key is the agent key) or `folder` (key is the folder). An empty field clears it; `pinned` is a boolean and `tags` a list of up to six (an empty list clears them). |
 | `watch_forget` | `key` | The watch view. `finished` drops every finished agent. |
-| `watch_control` | `key,action,text?,id?` | The watch view. `action` is `pause`, `resume`, `stop`, `message` (with `text`) or `cancel` (with the message `id`). Control-mode agents only. |
+| `watch_control` | `key,action,text?,id?` | The watch view. `action` is `pause`, `resume`, `stop`, `message` (with `text`), `cancel` (with the message `id`), or `allow` and `deny` (with the prompt `id` from the agent's `asks`). Control-mode agents only. |
+| `watch_focus` | `key` | `{shown}`: brings up the agent's terminal. |
 | `watch_changes` | `key` | `{state,files,withheld,not_listed}` for the agent's folder, or `{state:"unknown",reason}`. |
 | `watch_diff` | `key,file` | `{state,path,patch,cut}` for one listed file. |
 | `watch_peek` | `key` | `{text,at,cut}`: the latest reply, read now from the transcript. Control-mode agents only. |
-| `watch_poll` | Owner socket only: `provider,session` | `{state}`: `hold`, `stop` or `go`, for a hook holding a paused tool. |
-| `watch_event` | Owner socket only: `provider,session,event,agent?,sub?,tool?,detail?,fingerprint?,why?,folder?,branch?,title?,parent?,control?,hook?,transcript?` | `{ok:true}`, plus `{directive,text?}` for a control-mode hook |
+| `watch_poll` | Owner socket only: `provider,session,ask?,fingerprint?` | `{state}`: `hold`, `stop` or `go`, for a hook holding a paused tool; with `ask`, also `allow` or `deny` for that permission prompt. |
+| `watch_event` | Owner socket only: `provider,session,event,agent?,sub?,tool?,detail?,fingerprint?,why?,folder?,branch?,title?,parent?,control?,hook?,transcript?,ask?,ask_cut?,terminal?` | `{ok:true}`, plus `{directive,text?,id?}` for a control-mode hook |
 
 Events: `start prompt tool tool_done tool_failed waiting idle done failed end sub_start sub_stop`.
