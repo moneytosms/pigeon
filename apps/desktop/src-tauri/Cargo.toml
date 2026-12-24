@@ -9,7 +9,7 @@ publish = false
 
 [build-dependencies]
 ico = "=0.6.0"
-tauri-build = "=2.8.0"
+tauri-build = "=2.8.1"
 
 [dependencies]
 tauri = { version = "=2.13.0", default-features = false, features = ["wry", "x11", "custom-protocol", "dynamic-acl"] }
