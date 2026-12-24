@@ -34,6 +34,8 @@ try {
     window.quotaReads=0;
     window.privateRequests = [];
     window.askReviews = [];
+    window.asks = undefined;
+    window.watchCalls = [];
     window.projectLibrary = [];
     window.roomProjects = [];
     window.projectRequests = [];
@@ -89,8 +91,18 @@ try {
             case "cancel":
               window.privateRequests.push(q);
               return {};
+            case "watch_control": window.asks = window.asks.filter(a => a.id !== q.id);
+            // falls through
+            case "watch_focus": window.watchCalls.push(q);
+            // falls through
             case "watch": return {
-              agents: [], folders: [], timeline: [], counts: {working:3}, needs_you: 0,
+              agents: window.asks ? [{
+                key: "claude:s", provider: "claude", session: "s", parent: null, sub: null, folder: "/w/app", place: "w/app",
+                branch: null, state: window.asks.length ? "waiting" : "working", why: null, tool: null, detail: null,
+                first_at: 1, last_at: sampleTime, state_at: 1, tools: 1, failures: 0, quiet: false, looping: false,
+                fresh: "live", needs_you: !!window.asks.length, steps: [], name: "Aster", sprite: "owl", color: "teal",
+                task: null, named: true, control: true, terminal: true, asks: window.asks,
+              }] : [], folders: [], timeline: [], counts: {working:3}, needs_you: 0,
               sprites: [], colors: [], now: sampleTime,
             };
 
@@ -265,6 +277,30 @@ try {
   await page.getByRole("button", { name: "Agents", exact: true }).click();
   await page.getByRole("heading", { name: "Agents", level: 1, exact: true }).waitFor();
   await page.getByText("No agents running").waitFor();
+  // A permission prompt shows its whole request as text, and each answer names it.
+  const command = "rm -r build <b>now</b>";
+  await page.evaluate(text => { window.asks = [
+    { id: 7, at: 1, tool: "Bash", text, cut: false },
+    { id: 8, at: 1, tool: "Write", text: "file_path: /w/long", cut: true },
+  ]; }, command);
+  await page.getByRole("tab", { name: "List", exact: true }).click();
+  const prompt = page.getByRole("region", { name: "Aster asks to use Bash" });
+  await prompt.getByText(command, { exact: true }).waitFor();
+  const long = page.getByRole("region", { name: "Aster asks to use Write" });
+  assert.equal(await long.getByRole("button", { name: "Allow" }).count(), 0);
+  if (process.env.PIGEON_UI_PROOF) await page.screenshot({ path: join(process.env.PIGEON_UI_PROOF, "asks.png") });
+  await prompt.getByRole("button", { name: "Allow" }).click();
+  await prompt.waitFor({ state: "detached" });
+  await long.getByRole("button", { name: "Deny" }).click();
+  await long.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: /^Aster/ }).click();
+  await page.getByRole("button", { name: "Show terminal" }).click();
+  await page.waitForFunction(() => window.watchCalls.length === 3);
+  assert.deepEqual(await page.evaluate(() => window.watchCalls), [
+    { op: "watch_control", key: "claude:s", action: "allow", id: 7 },
+    { op: "watch_control", key: "claude:s", action: "deny", id: 8 },
+    { op: "watch_focus", key: "claude:s" },
+  ]);
   await page.getByRole("tab", { name: "Ask", exact: true }).click();
   await page.getByRole("button", { name: "Open Settings", exact: true }).waitFor();
   await page.evaluate(() => { window.noProviders = false; });

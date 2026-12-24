@@ -62,7 +62,7 @@ pub fn allowed(req: &serde_json::Value) -> bool {
         // Pause, stop or message one of your own agents, and peek at its last
         // reply. Only agents whose hook runs in control mode accept these.
         Some("watch_control") => &["key", "action", "text", "id"],
-        Some("watch_peek") => &["key"],
+        Some("watch_peek" | "watch_focus") => &["key"],
         // Files changed in an agent's folder and one patch, read-only.
         Some("watch_changes") => &["key"],
         Some("watch_diff") => &["key", "file"],
@@ -155,7 +155,10 @@ pub fn allowed(req: &serde_json::Value) -> bool {
                     "position" => v.as_u64().is_some_and(|n| (1..=32).contains(&n)),
                     "id" => v.as_u64().is_some(),
                     "action" => v.as_str().is_some_and(|a| {
-                        ["pause", "resume", "stop", "message", "cancel"].contains(&a)
+                        [
+                            "pause", "resume", "stop", "message", "cancel", "allow", "deny",
+                        ]
+                        .contains(&a)
                     }),
                     // Typed and bounded again by the daemon's rule parser.
                     "rules" => {
@@ -244,6 +247,13 @@ mod tests {
         ));
         assert!(allowed(
             &json!({"op":"watch_control","key":"claude:s","action":"message","text":"Use staging"})
+        ));
+        assert!(allowed(
+            &json!({"op":"watch_control","key":"claude:s","action":"allow","id":3})
+        ));
+        assert!(allowed(&json!({"op":"watch_focus","key":"claude:s"})));
+        assert!(!allowed(
+            &json!({"op":"watch_focus","key":"claude:s","bin":"/bin/sh"})
         ));
         assert!(allowed(&json!({"op":"watch_peek","key":"claude:s"})));
         assert!(allowed(

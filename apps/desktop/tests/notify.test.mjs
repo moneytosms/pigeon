@@ -148,6 +148,10 @@ test("an agent that starts to need you alerts once, never on first load", () => 
   assert.equal(alerts[0].body, "Open Agents to see why.");
   // Still waiting on the next poll: no second alert.
   assert.deepEqual(agentAlerts([agent("a", true)], [agent("a", true)], on, hidden), []);
+  // Unless it asks something new: a prompt can follow another between polls.
+  const asks = (id) => agent("a", true, { asks: [{ id, at: 1, tool: "Bash", text: "ls", cut: false }] });
+  assert.deepEqual(agentAlerts([asks(1)], [asks(1)], on, hidden), []);
+  assert.equal(agentAlerts([asks(1)], [asks(2)], on, hidden).length, 1);
   // A new agent that already needs you alerts.
   assert.equal(agentAlerts([], [agent("b", true)], on, hidden).length, 1);
   // An agent that stopped needing you is quiet.

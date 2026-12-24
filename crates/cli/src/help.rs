@@ -471,6 +471,14 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "agent_finished" => "That agent has finished.",
         "too_many_messages" => "Five messages are already waiting for that agent.",
         "already_delivered" => "The agent already received that message.",
+        "already_answered" => "That permission prompt is already answered or gone.",
+        "ask_too_long" => {
+            "Too long to show in full here. Read and allow it in the agent's terminal."
+        }
+        "no_terminal" => {
+            "Pigeon doesn't know that agent's terminal. It learns it from the agent's next step."
+        }
+        "focus_failed" => "Couldn't show that terminal. It may be closed.",
         "no_transcript" => "Couldn't find that agent's transcript.",
         "invalid_event" | "invalid_id" | "invalid_folder" => {
             "Pigeon couldn't use that agent report. Check the setup with pigeon watch setup."

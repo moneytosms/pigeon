@@ -133,6 +133,7 @@ type AgentLite = Pick<
   | "quiet"
   | "looping"
   | "place"
+  | "asks"
 >;
 
 /// Agents that started to need you since the last look: a permission prompt
@@ -150,10 +151,12 @@ export function agentAlerts(
   for (const a of after) {
     if (!a.needs_you) continue;
     const prior = before.find((p) => p.key === a.key);
-    if (prior?.needs_you) continue;
+    // A new permission prompt counts even if the last look showed another.
+    const ask = a.asks?.at(-1)?.id;
+    if (prior?.needs_you && (ask === undefined || prior.asks?.some((x) => x.id === ask))) continue;
     const why = doing(a as WatchAgent) || "It needs you.";
     alerts.push({
-      key: `agent:${a.key}:${a.state}:${a.state_at}`,
+      key: `agent:${a.key}:${a.state}:${a.state_at}${ask === undefined ? "" : `:${ask}`}`,
       room: "",
       agent: a.key,
       title: `${clip(a.name, 48)} needs you${a.place ? ` in ${clip(a.place, 48)}` : ""}`,

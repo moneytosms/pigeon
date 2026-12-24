@@ -1,0 +1,7 @@
+{
+  "name": "pigeon",
+  "version": "0.1.0",
+  "description": "See your Claude Code sessions in Pigeon, and pause, message or answer them from there",
+  "homepage": "https://github.com/moneytosms/pigeon/blob/main/docs/watch.md",
+  "license": "MIT OR Apache-2.0"
+}

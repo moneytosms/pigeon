@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Check,
   Eye,
   FileDiff,
   GitBranch,
@@ -11,6 +12,7 @@ import {
   Radio,
   Send,
   Square,
+  SquareTerminal,
   Trash2,
   X,
 } from "lucide-react";
@@ -52,6 +54,7 @@ import { formatCost } from "./usage-model.ts";
 import "./watch.css";
 
 const POLL_MS = 3000;
+const PLUGIN = "claude plugin install pigeon --marketplace moneytosms/pigeon";
 
 function useWatch(api: API) {
   const [view, set] = useState<WatchView>();
@@ -242,6 +245,55 @@ function Editor({
         </button>
       </div>
     </form>
+  );
+}
+
+/** Open permission prompts with the whole request, answered here or in the
+ * agent's own terminal, whichever comes first. */
+function Asks({
+  agent,
+  api,
+  update,
+}: {
+  agent: WatchAgent;
+  api: API;
+  update: (v: WatchView) => void;
+}) {
+  const [problem, warn] = useState("");
+  const [busy, pending] = useState(false);
+  const answer = async (action: "allow" | "deny", id: number) => {
+    pending(true);
+    warn("");
+    try {
+      update(await api<WatchView>(controlRequest(agent.key, action, { id })));
+    } catch (e) {
+      warn(errorText(e));
+    } finally {
+      pending(false);
+    }
+  };
+  if (!agent.asks?.length && !problem) return null;
+  return (
+    <div className="watch-asks">
+      {problem && <p role="alert">{problem}</p>}
+      {agent.asks?.map((q) => (
+        <section key={q.id} aria-label={`${agent.name} asks to use ${q.tool ?? "a tool"}`}>
+          <strong>Allow {q.tool ?? "this tool"}?</strong>
+          <pre dir="ltr" tabIndex={0}>{q.text}</pre>
+          {q.cut && <p>Too long to show in full. Read and allow it in the agent’s terminal.</p>}
+          <div className="row">
+            {!q.cut && (
+              <button className="primary" disabled={busy} onClick={() => void answer("allow", q.id)}>
+                <Check /> Allow
+              </button>
+            )}
+            <button disabled={busy} onClick={() => void answer("deny", q.id)}>
+              <X /> Deny
+            </button>
+          </div>
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -529,6 +581,14 @@ function AgentCard({
       warn(errorText(e));
     }
   };
+  const jump = async () => {
+    try {
+      await api({ op: "watch_focus", key: agent.key });
+      warn("");
+    } catch (e) {
+      warn(errorText(e));
+    }
+  };
   const pin = async () => {
     try {
       update(
@@ -573,6 +633,7 @@ function AgentCard({
           {doing(agent)}
         </p>
       )}
+      <Asks agent={agent} api={api} update={update} />
       {agent.task && (
         <p className="watch-task" dir="auto">
           {agent.task}
@@ -639,6 +700,11 @@ function AgentCard({
                   <FileDiff /> Changes
                 </button>
               )}
+              {agent.terminal && agent.state !== "done" && (
+                <button onClick={() => void jump()}>
+                  <SquareTerminal /> Show terminal
+                </button>
+              )}
               {(agent.state === "done" ||
                 agent.state === "failed" ||
                 agent.fresh === "stale") && (
@@ -656,8 +722,8 @@ function AgentCard({
               agent.provider === "claude" &&
               agent.state !== "done" && (
                 <p className="watch-hint">
-                  To pause, stop, message or peek at this agent from here, set up its hooks with{" "}
-                  <code>pigeon watch setup claude --control</code>.
+                  To answer, pause, stop, message or peek at this agent from here, install the plugin:{" "}
+                  <code>{PLUGIN}</code>
                 </p>
               )
             ))}
@@ -834,7 +900,7 @@ export function AgentWatch({
           icon={<Radio />}
           action={
             tab === "Live" ? (
-              <code className="watch-setup">pigeon watch setup claude</code>
+              <code className="watch-setup">{PLUGIN}</code>
             ) : undefined
           }
           title={
@@ -846,7 +912,7 @@ export function AgentWatch({
           }
         >
           {tab === "Live"
-            ? "In a terminal, run pigeon watch setup claude (or codex, generic) and paste what it prints into that agent’s settings. Hooks report step and tool names only, never prompts, commands or code."
+            ? "For Claude Code, run this in a terminal and start a new session. For other agents, run pigeon watch setup codex (or generic). Hooks report step and tool names; a command is shown only while it waits for your answer, and never saved."
             : "Agents and their activity will appear here when available."}
         </EmptyState>
       ) : (

@@ -82,12 +82,17 @@ pub fn claude(provider: &str, v: &Value) -> Option<Report> {
             r.tool = Some(t);
             Event::Tool
         }
-        "PostToolUse" => Event::ToolDone,
+        "PostToolUse" => {
+            r.fingerprint = tool.map(|t| fingerprint(&t, &input));
+            Event::ToolDone
+        }
         "PostToolUseFailure" => {
+            r.fingerprint = tool.as_ref().map(|t| fingerprint(t, &input));
             r.tool = tool;
             Event::ToolFailed
         }
         "PermissionRequest" => {
+            r.fingerprint = tool.as_ref().map(|t| fingerprint(t, &input));
             r.tool = tool;
             Event::Waiting
         }
@@ -124,6 +129,29 @@ pub fn claude(provider: &str, v: &Value) -> Option<Report> {
         r.sub = None;
     }
     Some(r)
+}
+
+/// What a permission prompt asks to run, for the owner to read and answer in
+/// control mode: every input field, the command first. `None` for prompts
+/// that need more than yes or no.
+pub fn ask(v: &Value) -> Option<(String, bool)> {
+    let tool = str_of(v, "tool_name")?;
+    if matches!(tool, "AskUserQuestion" | "ExitPlanMode") {
+        return None;
+    }
+    let input = v.get("tool_input")?.as_object()?;
+    let mut lines: Vec<String> = Vec::new();
+    if let Some(c) = input.get("command").and_then(Value::as_str) {
+        lines.push(c.to_owned());
+    }
+    for (k, v) in input {
+        match v {
+            Value::String(_) if k == "command" => {}
+            Value::String(s) => lines.push(format!("{k}: {s}")),
+            v => lines.push(format!("{k}: {v}")),
+        }
+    }
+    Some(super::visible(&lines.join("\n"), super::MAX_ASK))
 }
 
 /// Codex `notify` program payload (passed as the last argument).

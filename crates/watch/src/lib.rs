@@ -1,13 +1,16 @@
 //! Solo agent watch layer: an owner-local view of the coding agents running on
 //! this machine. Agents report through opt-in hooks (see `hook`). Only state,
 //! tool names and file names are kept; prompts, commands, tool inputs and
-//! answers never enter the registry. Nothing here is sent to a room.
+//! answers never enter the registry. The one exception is an open permission
+//! prompt from a control-mode hook: its request is held in memory, for the
+//! owner to answer, until it is answered. Nothing here is sent to a room.
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 
 pub mod hook;
 pub mod peek;
+pub mod terminal;
 #[cfg(test)]
 mod tests;
 
@@ -33,7 +36,8 @@ const LIVE_SECS: u64 = 120;
 pub const MAX_NOTES: usize = 5;
 pub const MAX_NOTE: usize = 2000;
 /// Hook events whose output Claude Code reads, by name.
-pub const CONTROL_HOOKS: [&str; 7] = [
+pub const CONTROL_HOOKS: [&str; 8] = [
+    "PermissionRequest",
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
@@ -43,6 +47,12 @@ pub const CONTROL_HOOKS: [&str; 7] = [
     "SessionEnd",
 ];
 const RECENT_SECS: u64 = 3600;
+/// Characters shown of a permission request. A longer one can be denied but
+/// not allowed from Pigeon: nobody should approve what they can't read.
+pub const MAX_ASK: usize = 4000;
+const MAX_ASKS: usize = 50;
+/// A waiting hook asks every second; without a word for this long it is gone.
+const ASK_GONE_SECS: u64 = 10;
 
 pub const SPRITES: [&str; 8] = [
     "pigeon", "owl", "crow", "parrot", "robot", "ghost", "slime", "cat",
@@ -139,6 +149,12 @@ pub struct Report {
     pub hook: Option<String>,
     /// Control mode only: the session transcript, read on demand for Peek.
     pub transcript: Option<String>,
+    /// Control mode only: what an open permission prompt asks to run.
+    pub ask: Option<String>,
+    /// `ask` was cut to `MAX_ASK`.
+    pub ask_cut: bool,
+    /// The panes and app the agent runs in, to jump to it.
+    pub terminal: Option<terminal::Terminal>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -193,6 +209,32 @@ pub struct Agent {
     /// except when the owner asks.
     #[serde(default)]
     pub transcript: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<terminal::Terminal>,
+}
+
+/// An open permission prompt whose hook waits for the owner's answer. Never
+/// written to disk.
+#[derive(Clone, Debug)]
+pub struct Ask {
+    pub id: u64,
+    /// The agent that asks: a session or one of its helpers.
+    pub key: String,
+    tool: Option<String>,
+    text: String,
+    cut: bool,
+    /// The tool call's hash, so an answer reaches only the call it was for.
+    print: Option<String>,
+    at: u64,
+    /// When its hook last asked for the answer.
+    seen: u64,
+    answer: Option<bool>,
+}
+
+impl Ask {
+    fn open(&self, now: u64) -> bool {
+        self.answer.is_none() && now.saturating_sub(self.seen) < ASK_GONE_SECS
+    }
 }
 
 /// A message from the owner, waiting for the agent's next hook.
@@ -223,6 +265,8 @@ pub enum Directive {
     None,
     /// Paused: hold before the tool runs, and poll until resumed.
     Hold,
+    /// A permission prompt is open: poll for the owner's answer to this id.
+    Ask(u64),
     /// End the turn now.
     Stop,
     /// Add the owner's messages to the agent's context.
@@ -236,6 +280,7 @@ impl Directive {
         match self {
             Directive::None => json!({"directive":"none"}),
             Directive::Hold => json!({"directive":"hold"}),
+            Directive::Ask(id) => json!({"directive":"ask","id":id}),
             Directive::Stop => json!({"directive":"stop"}),
             Directive::Context(t) => json!({"directive":"context","text":t}),
             Directive::Continue(t) => json!({"directive":"continue","text":t}),
@@ -319,6 +364,11 @@ pub struct Watch {
     /// Pause, stop and messages per session (root agent key).
     #[serde(default)]
     pub controls: BTreeMap<String, Control>,
+    #[serde(skip)]
+    pub asks: Vec<Ask>,
+    /// Kept across restarts so an old answer never fits a new prompt.
+    #[serde(default)]
+    pub next_ask: u64,
 }
 
 /// Remove control and direction-override characters, collapse whitespace and
@@ -341,6 +391,31 @@ pub fn clean(s: &str, max: usize) -> Option<String> {
         .join(" ");
     let text: String = text.chars().take(max).collect();
     (!text.is_empty()).then_some(text)
+}
+
+/// Text the owner is asked to approve: line breaks and tabs stay, every other
+/// invisible or direction-changing character is spelled out, never dropped.
+/// Returns whether it was cut to `max` characters.
+pub fn visible(s: &str, max: usize) -> (String, bool) {
+    let mut out = String::new();
+    let mut n = 0;
+    for c in s.chars() {
+        let hidden = (c.is_control() && !matches!(c, '\n' | '\t'))
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+                | '\u{e0000}'..='\u{e007f}');
+        let piece = if hidden {
+            c.escape_unicode().to_string()
+        } else {
+            c.to_string()
+        };
+        n += piece.chars().count();
+        if n > max {
+            return (out, true);
+        }
+        out.push_str(&piece);
+    }
+    (out, false)
 }
 
 /// Session, agent and provider ids: short, printable, no path separators
@@ -453,6 +528,23 @@ impl Report {
                 }
                 _ => return Err("invalid".into()),
             },
+            ask: match req.get("ask") {
+                None | Some(Value::Null) => None,
+                // The hook already spelled out what can't be seen.
+                Some(Value::String(t)) if visible(t, MAX_ASK) == (t.clone(), false) => {
+                    Some(t.clone())
+                }
+                _ => return Err("invalid".into()),
+            },
+            ask_cut: match req.get("ask_cut") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(b)) => *b,
+                _ => return Err("invalid".into()),
+            },
+            terminal: match req.get("terminal") {
+                None | Some(Value::Null) => None,
+                Some(t) => Some(terminal::Terminal::from_value(t)?),
+            },
         })
     }
 
@@ -478,6 +570,13 @@ impl Report {
         put("parent", &self.parent);
         put("hook", &self.hook);
         put("transcript", &self.transcript);
+        put("ask", &self.ask);
+        if self.ask_cut {
+            map.insert("ask_cut".into(), json!(true));
+        }
+        if let Some(t) = &self.terminal {
+            map.insert("terminal".into(), t.to_value());
+        }
         if self.control {
             map.insert("control".into(), json!(true));
         }
@@ -534,6 +633,7 @@ impl Watch {
                 steps: VecDeque::new(),
                 control: false,
                 transcript: None,
+                terminal: None,
             });
         }
         self.find(key).expect("agent just ensured")
@@ -570,6 +670,11 @@ impl Watch {
                 root_agent.transcript = r.transcript.clone();
             }
         }
+        if r.terminal.is_some() {
+            self.ensure(&root, r, None, now).terminal = r.terminal.clone();
+        }
+        self.settle(&key, &root, r, now);
+        let asking = self.asks.iter().any(|x| x.key == key && x.open(now));
         let a = self.ensure(&key, r, parent, now);
         a.last_at = now;
         if a.folder.is_empty()
@@ -610,6 +715,7 @@ impl Watch {
                     a.print = r.fingerprint.clone();
                 }
             }
+            Event::ToolDone if asking => {}
             Event::ToolDone => {
                 if a.state == State::Waiting {
                     a.why = None;
@@ -618,7 +724,9 @@ impl Watch {
             }
             Event::ToolFailed => {
                 a.failures = a.failures.saturating_add(1);
-                set_state(a, State::Working, now);
+                if !asking {
+                    set_state(a, State::Working, now);
+                }
             }
             Event::Waiting => {
                 set_state(a, State::Waiting, now);
@@ -666,6 +774,47 @@ impl Watch {
                 }
             }
         }
+    }
+
+    /// Open a new permission prompt, and close the ones this report shows are
+    /// over: the call ran or failed, a later call started, or the turn ended.
+    /// Claude Code doesn't tell a waiting hook that its prompt was answered
+    /// in the terminal.
+    fn settle(&mut self, key: &str, root: &str, r: &Report, now: u64) {
+        match r.event {
+            Some(Event::ToolDone | Event::ToolFailed) if r.fingerprint.is_some() => self
+                .asks
+                .retain(|x| x.key != key || x.print != r.fingerprint),
+            // Calls made together start within a moment of each other.
+            Some(Event::Tool) => self
+                .asks
+                .retain(|x| x.key != key || now.saturating_sub(x.at) <= 3),
+            Some(Event::End) => self.asks.retain(|x| Self::root_of(&x.key) != root),
+            Some(Event::Prompt | Event::Idle | Event::Done | Event::Failed | Event::SubStop) => {
+                self.asks.retain(|x| x.key != key)
+            }
+            _ => {}
+        }
+        let Some(text) = r.ask.as_ref().filter(|_| r.control) else {
+            return;
+        };
+        self.asks
+            .retain(|x| now.saturating_sub(x.seen) < ASK_GONE_SECS);
+        if self.asks.len() >= MAX_ASKS {
+            return;
+        }
+        self.next_ask += 1;
+        self.asks.push(Ask {
+            id: self.next_ask,
+            key: key.to_owned(),
+            tool: r.tool.clone(),
+            text: text.clone(),
+            cut: r.ask_cut,
+            print: r.fingerprint.clone(),
+            at: now,
+            seen: now,
+            answer: None,
+        });
     }
 
     /// Set or clear the label for `agent:KEY` or `folder:PATH`. Empty fields
@@ -745,6 +894,7 @@ impl Watch {
         }
         let live: Vec<String> = self.agents.iter().map(|a| a.key.clone()).collect();
         self.controls.retain(|k, _| live.iter().any(|l| l == k));
+        self.asks.retain(|x| live.contains(&x.key));
         self.labels.retain(|k, _| match k.split_once(':') {
             Some(("agent", key)) => live.iter().any(|l| l == key),
             _ => true,
@@ -758,8 +908,9 @@ impl Watch {
     }
 
     /// An owner command for one session: `pause`, `resume`, `stop`,
-    /// `message` (with `text`) or `cancel` (with the message `id`). Only for
-    /// agents whose hook runs in control mode.
+    /// `message` (with `text`), `cancel` (with the message `id`), or `allow`
+    /// and `deny` (with the prompt `id`). Only for agents whose hook runs in
+    /// control mode.
     pub fn command(&mut self, key: &str, req: &Value, now: u64) -> Result<(), String> {
         let root = Self::root_of(key).to_owned();
         let agent = self
@@ -772,6 +923,9 @@ impl Watch {
         }
         if matches!(agent.state, State::Done) && req["action"] != "cancel" {
             return Err("agent_finished".into());
+        }
+        if let Some(verb @ ("allow" | "deny")) = req["action"].as_str() {
+            return self.answer(&root, verb == "allow", req, now);
         }
         let c = self.controls.entry(root.clone()).or_default();
         match req["action"].as_str().ok_or("invalid_action")? {
@@ -806,6 +960,65 @@ impl Watch {
         Ok(())
     }
 
+    fn answer(&mut self, root: &str, allow: bool, req: &Value, now: u64) -> Result<(), String> {
+        let id = req["id"].as_u64().ok_or("invalid_id")?;
+        let ask = self
+            .asks
+            .iter_mut()
+            .find(|x| x.id == id && Self::root_of(&x.key) == root && x.open(now))
+            .ok_or("already_answered")?;
+        if allow && ask.cut {
+            return Err("ask_too_long".into());
+        }
+        ask.answer = Some(allow);
+        let key = ask.key.clone();
+        if !self.asks.iter().any(|x| x.key == key && x.open(now))
+            && let Some(a) = self.find(&key)
+        {
+            set_state(a, State::Working, now);
+            a.why = None;
+        }
+        Ok(())
+    }
+
+    /// For a hook that waits on a permission prompt: `hold`, `allow`, `deny`,
+    /// `stop`, or `go` when the prompt is over and it should say nothing.
+    pub fn poll_ask(
+        &mut self,
+        provider: &str,
+        session: &str,
+        id: u64,
+        print: Option<&str>,
+        now: u64,
+    ) -> &'static str {
+        let root = root_key(provider, session);
+        let Some(i) = self.asks.iter().position(|x| {
+            x.id == id && Self::root_of(&x.key) == root && x.print.as_deref() == print
+        }) else {
+            return "go";
+        };
+        if let Some(c) = self.controls.get_mut(&root).filter(|c| c.stop) {
+            c.stop = false;
+            let key = self.asks.remove(i).key;
+            if let Some(a) = self.find(&key) {
+                // No hook reports the end of an interrupted turn.
+                set_state(a, State::Idle, now);
+                a.why = None;
+            }
+            return "stop";
+        }
+        match self.asks[i].answer {
+            None => {
+                self.asks[i].seen = now;
+                "hold"
+            }
+            Some(allow) => {
+                self.asks.remove(i);
+                if allow { "allow" } else { "deny" }
+            }
+        }
+    }
+
     /// What a control-mode hook should tell its agent after this report.
     /// Stop wins; a pause holds tools; messages go to the main thread only,
     /// as context after a tool or prompt, or as a reason to keep going when
@@ -815,10 +1028,17 @@ impl Watch {
             return Directive::None;
         }
         let root = root_key(&r.provider, &r.session);
+        let hook = r.hook.as_deref().unwrap_or("");
+        if hook == "PermissionRequest" {
+            // `ingest` opened it last, unless too many are open.
+            return match self.asks.last() {
+                Some(x) if r.ask.is_some() && x.print == r.fingerprint => Directive::Ask(x.id),
+                _ => Directive::None,
+            };
+        }
         let Some(c) = self.controls.get_mut(&root) else {
             return Directive::None;
         };
-        let hook = r.hook.as_deref().unwrap_or("");
         if c.stop && !matches!(hook, "SessionStart" | "SessionEnd" | "") {
             c.stop = false;
             return Directive::Stop;
@@ -988,6 +1208,14 @@ impl Watch {
                 let control = self.agents.iter().any(|x| x.key == root && x.control);
                 let c = self.controls.get(root);
                 v["control"] = json!(control);
+                v["asks"] = self
+                    .asks
+                    .iter()
+                    .filter(|x| x.key == a.key && x.open(now))
+                    .map(|x| json!({"id": x.id, "tool": x.tool, "text": x.text, "cut": x.cut, "at": x.at}))
+                    .collect();
+                v["terminal"] =
+                    json!(self.agents.iter().any(|x| x.key == root && x.terminal.is_some()));
                 v["paused"] = json!(c.is_some_and(|c| c.paused));
                 v["stopping"] = json!(c.is_some_and(|c| c.stop));
                 v["peek"] = json!(control && a.parent.is_none() && a.transcript.is_some());

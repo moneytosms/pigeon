@@ -50,6 +50,10 @@ export type WatchAgent = {
   stopping?: boolean;
   /** Its latest reply can be read on demand (Peek). */
   peek?: boolean;
+  /** Open permission prompts that can be answered here. */
+  asks?: WatchAsk[];
+  /** Pigeon knows which terminal it runs in. */
+  terminal?: boolean;
   /** Messages waiting for its next step. Top-level agents only. */
   notes?: WatchNote[];
   /** Local usage for this session, helpers included. Top-level agents only,
@@ -64,8 +68,10 @@ export type AgentUsage = {
   /** Tokens from models without a known price. */
   unpriced: number;
 };
+/** `cut` means the request was too long to show whole, so it can only be denied. */
+export type WatchAsk = { id: number; at: number; tool: string | null; text: string; cut: boolean };
 export type WatchNote = { id: number; at: number; text: string };
-export type ControlAction = "pause" | "resume" | "stop" | "message" | "cancel";
+export type ControlAction = "pause" | "resume" | "stop" | "message" | "cancel" | "allow" | "deny";
 export const MAX_NOTE = 2000;
 
 export type ChangedFile = {
@@ -128,7 +134,7 @@ export function controlRequest(
       throw Error(`Use a message of ${MAX_NOTE} characters or fewer.`);
     return { op: "watch_control", key, action, text };
   }
-  if (action === "cancel") return { op: "watch_control", key, action, id: extra.id ?? 0 };
+  if (action === "cancel" || action === "allow" || action === "deny") return { op: "watch_control", key, action, id: extra.id ?? 0 };
   return { op: "watch_control", key, action };
 }
 export type WatchFolder = {
@@ -522,6 +528,10 @@ export function errorText(e: unknown) {
     agent_finished: "That agent has finished.",
     too_many_messages: "Five messages are already waiting. Wait for the agent to take them.",
     already_delivered: "The agent already received that message.",
+    already_answered: "That request is already answered or gone.",
+    ask_too_long: "Too long to show in full here. Read and allow it in the agent's terminal.",
+    no_terminal: "Pigeon doesn't know that agent's terminal yet.",
+    focus_failed: "Couldn't show that terminal. It may be closed.",
     invalid_text: "Write a message of 2000 characters or fewer.",
     no_transcript: "Couldn't find this agent's transcript.",
   };
