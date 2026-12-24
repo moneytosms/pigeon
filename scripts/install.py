@@ -114,6 +114,19 @@ def unpack(package, stage, flavor):
     (stage / MARKER).write_text(flavor, encoding="ascii")
 
 
+def seal_app(stage):
+    app = stage / "Pigeon.app"
+    try:
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", str(app)],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        try:
+            subprocess.run(["/usr/bin/codesign", "--force", "--deep", "--sign", "-", str(app)],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            print("Warning: system notifications may not work.", file=sys.stderr)
+
+
 def private_directory(path):
     path.mkdir(mode=0o700, exist_ok=True)
     s = path.lstat()
@@ -204,6 +217,8 @@ def apply(args):
                 require(expected == f"{digest(package)}  {name}", "SHA-256 verification failed")
                 stage.mkdir(mode=0o700)
                 unpack(package, stage, args.mode)
+                if MAC and args.mode == "desktop":
+                    seal_app(stage)
                 if args.version:
                     (stage / VERSION).write_text(args.version + "\n", encoding="ascii")
 
