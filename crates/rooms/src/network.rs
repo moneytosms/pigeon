@@ -120,15 +120,10 @@ async fn direct(
     relays: Vec<String>,
 ) -> Fallible<()> {
     let id = EndpointId::from_bytes(&key(&peer).ok_or("invalid peer")?)?;
-    if relays.is_empty() {
-        return Err("no relays".into());
-    }
-    let mut idx = 0usize;
+    let dest = through(id, &relays)?;
     let mut wait = 1;
     while planned(&service, &room, &peer)? {
-        let url = relays[idx % relays.len()].parse()?;
-        let dest = EndpointAddr::from_parts(id, [TransportAddr::Relay(url)]);
-        if let Ok(Ok(conn)) = timeout(IO, ep.connect(dest, PEER_ALPN)).await {
+        if let Ok(Ok(conn)) = timeout(IO, ep.connect(dest.clone(), PEER_ALPN)).await {
             while let Ok(Ok(true)) = timeout(IO, push(&service, &room, &peer, &conn)).await {
                 wait = 1;
                 if !planned(&service, &room, &peer)? {
@@ -137,7 +132,6 @@ async fn direct(
                 sleep(Duration::from_millis(800)).await;
             }
         }
-        idx = idx.wrapping_add(1);
         sleep(Duration::from_secs(wait)).await;
         wait = (wait * 2).min(10);
     }
@@ -190,11 +184,28 @@ fn builder(secret: SecretKey, relays: RelayMode, relay_only: bool) -> Builder {
     }
 }
 
-fn path_kind(conn: &Connection) -> &'static str {
+/// Dial a peer through every relay it may use. Iroh sends to all of them until
+/// one answers, so a stale or missing home relay costs no extra round of dials.
+fn through(id: EndpointId, relays: &[String]) -> Fallible<EndpointAddr> {
+    let urls = relays
+        .iter()
+        .map(|u| u.parse().map(TransportAddr::Relay))
+        .collect::<Result<Vec<_>, _>>()?;
+    if urls.is_empty() {
+        return Err("no relays".into());
+    }
+    Ok(EndpointAddr::from_parts(id, urls))
+}
+
+/// The relay in use, or the first candidate when the path is direct or unknown.
+fn path_in_use(conn: &Connection, relays: &[String]) -> (String, &'static str) {
     match conn.paths().iter().find(|p| p.is_selected()) {
-        Some(p) if p.is_ip() => "direct",
-        Some(p) if p.is_relay() => "relay",
-        _ => "unknown",
+        Some(p) => match p.remote_addr() {
+            TransportAddr::Relay(url) => (url.to_string(), "relay"),
+            TransportAddr::Ip(_) => (relays[0].clone(), "direct"),
+            _ => (relays[0].clone(), "unknown"),
+        },
+        None => (relays[0].clone(), "unknown"),
     }
 }
 
@@ -206,33 +217,29 @@ async fn follow(
     relays: Vec<String>,
 ) -> Fallible<()> {
     let id = EndpointId::from_bytes(&key(&host).ok_or("invalid host")?)?;
-    if relays.is_empty() {
-        return Err("no relays".into());
-    }
-    let mut idx = 0usize;
+    let dest = through(id, &relays)?;
     let mut wait = 1;
     loop {
-        let relay = &relays[idx % relays.len()];
-        let dest = EndpointAddr::from_parts(id, [TransportAddr::Relay(relay.parse()?)]);
         match timeout(IO, ep.connect(dest.clone(), ALPN)).await {
             Ok(Ok(conn)) => {
                 while let Ok(Ok(())) = timeout(IO, sync(&service, &host, &room, &conn)).await {
                     service
                         .live()
                         .links
-                        .insert(room.clone(), (relay.clone(), path_kind(&conn)));
+                        .insert(room.clone(), path_in_use(&conn, &relays));
                     wait = 1;
                     sleep(Duration::from_millis(800)).await;
                 }
             }
-            Ok(Err(e)) if protocol_refused(&e) => probe(&service, &ep, dest, &host, &room).await?,
+            Ok(Err(e)) if protocol_refused(&e) => {
+                probe(&service, &ep, dest.clone(), &host, &room).await?
+            }
             _ => {}
         }
         service.live().links.remove(&room);
         if service.state()?.sync_request(&room).is_err() {
             return Ok(());
         }
-        idx = idx.wrapping_add(1);
         sleep(Duration::from_secs(wait)).await;
         wait = (wait * 2).min(10);
     }
@@ -427,6 +434,14 @@ mod tests {
     }
     fn call(s: &Service, v: Value) -> Value {
         s.state().unwrap().local(&v, 0).unwrap()
+    }
+    #[test]
+    fn a_dial_covers_every_relay_the_peer_may_use() {
+        let id = SecretKey::from_bytes(&[7; 32]).public();
+        let relays = relay_order(None, 0);
+        let dest = through(id, &relays).unwrap();
+        assert_eq!(dest.relay_urls().count(), RELAYS.len());
+        assert!(through(id, &[]).is_err());
     }
     #[test]
     fn relay_mode_follows_owner_setting() {
