@@ -16,6 +16,7 @@ on:
       - 'scripts/package-native.sh'
       - 'scripts/check-appimage.sh'
       - 'scripts/build-distribution.py'
+      - 'scripts/tests/upgrade-from-0.9.0.sh'
       - 'CHANGELOG.md'
   workflow_dispatch:
 
@@ -132,6 +133,8 @@ jobs:
             python3 -B scripts/tests/install-distribution.py packages --graphical
           fi
           rm packages/install.py
+      - name: Upgrade a 0.9.0 install to these packages with its own installer
+        run: sh scripts/tests/upgrade-from-0.9.0.sh packages
       - name: Wrap the desktop app as .dmg or .AppImage
         shell: bash
         env:
