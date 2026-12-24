@@ -16,6 +16,9 @@ tauri = { version = "=2.13.0", default-features = false, features = ["wry", "x11
 
 [profile.release]
 overflow-checks = true
+strip = "symbols"
+lto = "fat"
+codegen-units = 1
 
 [features]
 paired = ["dep:pigeon-iroh-proof", "dep:tokio", "dep:serde", "dep:zeroize", "tauri/dynamic-acl"]
