@@ -333,6 +333,9 @@ test("control requests are bounded and paused agents read as paused", async () =
     op: "watch_control", key: "claude:s", action: "message", text: "use staging",
   });
   assert.deepEqual(controlRequest("claude:s", "cancel", { id: 3 }).id, 3);
+  assert.deepEqual(controlRequest("claude:s", "allow", { id: 4 }), {
+    op: "watch_control", key: "claude:s", action: "allow", id: 4,
+  });
   assert.throws(() => controlRequest("claude:s", "message", { text: "   " }));
   assert.throws(() => controlRequest("claude:s", "message", { text: "x".repeat(2001) }));
   const paused = agent("a", { state: "working", paused: true, tool: "Bash" });

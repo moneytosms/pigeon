@@ -1,0 +1,12 @@
+{
+  "name": "pigeon",
+  "description": "Connect Claude Code to Pigeon",
+  "owner": { "name": "Pigeon" },
+  "plugins": [
+    {
+      "name": "pigeon",
+      "source": "./integrations/claude-code",
+      "description": "See your Claude Code sessions in Pigeon, and pause, message or answer them from there"
+    }
+  ]
+}

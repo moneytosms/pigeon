@@ -2,13 +2,14 @@
 //! (`pigeon watch hook`); the registry and names live in the private daemon
 //! home and are never sent to a room. Hook reports are accepted only over the
 //! owner socket, never from the web view.
-use pigeon_watch::{Report, Watch};
+use pigeon_watch::{Report, Watch, terminal::Terminal};
 use serde_json::{Value, json};
 use std::{
     fs,
     io::{Read, Write},
-    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
@@ -165,6 +166,78 @@ fn with_usage(mut view: Value, sessions: Option<&Sessions>) -> Value {
     view
 }
 
+/// A program only this user or root can change.
+fn ours(path: &Path) -> bool {
+    let uid = rustix::process::geteuid().as_raw();
+    fs::metadata(path).is_ok_and(|m| {
+        m.is_file()
+            && m.mode() & 0o111 != 0
+            && m.mode() & 0o022 == 0
+            && (m.uid() == 0 || m.uid() == uid)
+    })
+}
+
+/// Show the terminal an agent runs in: each pane from the outside in, then
+/// the app's window. Only the programs `Terminal` accepts run, with fixed
+/// arguments, and only if nobody else can write to them.
+fn focus(terminal: &Terminal) -> Out<Value> {
+    let run = |cmd: &mut Command| {
+        let Ok(mut child) = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            return false;
+        };
+        for _ in 0..50 {
+            match child.try_wait() {
+                Ok(None) => thread::sleep(Duration::from_millis(100)),
+                done => return matches!(done, Ok(Some(s)) if s.success()),
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        false
+    };
+    let mut shown = None;
+    for pane in &terminal.panes {
+        let Some(bin) = fs::canonicalize(&pane.bin).ok().filter(|p| ours(p)) else {
+            continue;
+        };
+        let mut cmd = Command::new(bin);
+        match pane.kind.as_str() {
+            "orca" => {
+                cmd.args(["terminal", "switch", "--terminal", &pane.id]);
+            }
+            "herdr" => {
+                cmd.args(["agent", "focus", &pane.id]);
+                if let Some(s) = &pane.socket {
+                    cmd.env("HERDR_SOCKET_PATH", s);
+                }
+            }
+            _ => {
+                if let Some(s) = &pane.socket {
+                    cmd.args(["-S", s]);
+                }
+                cmd.args(["switch-client", "-t", &pane.id]);
+            }
+        }
+        if run(&mut cmd) {
+            shown = Some(pane.kind.clone());
+        }
+    }
+    if cfg!(target_os = "macos")
+        && let Some(app) = &terminal.app
+        && run(Command::new("/usr/bin/open").args(["-b", app]))
+    {
+        shown = shown.or(Some("its app".into()));
+    }
+    shown
+        .map(|s| json!({"shown":s}))
+        .ok_or_else(|| "focus_failed".into())
+}
+
 pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
     match req["op"].as_str().ok_or("invalid")? {
         "watch" => {
@@ -178,6 +251,10 @@ pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
             let report = Report::from_request(req)?;
             let directive = with(home, |w| {
                 w.ingest(&report, now());
+                if report.ask.is_some() {
+                    // Its number must not be used again after a crash.
+                    let _ = save(home, w);
+                }
                 Ok(w.directive(&report))
             })?;
             DIRTY.store(true, Ordering::SeqCst);
@@ -189,11 +266,20 @@ pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
             }
             Ok(reply)
         }
-        // A control-mode hook holding a paused tool asks whether to go on.
+        // A control-mode hook holding a paused tool, or waiting for the answer
+        // to permission prompt `ask`, asks whether to go on.
         "watch_poll" => {
             let provider = req["provider"].as_str().ok_or("invalid_id")?;
             let session = req["session"].as_str().ok_or("invalid_id")?;
-            let state = with(home, |w| Ok(w.poll(provider, session)))?;
+            let state = with(home, |w| {
+                Ok(match req.get("ask") {
+                    None => w.poll(provider, session),
+                    Some(id) => {
+                        let id = id.as_u64().ok_or("invalid_id")?;
+                        w.poll_ask(provider, session, id, req["fingerprint"].as_str(), now())
+                    }
+                })
+            })?;
             if state == "stop" {
                 DIRTY.store(true, Ordering::SeqCst);
             }
@@ -247,6 +333,20 @@ pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
             // Read outside the lock: the file may be large.
             pigeon_watch::peek::last_reply(Path::new(&transcript), &session)
         }
+        "watch_focus" => {
+            let k = key(req)?;
+            let root = k.split_once('/').map(|x| x.0).unwrap_or(&k).to_owned();
+            let terminal = with(home, |w| {
+                w.agents
+                    .iter()
+                    .find(|a| a.key == root)
+                    .ok_or("unknown_agent")?
+                    .terminal
+                    .clone()
+                    .ok_or_else(|| "no_terminal".to_string())
+            })?;
+            focus(&terminal)
+        }
         "watch_label" => {
             let target = match req["scope"].as_str() {
                 None | Some("agent") => format!("agent:{}", key(req)?),
@@ -271,7 +371,6 @@ pub(crate) fn request(home: &Path, req: &Value) -> Out<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::MetadataExt;
 
     #[test]
     fn usage_is_added_to_matching_top_level_agents_only() {

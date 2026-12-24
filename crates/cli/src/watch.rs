@@ -2,11 +2,12 @@
 //! `pigeon watch hook` is called by agent hooks: it prints nothing, always
 //! exits 0, never starts the daemon and gives up after two seconds.
 //! `pigeon watch hook claude --control` (opt-in) also prints what the owner
-//! asked for in Pigeon (stop, a message, or a pause that holds the tool) in
+//! asked for in Pigeon (stop, a message, a pause that holds the tool, or an
+//! answer to a permission prompt) in
 //! the JSON Claude Code reads from hooks. It still fails open: if Pigeon is
 //! not running or does not answer, the agent carries on.
 use pigeon_daemon::ipc;
-use pigeon_watch::{COLORS, Report, SPRITES, hook};
+use pigeon_watch::{COLORS, Report, SPRITES, hook, terminal::Terminal};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -33,9 +34,11 @@ pub const HELP: &str = r#"pigeon watch [COMMAND]
   watch pin|tag --folder PATH ...    The same for every agent in PATH
   watch forget KEY|finished          Drop one agent, or every finished one
   watch setup claude|codex|generic   Print the hook setup to paste
-  watch setup claude --control       Hooks that also take pause, stop and messages
+  watch setup claude --control       Hooks that also take your answers and messages
   watch pause|resume|stop KEY        Control an agent whose hooks use --control
+  watch allow|deny KEY ID            Answer its permission prompt
   watch say KEY TEXT                 Message it; delivered at its next step
+  watch go KEY                       Show the terminal it runs in
   watch peek KEY                     Its latest reply, read from its transcript
   watch changes KEY                  Files changed in its folder, with line counts
   watch diff KEY FILE                The patch of one of those files
@@ -44,8 +47,9 @@ pub const HELP: &str = r#"pigeon watch [COMMAND]
 KEY is shown by `pigeon --json watch` (for example claude:SESSION).
 Sprites: pigeon owl crow parrot robot ghost slime cat
 Colors: coral amber lime teal sky violet rose slate
-Hooks report the event, tool name and file name only. Prompts, commands,
-tool input and answers stay with the agent. See docs/watch.md."#;
+Hooks report the event, tool name, file name and terminal pane only. Prompts,
+commands, tool input and answers stay with the agent; with --control, a
+permission request is shown until it is answered. See docs/watch.md."#;
 
 const MAX_HOOK_INPUT: u64 = 1024 * 1024;
 
@@ -54,12 +58,22 @@ fn quiet_send(report: Option<Report>) {
     if report.branch.is_none() {
         report.branch = report.folder.as_deref().and_then(hook::branch);
     }
+    report.terminal = Terminal::from_env(|k| env::var(k).ok());
     let _ = ipc::request(&report.to_request());
 }
 
 /// The JSON a Claude Code hook prints for a directive, if any.
 pub(crate) fn hook_output(directive: &Value, hook: &str) -> Option<Value> {
     let text = directive["text"].as_str().unwrap_or("");
+    if hook == "PermissionRequest" {
+        let decision = match directive["directive"].as_str()? {
+            "allow" => json!({"behavior":"allow"}),
+            "deny" => json!({"behavior":"deny","message":"The user denied this from Pigeon."}),
+            "stop" => json!({"behavior":"deny","message":"Stopped from Pigeon.","interrupt":true}),
+            _ => return None,
+        };
+        return Some(json!({"hookSpecificOutput":{"hookEventName":hook,"decision":decision}}));
+    }
     match directive["directive"].as_str()? {
         "stop" => Some(json!({"continue":false,"stopReason":"Stopped from Pigeon."})),
         "context" if matches!(hook, "PostToolUse" | "UserPromptSubmit") => Some(json!({
@@ -74,39 +88,43 @@ pub(crate) fn hook_output(directive: &Value, hook: &str) -> Option<Value> {
     }
 }
 
+/// Ask Pigeon every second until it says something other than `hold`. `None`
+/// when Pigeon can't be reached, `paused` when `HOLD` runs out.
+fn wait(poll: &Value) -> Option<String> {
+    let until = Instant::now() + HOLD;
+    while Instant::now() < until {
+        thread::sleep(Duration::from_secs(1));
+        let reply = ipc::request(poll).ok()?;
+        match reply["state"].as_str()? {
+            "hold" => {}
+            state => return Some(state.to_owned()),
+        }
+    }
+    Some("paused".into())
+}
+
 /// Control mode: report, then print what the owner asked for. A pause holds
-/// the tool, asking Pigeon every second, until resumed, stopped or `HOLD`
-/// runs out. Any failure to reach Pigeon lets the agent carry on.
+/// the tool until resumed or stopped; an open permission prompt waits for
+/// Allow or Deny while the terminal can still answer it. Any failure to reach
+/// Pigeon lets the agent carry on.
 fn control_send(report: Option<Report>) {
     let Some(mut report) = report else { return };
     if report.branch.is_none() {
         report.branch = report.folder.as_deref().and_then(hook::branch);
     }
     let hook = report.hook.clone().unwrap_or_default();
-    let Ok(reply) = ipc::request(&report.to_request()) else {
+    let Ok(mut directive) = ipc::request(&report.to_request()) else {
         return;
     };
-    let directive = if reply["directive"] == "hold" {
-        let until = Instant::now() + HOLD;
-        loop {
-            if Instant::now() >= until {
-                break json!({"directive":"paused"});
-            }
-            thread::sleep(Duration::from_secs(1));
-            let poll =
-                json!({"op":"watch_poll","provider":report.provider,"session":report.session});
-            match ipc::request(&poll)
-                .ok()
-                .and_then(|v| v["state"].as_str().map(str::to_owned))
-            {
-                Some(s) if s == "hold" => continue,
-                Some(s) if s == "stop" => break json!({"directive":"stop"}),
-                _ => return,
-            }
-        }
-    } else {
-        reply
-    };
+    let mut poll = json!({"op":"watch_poll","provider":report.provider,"session":report.session});
+    if directive["directive"] == "ask" {
+        poll["ask"] = directive["id"].clone();
+        poll["fingerprint"] = json!(report.fingerprint);
+    }
+    if directive["directive"] == "hold" || directive["directive"] == "ask" {
+        let Some(state) = wait(&poll) else { return };
+        directive = json!({"directive":state});
+    }
     if let Some(out) = hook_output(&directive, &hook) {
         println!("{out}");
     }
@@ -149,6 +167,13 @@ fn hook_main(args: &[String]) {
                 .as_str()
                 .filter(|t| !t.is_empty())
                 .map(str::to_owned);
+            if r.hook.as_deref() == Some("PermissionRequest")
+                && let Some((text, cut)) = hook::ask(&v)
+            {
+                r.ask = Some(text);
+                r.ask_cut = cut;
+            }
+            r.terminal = Terminal::from_env(|k| env::var(k).ok());
             r
         }));
         return;
@@ -179,10 +204,11 @@ fn setup(which: &str, control: bool) -> Result<String, String> {
     match which {
         "claude" => {
             let cmd = command("claude");
-            let entry = |matcher: bool| {
+            let entry = |matcher: bool, waits: bool| {
                 let mut e = json!({"hooks":[{"type":"command","command":cmd,"timeout":5}]});
-                // A paused tool waits in PreToolUse, so give it time.
-                if control && matcher {
+                // A paused tool or an open permission prompt waits, so give
+                // it time.
+                if control && waits {
                     e["hooks"][0]["timeout"] = json!(HOLD_TIMEOUT_SECS);
                 }
                 if matcher {
@@ -195,30 +221,33 @@ fn setup(which: &str, control: bool) -> Result<String, String> {
                 "SessionStart",
                 "UserPromptSubmit",
                 "Notification",
-                "PermissionRequest",
                 "Stop",
                 "SubagentStart",
                 "SubagentStop",
                 "SessionEnd",
             ] {
-                hooks.insert(event.into(), entry(false));
+                hooks.insert(event.into(), entry(false, false));
             }
+            hooks.insert("PermissionRequest".into(), entry(false, true));
             for event in ["PreToolUse", "PostToolUse", "PostToolUseFailure"] {
-                hooks.insert(event.into(), entry(true));
+                hooks.insert(event.into(), entry(true, true));
             }
             let block = serde_json::to_string_pretty(&json!({"hooks": hooks}))
                 .map_err(|_| "cannot prepare setup")?;
             let note = if control {
                 "With --control the hook also passes on what you ask in Pigeon: a pause holds\n\
-                 the next tool (up to 14 minutes), stop ends the turn, and your messages reach\n\
-                 the agent at its next step. It prints nothing otherwise, and if Pigeon is not\n\
+                 the next tool (up to 14 minutes), stop ends the turn, your messages reach the\n\
+                 agent at its next step, and you can allow or deny its permission prompts. It prints nothing otherwise, and if Pigeon is not\n\
                  running the agent carries on as usual."
             } else {
                 "The hook prints nothing, so it never changes what Claude Code does.\n\
                  For pause, stop and messages from Pigeon, use: pigeon watch setup claude --control"
             };
             Ok(format!(
-                "Merge this into the \"hooks\" of ~/.claude/settings.json (all projects)\n\
+                "Easiest: install the Claude Code plugin, then start a new session.\n\n  \
+                 claude plugin install pigeon --marketplace moneytosms/pigeon\n\n\
+                 It runs these hooks with --control. Or set them up by hand, not both:\n\
+                 merge this into the \"hooks\" of ~/.claude/settings.json (all projects)\n\
                  or .claude/settings.local.json (one project). Pigeon does not edit it for you.\n\
                  {note}\n\n{block}\n"
             ))
@@ -275,6 +304,15 @@ fn parse(args: &[String]) -> Result<Value, String> {
         Some(verb @ ("pause" | "resume" | "stop")) => match args.get(1..) {
             Some([key]) => Ok(json!({"op":"watch_control","key":key,"action":verb})),
             _ => Err(format!("watch {verb} KEY")),
+        },
+        Some(verb @ ("allow" | "deny")) => match args.get(1..) {
+            Some([key, id]) => Ok(json!({"op":"watch_control","key":key,"action":verb,
+                "id":id.parse::<u64>().map_err(|_| format!("watch {verb} KEY ID"))?})),
+            _ => Err(format!("watch {verb} KEY ID")),
+        },
+        Some("go") => match args.get(1..) {
+            Some([key]) => Ok(json!({"op":"watch_focus","key":key})),
+            _ => Err("watch go KEY".into()),
         },
         Some("say") => match args.get(1..) {
             Some([key, words @ ..]) if !words.is_empty() => Ok(
@@ -417,6 +455,17 @@ pub fn render(v: &Value) -> String {
                 format!(" ({branch})")
             },
         ));
+        for ask in a["asks"].as_array().into_iter().flatten() {
+            for line in ask["text"].as_str().unwrap_or("").lines() {
+                out.push_str(&format!("{indent}  | {}\n", clean(line)));
+            }
+            let (key, id) = (s("key"), &ask["id"]);
+            out.push_str(&if ask["cut"] == true {
+                format!("{indent}  Too long to allow here: read it in its terminal, or pigeon watch deny {key} {id}\n")
+            } else {
+                format!("{indent}  pigeon watch allow {key} {id}   (or deny)\n")
+            });
+        }
         let tags: Vec<String> = a["tags"]
             .as_array()
             .map(|t| {
@@ -531,6 +580,11 @@ pub fn main(args: &[String], machine: bool) -> ExitCode {
             println!("{}", json!({"ok":true,"data":data}));
         } else if req["op"] == "watch_changes" || req["op"] == "watch_diff" {
             print!("{}", render_review(&data));
+        } else if req["op"] == "watch_focus" {
+            println!(
+                "Shown in {}.",
+                super::commands::clean(data["shown"].as_str().unwrap_or("its terminal"))
+            );
         } else if req["op"] == "watch_peek" {
             match data["text"].as_str() {
                 Some(t) => {
@@ -625,6 +679,25 @@ mod tests {
         assert!(setup("codex", true).is_err());
     }
     #[test]
+    fn the_plugin_ships_the_same_hooks_as_setup() {
+        let plugin: Value = serde_json::from_str(include_str!(
+            "../../../integrations/claude-code/hooks/hooks.json"
+        ))
+        .unwrap();
+        let text = setup("claude", true).unwrap();
+        let mut printed: Value = serde_json::from_str(&text[text.find('{').unwrap()..]).unwrap();
+        let ours = plugin["hooks"]["Stop"][0]["hooks"][0]["command"].clone();
+        assert!(
+            ours.as_str()
+                .unwrap()
+                .contains("watch hook claude --control")
+        );
+        for entry in printed["hooks"].as_object_mut().unwrap().values_mut() {
+            entry[0]["hooks"][0]["command"] = ours.clone();
+        }
+        assert_eq!(plugin, printed);
+    }
+    #[test]
     fn control_commands_and_hook_output() {
         assert_eq!(
             parse(&args(&["pause", "claude:s1"])).unwrap(),
@@ -665,6 +738,20 @@ mod tests {
         assert_eq!(more, json!({"decision":"block","reason":"hi"}));
         let held = hook_output(&json!({"directive":"paused"}), "PreToolUse").unwrap();
         assert_eq!(held["hookSpecificOutput"]["permissionDecision"], "deny");
+        let decision = |d: &str| {
+            hook_output(&json!({"directive":d}), "PermissionRequest")
+                .map(|v| v["hookSpecificOutput"]["decision"].clone())
+        };
+        assert_eq!(decision("allow").unwrap(), json!({"behavior":"allow"}));
+        assert_eq!(decision("deny").unwrap()["behavior"], "deny");
+        assert_eq!(decision("stop").unwrap()["interrupt"], true);
+        // The prompt ended elsewhere, or Pigeon ran out of time: say nothing.
+        assert!(decision("go").is_none() && decision("paused").is_none());
+        assert_eq!(
+            parse(&args(&["allow", "claude:s1", "3"])).unwrap(),
+            json!({"op":"watch_control","key":"claude:s1","action":"allow","id":3})
+        );
+        assert!(parse(&args(&["allow", "claude:s1"])).is_err());
         // Nothing to say, or a directive on a hook that can't carry it.
         assert!(hook_output(&json!({"directive":"none"}), "Stop").is_none());
         assert!(hook_output(&json!({"ok":true}), "Stop").is_none());

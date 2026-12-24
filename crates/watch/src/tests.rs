@@ -512,3 +512,178 @@ fn control_fields_round_trip_and_reject_bad_input() {
     req["control"] = json!("yes");
     assert!(Report::from_request(&req).is_err());
 }
+
+fn prompt(command: &str, extra: Value) -> Report {
+    let mut v = json!({"session_id":"s1","cwd":"/work/sva","hook_event_name":"PermissionRequest",
+        "tool_name":"Bash","tool_input":{"command":command}});
+    if let (Value::Object(m), Value::Object(e)) = (&mut v, extra) {
+        m.extend(e);
+    }
+    let mut r = hook::claude("claude", &v).unwrap();
+    r.control = true;
+    r.hook = Some("PermissionRequest".into());
+    let (text, cut) = hook::ask(&v).unwrap();
+    r.ask = Some(text);
+    r.ask_cut = cut;
+    r
+}
+
+/// Report a prompt; returns its id and the poll its hook would make.
+fn open(w: &mut Watch, r: &Report, now: u64) -> u64 {
+    w.ingest(r, now);
+    match w.directive(r) {
+        Directive::Ask(id) => id,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn answer(w: &mut Watch, verb: &str, id: u64, now: u64) -> Result<(), String> {
+    w.command("claude:s1", &json!({"action":verb,"id":id}), now)
+}
+
+#[test]
+fn a_permission_prompt_is_answered_once_and_never_saved() {
+    let mut w = Watch::default();
+    let r = prompt("cargo publish --token hunter2", json!({}));
+    let id = open(&mut w, &r, 10);
+    let print = r.fingerprint.as_deref();
+    let view = w.view(11);
+    let a = agent(&view, "claude:s1");
+    assert_eq!(a["asks"][0]["text"], "cargo publish --token hunter2");
+    assert_eq!(a["state"], "waiting");
+    // The request stays out of the file and of everything else in the view.
+    assert!(!serde_json::to_string(&w).unwrap().contains("hunter2"));
+    assert!(!a["steps"].to_string().contains("hunter2"));
+    assert!(!a["why"].to_string().contains("hunter2"));
+
+    assert_eq!(w.poll_ask("claude", "s1", id, print, 12), "hold");
+    // Another session, or another call, never gets this answer.
+    assert_eq!(w.poll_ask("claude", "s2", id, print, 12), "go");
+    assert_eq!(w.poll_ask("claude", "s1", id, Some("00"), 12), "go");
+    assert!(answer(&mut w, "allow", id + 1, 12).is_err());
+    answer(&mut w, "allow", id, 12).unwrap();
+    assert_eq!(
+        answer(&mut w, "deny", id, 12),
+        Err("already_answered".into())
+    );
+    let view = w.view(12);
+    assert_eq!(agent(&view, "claude:s1")["asks"], json!([]));
+    assert_eq!(agent(&view, "claude:s1")["state"], "working");
+    assert_eq!(w.poll_ask("claude", "s1", id, print, 13), "allow");
+    assert_eq!(w.poll_ask("claude", "s1", id, print, 14), "go");
+
+    let id = open(&mut w, &r, 20);
+    answer(&mut w, "deny", id, 21).unwrap();
+    assert_eq!(w.poll_ask("claude", "s1", id, print, 22), "deny");
+    let id = open(&mut w, &r, 30);
+    w.command("claude:s1", &json!({"action":"stop"}), 31)
+        .unwrap();
+    assert_eq!(w.poll_ask("claude", "s1", id, print, 32), "stop");
+    assert_eq!(agent(&w.view(32), "claude:s1")["state"], "idle");
+}
+
+#[test]
+fn a_prompt_answered_in_the_terminal_closes_here() {
+    let r = prompt("make", json!({}));
+    let input = json!({"tool_name":"Bash","tool_input":{"command":"make"}});
+    let other = json!({"tool_name":"Read","tool_input":{"file_path":"/a"}});
+    let closed = |event: &str, extra: &Value, at: u64| {
+        let mut w = Watch::default();
+        let id = open(&mut w, &r, 10);
+        w.poll_ask("claude", "s1", id, r.fingerprint.as_deref(), at);
+        w.ingest(&ctl(event, extra.clone()), at);
+        w.poll_ask("claude", "s1", id, r.fingerprint.as_deref(), at) == "go"
+    };
+    assert!(closed("PostToolUse", &input, 12));
+    assert!(closed("PostToolUseFailure", &input, 12));
+    assert!(closed("PreToolUse", &other, 20));
+    assert!(closed("Stop", &json!({}), 12));
+    assert!(closed("UserPromptSubmit", &json!({}), 12));
+    assert!(closed("SessionEnd", &json!({}), 12));
+    // A call made alongside it says nothing about this prompt.
+    assert!(!closed("PreToolUse", &other, 11));
+    assert!(!closed("PostToolUse", &other, 20));
+
+    // A hook that stopped asking is gone, so its prompt can't be answered.
+    let mut w = Watch::default();
+    let id = open(&mut w, &r, 10);
+    assert_eq!(agent(&w.view(20), "claude:s1")["asks"], json!([]));
+    assert_eq!(
+        answer(&mut w, "allow", id, 20),
+        Err("already_answered".into())
+    );
+}
+
+#[test]
+fn a_prompt_shows_everything_or_can_only_be_denied() {
+    let hidden = prompt(
+        "rm x\u{202e}y\u{200b}\nnext\u{1b}[8m",
+        json!({"tool_input":{"command":"ls\u{202e}\n\u{1b}[8m","dangerouslyDisableSandbox":true}}),
+    );
+    let text = hidden.ask.clone().unwrap();
+    assert_eq!(
+        text,
+        "ls\\u{202e}\n\\u{1b}[8m\ndangerouslyDisableSandbox: true"
+    );
+    let back = Report::from_request(&hidden.to_request()).unwrap();
+    assert_eq!(back.ask, hidden.ask);
+    // Raw hidden characters are refused at the socket.
+    let mut raw = hidden.to_request();
+    raw["ask"] = json!("ls \u{202e}");
+    assert!(Report::from_request(&raw).is_err());
+
+    let long = prompt(&"x".repeat(MAX_ASK + 1), json!({}));
+    assert!(long.ask_cut);
+    let mut w = Watch::default();
+    let id = open(&mut w, &long, 10);
+    assert_eq!(answer(&mut w, "allow", id, 11), Err("ask_too_long".into()));
+    answer(&mut w, "deny", id, 11).unwrap();
+
+    // Questions and plans need more than yes or no.
+    for tool in ["AskUserQuestion", "ExitPlanMode"] {
+        assert!(hook::ask(&json!({"tool_name":tool,"tool_input":{}})).is_none());
+    }
+}
+
+#[test]
+fn panes_come_from_the_environment_and_only_known_programs_pass() {
+    let dir = std::env::temp_dir().join(format!("pigeon-panes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("tmux"), "").unwrap();
+    let path = dir.to_str().unwrap().to_owned();
+    let t = terminal::Terminal::from_env(|k| match k {
+        "PATH" => Some(path.clone()),
+        "TMUX" => Some("/tmp/tmux-501/default,123,0".into()),
+        "TMUX_PANE" => Some("%3".into()),
+        "HERDR_PANE_ID" => Some("w1:p1".into()),
+        "__CFBundleIdentifier" => Some("com.mitchellh.ghostty".into()),
+        _ => None,
+    })
+    .unwrap();
+    std::fs::remove_file(dir.join("tmux")).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+    // Herdr isn't on the PATH here, so only tmux is known.
+    assert_eq!(t.panes.len(), 1);
+    assert_eq!(t.panes[0].socket.as_deref(), Some("/tmp/tmux-501/default"));
+    assert!(terminal::Terminal::from_env(|_| None).is_none());
+
+    let mut r = ctl("Stop", json!({}));
+    r.terminal = Some(t);
+    let req = r.to_request();
+    assert_eq!(Report::from_request(&req).unwrap().terminal, r.terminal);
+    for (field, bad) in [
+        ("bin", "/bin/sh"),
+        ("bin", "tmux"),
+        ("id", "-t"),
+        ("id", "%-x y"),
+        ("kind", "shell"),
+        ("socket", "relative"),
+    ] {
+        let mut req = req.clone();
+        req["terminal"]["panes"][0][field] = json!(bad);
+        assert!(Report::from_request(&req).is_err(), "{field} {bad}");
+    }
+    let mut w = Watch::default();
+    w.ingest(&r, 1);
+    assert_eq!(agent(&w.view(1), "claude:s1")["terminal"], true);
+}

@@ -486,6 +486,10 @@
   color: var(--subtle);
 }
 .workspace .watch-pinned svg { width: 14px; height: 14px; color: var(--subtle); }
+.workspace .watch-asks { display: grid; gap: 8px; margin: 8px 0; }
+.workspace .watch-asks section { display: grid; gap: 8px; padding: 10px; border-radius: 8px; background: var(--raised); }
+.workspace .watch-asks pre { margin: 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+.workspace .watch-asks p { margin: 0; }
 .workspace .watch-controls { display: grid; gap: 8px; margin: 8px 0; }
 .workspace .watch-say { display: grid; gap: 6px; }
 .workspace .watch-say label { display: grid; gap: 4px; color: var(--muted); }
