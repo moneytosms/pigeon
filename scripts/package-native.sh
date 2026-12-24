@@ -34,6 +34,12 @@ else
   "/usr/bin/pigeon-web": "$root/apps/desktop/dist-web"
 }}}}}
 JSON
+  # The packager reads the Mac-only menu bar feature as ours and wants a Linux
+  # tray library for it. The app is already built, so hide it for this step.
+  manifest="$root/apps/desktop/src-tauri/Cargo.toml"
+  cp "$manifest" "$work/Cargo.toml"
+  trap 'cp "$work/Cargo.toml" "$manifest"' EXIT
+  sed 's/"tray-icon", //' "$work/Cargo.toml" > "$manifest"
   (cd "$root/apps/desktop" &&
     APPIMAGE_EXTRACT_AND_RUN=1 npx --yes @tauri-apps/cli@2.13.1 bundle --bundles appimage --config "$work/bundle.json")
   cp "$target"/bundle/appimage/*.AppImage "$out/$name"
