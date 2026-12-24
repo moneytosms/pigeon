@@ -53,7 +53,7 @@ import {
 } from "./notify.ts";
 import { SearchPanel } from "./search-panel.tsx";
 import { isFindShortcut } from "./search.ts";
-import { errorCode, plainError } from "./capabilities.ts";
+import { errorCode } from "./capabilities.ts";
 import { useCapabilities } from "./use-capabilities.ts";
 import { currentChannel, type ChannelList as Channels } from "./channels.ts";
 import { ChannelHeader, ChannelList } from "./channel-list.tsx";
@@ -563,7 +563,10 @@ export function Workspace({ api }: { api: API }) {
   }
   function join(text = input) {
     const link = inviteIn(text);
-    if (!link) return;
+    if (!link) {
+      warn("That isn’t an invite link. Paste the whole link you were sent.");
+      return;
+    }
     const facts = inviteFacts(link);
     // Same five minutes of grace the daemon allows for clock drift.
     if (facts?.expires && facts.expires + 300 < Date.now() / 1000) {
@@ -981,7 +984,7 @@ export function Workspace({ api }: { api: API }) {
             <button onClick={refresh}>Retry now</button>
           </div>
         )}
-        {error && !panel && <p role="alert">{plainError(error)}</p>}
+        {error && !panel && <p role="alert">{error}</p>}
         {page === "agents" ? (
           <AgentsPage
             api={api}
@@ -1348,7 +1351,7 @@ export function Workspace({ api }: { api: API }) {
               </div>
             </>
           )}
-          {error && <p role="alert">{plainError(error)}</p>}
+          {error && <p role="alert">{error}</p>}
         </Sheet>
       )}
     </div>

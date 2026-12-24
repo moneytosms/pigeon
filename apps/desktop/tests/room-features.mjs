@@ -227,7 +227,17 @@ try {
 
   // Join: room name and host fingerprint on the same waiting screen.
   await button("Join a room").click();
-  await sheet.getByRole("textbox", { name: "Invite link" }).fill(link);
+  const invite = sheet.getByRole("textbox", { name: "Invite link" });
+  // A bad link says what to do next instead of doing nothing.
+  await invite.fill("hello not a link");
+  await sheet.getByRole("button", { name: "Ask to join" }).click();
+  await sheet.getByText("That isn’t an invite link. Paste the whole link you were sent.").waitFor();
+  const [guest, body] = link.split("#");
+  const stale = { ...JSON.parse(Buffer.from(body, "base64url")), expires: 1 };
+  await invite.fill(guest + "#" + Buffer.from(JSON.stringify(stale)).toString("base64url"));
+  await sheet.getByRole("button", { name: "Ask to join" }).click();
+  await sheet.getByText("This invite has expired. Ask the host for a new link.").waitFor();
+  await invite.fill(link);
   await sheet.getByRole("button", { name: "Ask to join" }).click();
   await called({ op: "join", link });
   const waiting = page.locator(".joining");
