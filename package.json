@@ -13,6 +13,6 @@
     "build:web": "pnpm --filter @pigeon/desktop run build:web"
   },
   "devDependencies": {
-    "playwright-core": "1.66.0"
+    "playwright-core": "1.66.1"
   }
 }
