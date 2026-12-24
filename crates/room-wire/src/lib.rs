@@ -20,7 +20,7 @@ pub const MIN_PROTOCOL: u32 = 2;
 const _: () = assert!(MIN_PROTOCOL <= PROTOCOL);
 /// Pigeon release this build belongs to (kept equal to the CLI and desktop
 /// versions by a test). Peers use it only for an "update available" hint.
-pub const APP_VERSION: &str = "0.9.1";
+pub const APP_VERSION: &str = "0.10.0";
 pub const ALPN: &[u8] = b"pigeon/team/2";
 /// First room protocol that carries shared team boards.
 pub const BOARD_PROTOCOL: u32 = 3;

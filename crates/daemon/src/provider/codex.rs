@@ -114,7 +114,7 @@ fn process(
         turn: None,
         draft: None,
     };
-    let init = json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"pigeon","version":"0.9.1"},"capabilities":{"experimentalApi":true}}});
+    let init = json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"pigeon","version":"0.10.0"},"capabilities":{"experimentalApi":true}}});
     guard::rpc_extra(
         &bin,
         &args,
