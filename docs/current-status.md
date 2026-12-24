@@ -1,12 +1,12 @@
 # What works in the v0.9 candidate?
 
-This is a **source preview**, not a production release. Start with the [teammate journey](teammate-flow.md) or [the candidate](../README.md#try-the-candidate). The [specification](../SPEC.md#10-implementation-plan-and-acceptance-gates) describes the target, not what has passed. No complete milestone is signed off.
+This is a **source preview**, not a production release. Start with the [teammate journey](teammate-flow.md) or [install Pigeon](../README.md#install). The [specification](../SPEC.md#10-implementation-plan-and-acceptance-gates) describes the target, not what has passed. No complete milestone is signed off.
 
 ## Which build do I need?
 
 | Surface | Entry point | What to expect |
 | --- | --- | --- |
-| Owner web | [`pigeon web`](../README.md#try-the-candidate) | Your own daemon's rooms in a local browser window, opt-in and loopback only. Ctrl+C revokes it. |
+| Owner web | [`pigeon web`](../README.md#install) | Your own daemon's rooms in a local browser window, opt-in and loopback only. Ctrl+C revokes it. |
 | Local CLI | [`pigeon demo`, `local`, `history`](local-cli.md) | One writer. Local history is readable on disk. A Unix snapshot can open as a [read-only native view](../apps/desktop/src-tauri/README.md#open-one-channel-from-a-local-preview). |
 | Terminal chat | [`chat host` / `chat join`](human-chat.md) | Two Unix terminals. Add `--tui` for a keyboard interface. Local file invites differ from local desktop codes. |
 | Native window | [Tauri build and pairing](../apps/desktop/src-tauri/README.md) | Linux and macOS open the owner workspace by default. Paired builds need `--paired` and use in-memory sessions. Ctrl+backtick opens the configured external or embedded terminal. [Windows](windows-pairing.md) has no file-based chat or snapshot support. |

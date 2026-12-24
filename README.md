@@ -28,34 +28,33 @@ Copy [skills/pigeon](skills/pigeon/SKILL.md) into your agent’s skills director
 With `pigeon` on PATH, try “Use Pigeon to summarize the last 12 messages in
 the Design room. Draft a follow-up for me to review.”
 
-## Try the candidate
+## Install
 
-From a [published release](https://github.com/moneytosms/pigeon/releases), on Linux or
-macOS with Python 3.9 or newer:
+On Linux or macOS, as your normal user, with Python 3.9 or newer:
 
 ```sh
+# Desktop app, CLI and terminal UI
 curl -fsSL https://github.com/moneytosms/pigeon/releases/latest/download/install.sh | sh
-# without the desktop app: ... | sh -s -- lean
+
+# CLI and terminal UI only
+curl -fsSL https://github.com/moneytosms/pigeon/releases/latest/download/install.sh | sh -s -- lean
 ```
 
-Releases also carry a `.dmg` (macOS) and `.AppImage` (Linux). The `.dmg` is not
-notarized, and neither is updated by `pigeon update`.
+Then run `pigeon-desktop` or `pigeon tui`. Both live in `~/.local/bin`, so put
+that on your PATH. On Linux the desktop app needs GTK 3 and WebKitGTK 4.1.
 
-Later, `pigeon update` moves you to the newest release (Pigeon shows a quiet
-hint when one is out). Before the
-first release is published, use a CI candidate instead:
+- **Update:** `pigeon update`. Pigeon shows a quiet hint when a release is out.
+- **Uninstall:** run the install command with `sh -s -- uninstall`. Your identity,
+  rooms and history stay in `~/.pigeon`.
+- **Trust:** the installer checks each download's SHA-256. Builds are not signed
+  by Apple yet; you can [verify where they were built](docs/security.md).
+- **Other downloads:** [releases](https://github.com/moneytosms/pigeon/releases) also carry a `.dmg` and an `.AppImage`.
+  `pigeon update` does not update those.
+- **Windows:** no release yet. The daemon-based app runs on Linux and macOS only.
 
-Use an unsigned Linux or Apple silicon macOS candidate from the
-[package workflow](https://github.com/moneytosms/pigeon/actions/workflows/release-candidate.yml).
-Choose a successful run for your revision, extract the outer artifact and review
-the SHA-256 manifest. From that folder, run one command as your normal user
-with Python 3.9 or newer:
+To try an unreleased commit, see [CI builds](docs/lean.md#install-and-start).
 
-```sh
-python3 install.py desktop --from-dir . --launch
-# Or, without the graphical app:
-python3 install.py lean --from-dir . --launch
-```
+### First steps
 
 - **Desktop:** Choose a display name, create a room and copy the invite. The other
   person pastes it under **Join a room**. Confirm their identity before approving.
@@ -68,8 +67,6 @@ python3 install.py lean --from-dir . --launch
   Ctrl+C revokes the browser window’s access.
 - **Browser guest:** The HTTPS invite can open the matching guest page when deployed.
   Guests need host approval and do not run providers.
-- **Windows:** The separate artifact is a desktop preview, not the shared-daemon
-  candidate. Use Linux or macOS for the teammate workflow.
 
 The **Local** room is not shared. Keep the host daemon online to admit people and for browser
 guests. If it goes offline, members [keep talking directly](docs/host-offline.md) for up to an hour.
