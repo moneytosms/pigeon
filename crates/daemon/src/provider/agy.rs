@@ -129,7 +129,7 @@ fn status(binary: &Path, dir: &Path, cancel: &AtomicBool) -> Option<bool> {
 }
 
 fn initialize() -> Value {
-    json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"pigeon","version":"0.9.0"}}})
+    json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"pigeon","version":"0.9.1"}}})
 }
 fn response(value: &Value, id: u64) -> Result<&Value, String> {
     if value["jsonrpc"] != "2.0"

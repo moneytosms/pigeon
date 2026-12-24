@@ -4,6 +4,32 @@ Notable changes to Pigeon. Versions follow [semantic versioning](https://semver.
 The release workflow publishes the entry whose heading matches the tag, so keep
 one `## [x.y.z]` heading per release and write it for people installing Pigeon.
 
+## [0.9.1]
+
+Faster joins, clearer errors and smaller downloads. Update with `pigeon update`.
+
+### Fixed
+
+- **Joining a room is much faster.** The first join could take about 40 seconds
+  while the joiner showed as offline, depending on where the host was. In our
+  test it dropped from 37 seconds to about 3.5. It helps even if the host is
+  still on 0.9.0, as long as the joiner has updated.
+- **Joining says what went wrong.** An expired invite, or text that isn't an
+  invite link, now gets its own message instead of "Something went wrong" or
+  nothing at all.
+- **The Agents page shows running agents without a provider sign-in.** Only
+  **Ask** needs a provider, and it now links to Settings when none is found.
+
+### Changed
+
+- Smaller downloads: on Apple silicon the lean package goes from 8.0 to 6.0 MB
+  and the desktop package from 12.2 to 9.3 MB.
+- Pigeon is now open source under MIT or Apache 2.0, whichever you prefer.
+
+The known limits listed under 0.9.0 still apply, including no Windows release.
+macOS builds are not signed by Apple or notarized: if you use the `.dmg`, allow
+the first launch in **System Settings > Privacy & Security > Open Anyway**.
+
 ## [0.9.0]
 
 First tagged build. It is a preview for small teams trying Pigeon together, not

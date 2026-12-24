@@ -2385,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cli"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "crossterm",
  "pigeon-daemon",
