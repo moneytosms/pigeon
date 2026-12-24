@@ -4,6 +4,25 @@ Notable changes to Pigeon. Versions follow [semantic versioning](https://semver.
 The release workflow publishes the entry whose heading matches the tag, so keep
 one `## [x.y.z]` heading per release and write it for people installing Pigeon.
 
+## [Unreleased]
+
+### Added
+
+- **Answer Claude Code's permission prompts from Pigeon.** The Agents page, the
+  Mac menu bar and `pigeon watch` show the whole request with Allow and Deny.
+  The terminal prompt keeps working too. Requests are never saved.
+- **One command connects Claude Code:**
+  `claude plugin install pigeon --marketplace moneytosms/pigeon`. If you pasted
+  Pigeon's hooks into your settings before, remove them first.
+- **Show terminal** brings up the tmux, Herdr or Orca pane an agent runs in.
+- **Mac menu bar icon** with the agents that need you. Closing the window now
+  keeps Pigeon running there; quit from its menu or with Cmd+Q.
+
+### Fixed
+
+- The Mac app can show system notifications. Allow them once in **Settings ›
+  Notifications**.
+
 ## [0.9.1]
 
 Faster joins, clearer errors and smaller downloads. Update with `pigeon update`.

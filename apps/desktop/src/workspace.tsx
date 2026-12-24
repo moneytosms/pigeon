@@ -257,6 +257,22 @@ export function Workspace({ api }: { api: API }) {
   const presenceRevision = useRef(0);
   const [toasts, setToasts] = useState<Alert[]>([]);
   const [permission, setPermission] = useState(systemPermission);
+  // The Mac app shows alerts itself: its web view can't.
+  const macAlerts = useRef<NotificationPermission | "unsupported">("unsupported");
+  const alertOpeners = useRef(new Map<string, () => void>());
+  async function readMacAlerts(ask: boolean) {
+    if (import.meta.env.MODE === "browser" || !native) return false;
+    try {
+      const { invoke, Channel } = await import("@tauri-apps/api/core");
+      const clicked = new Channel<string>((key) => alertOpeners.current.get(key)?.());
+      macAlerts.current = await invoke("alert_status", { ask, clicked });
+      setPermission(macAlerts.current);
+      return true;
+    } catch {
+      return false; // Not a Mac, or an older shell.
+    }
+  }
+  useEffect(() => void readMacAlerts(false), []);
   // What the person is looking at, read by the polling loop without restarting it.
   const view = useRef({ room: "", agents: false, requests: false });
   const before = useRef<{ rooms?: Room[]; inbox?: Inbox[] }>({});
@@ -390,6 +406,22 @@ export function Workspace({ api }: { api: API }) {
       else if (alert.request) pageTo("requests");
       else go(alert.room);
     };
+    const toast = () => {
+      setToasts((all) => [...all.slice(-2), alert]);
+      window.setTimeout(
+        () => setToasts((all) => all.filter((a) => a.key !== alert.key)),
+        8000,
+      );
+    };
+    if (import.meta.env.MODE !== "browser" && macAlerts.current === "granted") {
+      alertOpeners.current.set(alert.key, open);
+      void import("@tauri-apps/api/core")
+        .then(({ invoke }) =>
+          invoke("alert_show", { key: alert.key, title: alert.title, body: alert.body }),
+        )
+        .catch(toast);
+      return;
+    }
     if (systemPermission() === "granted") {
       try {
         const n = new Notification(alert.title, {
@@ -405,11 +437,7 @@ export function Workspace({ api }: { api: API }) {
         // Fall back to an in-window notice.
       }
     }
-    setToasts((all) => [...all.slice(-2), alert]);
-    window.setTimeout(
-      () => setToasts((all) => all.filter((a) => a.key !== alert.key)),
-      8000,
-    );
+    toast();
   }
   function changeNotify(change: Record<string, string | boolean>) {
     void run(async () => {
@@ -428,6 +456,7 @@ export function Workspace({ api }: { api: API }) {
     }, "Couldn’t save your status. Try again.");
   }
   async function allowSystem() {
+    if (await readMacAlerts(true)) return;
     if (typeof Notification === "undefined") return;
     try {
       await Notification.requestPermission();

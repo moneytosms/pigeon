@@ -42,6 +42,15 @@ fn sibling_from(launch_path: &Path) -> Result<PathBuf, String> {
     Ok(exe)
 }
 
+/// A request from the menu bar, held to the same list as the web view's.
+#[cfg(target_os = "macos")]
+pub fn owner(request: &Value) -> Result<Value, String> {
+    if !view::allowed(request) {
+        return Err("invalid_request".into());
+    }
+    client::request(request)
+}
+
 #[tauri::command]
 pub async fn workspace(webview: tauri::WebviewWindow, request: Value) -> Result<Value, String> {
     if webview.label() != "workspace"

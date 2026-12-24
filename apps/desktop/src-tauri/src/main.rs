@@ -1,10 +1,14 @@
 #![deny(unsafe_code)]
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod alerts;
 #[cfg(unix)]
 mod external;
 #[cfg(target_os = "macos")]
 mod icon;
+#[cfg(target_os = "macos")]
+mod menubar;
 #[cfg(all(any(unix, windows), feature = "paired"))]
 mod paired;
 #[cfg(all(any(unix, windows), feature = "paired"))]
@@ -88,6 +92,10 @@ fn main() {
         app.manage(terminal::Terminals::default())
             .invoke_handler(tauri::generate_handler![
                 workspace::workspace,
+                #[cfg(target_os = "macos")]
+                alerts::alert_status,
+                #[cfg(target_os = "macos")]
+                alerts::alert_show,
                 terminal::terminal_start,
                 external::terminal_external,
                 terminal::terminal_write,
@@ -160,12 +168,40 @@ fn main() {
             } else {
                 builder
             };
+            // A closed window stays loaded, and keeps checking for alerts.
+            #[cfg(target_os = "macos")]
+            let builder = builder
+                .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
             builder.build()?;
+            #[cfg(target_os = "macos")]
+            if use_workspace {
+                alerts::start(app.handle());
+                menubar::start(app.handle())?;
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("failed to build local Pigeon preview");
     app.run(move |app, event| {
+        // Closing the window leaves Pigeon in the menu bar; Quit ends it.
+        #[cfg(target_os = "macos")]
+        if use_workspace {
+            use tauri::Manager;
+            match &event {
+                tauri::RunEvent::WindowEvent {
+                    label,
+                    event: tauri::WindowEvent::CloseRequested { api, .. },
+                    ..
+                } => {
+                    api.prevent_close();
+                    if let Some(window) = app.get_webview_window(label) {
+                        let _ = window.hide();
+                    }
+                }
+                tauri::RunEvent::Reopen { .. } => menubar::show(app),
+                _ => {}
+            }
+        }
         #[cfg(unix)]
         if use_workspace && matches!(event, tauri::RunEvent::Exit) {
             use tauri::Manager;
