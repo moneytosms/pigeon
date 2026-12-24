@@ -143,3 +143,9 @@ The desktop window needs the Tauri system libraries; see
 
 [Daemon API](docs/daemon-api.md) · [Milestone scope](docs/milestone-1.md) ·
 [Release gates](docs/release-0.9.md) · [Film source](launch-film/)
+
+## License
+
+[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer.
+Unless you say otherwise, anything you contribute is licensed the same way.
+Fonts keep their own licenses, and provider names and logos belong to their owners.
