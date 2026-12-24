@@ -76,7 +76,7 @@ try {
               at: sampleTime, automatic: false,
             }];
             case "ask_review": window.askReviews.push(q); return {};
-            case "providers": return [{
+            case "providers": return window.noProviders ? [] : [{
               id: "codex", installed: true, version: "1.2.3", signed_in: true, approval_only: true,
             }];
             case "sessions": return ["/fixture/alpha", "/fixture/beta"].map((project, index) => ({
@@ -260,9 +260,15 @@ try {
     { op: "send", room: "First", text: "@Mira literal" },
     { op: "send", room: "Second", text: "ordinary text" },
   ]);
+  // The watch needs only hooks: no provider sign-in hides it.
+  await page.evaluate(() => { window.noProviders = true; });
   await page.getByRole("button", { name: "Agents", exact: true }).click();
   await page.getByRole("heading", { name: "Agents", level: 1, exact: true }).waitFor();
+  await page.getByText("No agents running").waitFor();
   await page.getByRole("tab", { name: "Ask", exact: true }).click();
+  await page.getByRole("button", { name: "Open Settings", exact: true }).waitFor();
+  await page.evaluate(() => { window.noProviders = false; });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
   const choose = prefix => page.getByRole("button", { name: new RegExp(prefix) }).click();
   const question = page.getByPlaceholder("What changed?");
   await choose("alpha-thre");

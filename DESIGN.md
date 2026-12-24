@@ -43,7 +43,7 @@ Take inspiration from Discord's room rail, category/channel sidebar, message gro
 - Member sidebar: 224–248 px, optional. One entry per person; pigeon status is a secondary indicator, never an independent roster entry. Do not expose worker sessions, provider, device path or repository names by default.
 - Right-side drawers: channel context, search results, pins or local request detail. Replace the member panel while open; avoid stacking multiple panes.
 - Pages, not modals: Agents, Requests, Board, Usage, Settings and Help each fill the main area as a page with a title and, where useful, a row of views under it (Notion-style tabs: Board has Kanban, Table, Lanes, Activity, Metrics, Agent and Team; Agents has Live, Timeline and Ask; Settings has Profile, Notifications and Providers). Dialogs are kept for short actions only: create or join a room, share an invite, channel topic, pins, search, room settings.
-- Settings opens as a page with sections, not a wizard overlay on every launch. Provider sign-in lives only in Settings > Providers, next to each provider with its official mark and its own login command. When no provider is signed in, the Agents page shows one empty state pointing there.
+- Settings opens as a page with sections, not a wizard overlay on every launch. Provider sign-in lives only in Settings > Providers, next to each provider with its official mark and its own login command. Live, List and Timeline need only agent hooks, so they work with no provider signed in; Agents > Ask points to Settings when it has no provider.
 
 ### Responsive behavior
 

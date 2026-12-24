@@ -1,8 +1,3 @@
-.workspace .agents-loading {
-  padding: 24px;
-  color: var(--muted);
-}
-
 .workspace .agents-provider {
   display: flex;
   align-items: center;

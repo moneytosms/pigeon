@@ -61,7 +61,10 @@ export function Agents({
       ) : !all ? (
         <p>Checking installed providers…</p>
       ) : !installed.length ? (
-        <p>No providers found.</p>
+        <p>
+          No providers found.{" "}
+          <button onClick={openSettings}>Open Settings</button>
+        </p>
       ) : (
         <label className="agents-provider">
           Provider{" "}
