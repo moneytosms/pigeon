@@ -362,7 +362,7 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "watch",
         "pigeon watch [name KEY NAME | forget KEY|finished | setup claude|codex|generic | pause|resume|stop|peek KEY | say KEY TEXT]",
-        "See the agents on this computer: who needs you, who is working and who is done, with a name and sprite for each. Hooks report only events and ids, never prompts or output. With hooks from `pigeon watch setup claude --control`, you can also pause, stop or message an agent and peek at its latest reply. Run pigeon watch --help for naming and setup.",
+        "See the agents on this computer: who needs you, who is working and who is done, with a name and sprite for each. Hooks report only events and ids, never prompts or output, except an open permission prompt, which stays in memory. With the Claude Code plugin or hooks from `pigeon watch setup claude --control`, you can also answer permission prompts, pause, stop or message an agent and peek at its latest reply. Run pigeon watch --help for naming and setup.",
         "pigeon watch setup claude",
     ),
     cmd(

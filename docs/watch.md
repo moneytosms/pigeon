@@ -101,7 +101,7 @@ States: **needs you** (permission prompt or question, a failure, the same tool c
 
 ## Alerts
 
-When an agent starts to need you (a permission prompt or question, a failure, a possible loop or ten silent minutes), Pigeon shows a system notification, or an in-window notice when system notifications are off or Pigeon is in front. On a Mac, allow them once in **Settings › Notifications**. Choosing it opens **Agents**. Each wait, and each new permission prompt, alerts once; nothing alerts on the first look, while the Agents page is in front, in Do not disturb or Auto, or with notifications off. With **Show message text in notifications** off, the alert says only which agent needs you, not why.
+When an agent starts to need you (a permission prompt or question, a failure, a possible loop or ten silent minutes), Pigeon shows a system notification, or an in-window notice when system notifications are off or Pigeon is in front. On a Mac, allow them once in **Settings › Notifications**. If you updated from 0.9 with `pigeon update` and nothing asks for permission, run the [install command](../README.md#install) once more. Choosing it opens **Agents**. Each wait, and each new permission prompt, alerts once; nothing alerts on the first look, while the Agents page is in front, in Do not disturb or Auto, or with notifications off. With **Show message text in notifications** off, the alert says only which agent needs you, not why.
 
 **Settings › Notifications** has **Alert me when an agent needs you** (on by default) and **Play a sound with agent alerts** (off by default). The sound is a short chirp made in the app; it never plays a file or address. From a terminal:
 

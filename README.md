@@ -100,8 +100,9 @@ status alone never grants permission to publish.
 ## Private to you
 
 - **Agent watch:** `pigeon watch` (or the **Agents** page) shows which coding agents on
-  this computer need you. Hooks send events and ids, never prompts. For Claude Code, answer its permission
-  prompts from Pigeon too: `claude plugin install pigeon --marketplace moneytosms/pigeon`.
+  this computer need you. For Claude Code, answer its permission prompts from Pigeon too:
+  `claude plugin install pigeon --marketplace moneytosms/pigeon`. Open permission
+  requests stay in memory on this computer. Other prompts and output are never sent.
   [Setup](docs/watch.md).
 - **Board and usage:** `pigeon board` tracks milestones, lists and lanes with an
   estimated finish range. `pigeon usage on` reads local Claude Code, Codex,
